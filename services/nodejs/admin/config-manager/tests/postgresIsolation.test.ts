@@ -522,7 +522,8 @@ pgTest("one outbox worker broadcasts grants and revocations to four replica cach
       }
       assert.fail("expected role update was not delivered");
     };
-    assert.deepEqual(await Promise.all(readers.map(reader => readRoles(reader, []))), [[], [], [], []]);
+    const defaults = [{ id: "default", title: "Default", permissions: [] }];
+    assert.deepEqual(await Promise.all(readers.map(reader => readRoles(reader, defaults))), stores.map(() => defaults));
     const grant = { id: "admin", title: "Admin", permissions: [{ serviceId, viewId: "frame.layouts", permissions: ["read", "create", "update", "delete"] }] };
     for (const [index, roles] of [[0, [grant]], [1, []]] as const) {
       await stores[index].mutateApp(appId, async data => { data.apps[0].auth!.roles = structuredClone([...roles]); });
@@ -531,9 +532,10 @@ pgTest("one outbox worker broadcasts grants and revocations to four replica cach
       await worker.outboxDrain;
       clearInterval(worker.outboxTimer);
       assert.deepEqual(errors, []);
-      assert.deepEqual(await Promise.all(readers.map(reader => readRoles(reader, roles))), [roles, roles, roles, roles]);
+      const expectedRoles = [...defaults, ...roles];
+      assert.deepEqual(await Promise.all(readers.map(reader => readRoles(reader, expectedRoles))), stores.map(() => expectedRoles));
       const deadline = Date.now() + 5000;
-      while (plugins.some(plugin => !isDeepStrictEqual(plugin.authConfigCache.get(`${tenantId}::${appId}`).auth.roles, roles))) {
+      while (plugins.some(plugin => !isDeepStrictEqual(plugin.authConfigCache.get(`${tenantId}::${appId}`).auth.roles, expectedRoles))) {
         assert.ok(Date.now() < deadline, "replica verifier caches did not converge");
         await new Promise(resolve => setTimeout(resolve, 20));
       }
@@ -750,17 +752,19 @@ pgTest("scoped sync reads see grants and revocations committed by another replic
   const reader = makeStore(), writer = makeStore();
   const tenantId = config.tenants[0].id, serviceId = config.tenants[0].services[0].id, appId = config.apps[0].id;
   const read = () => reader.getScopedConfig(serviceId, "tenant", tenantId);
+  const roles = (snapshot: Awaited<ReturnType<typeof read>>) => snapshot.apps.find(app => app.id === appId)!.auth!.roles;
+  const defaults = [{ id: "default", title: "Default", permissions: [] }];
   const original = await read();
   await writer.mutateApp(appId, async current => {
     current.apps[0].auth!.roles.push({ id: "reader", title: "Reader", permissions: [{ serviceId, viewId: "home", permissions: ["read"] }] });
   });
   const granted = await read();
-  assert.deepEqual(granted.apps.find(app => app.id === appId)!.auth!.roles[0].permissions[0].permissions, ["read"]);
+  assert.deepEqual(roles(granted).find(role => role.id === "reader")?.permissions[0].permissions, ["read"]);
   await writer.mutateApp(appId, async current => { current.apps[0].auth!.roles = []; });
   const revoked = await read();
-  assert.deepEqual(revoked.apps.find(app => app.id === appId)!.auth!.roles, []);
-  assert.deepEqual(original.apps.find(app => app.id === appId)!.auth!.roles, []);
-  assert.equal(granted.apps.find(app => app.id === appId)!.auth!.roles.length, 1);
+  assert.deepEqual(roles(revoked), defaults);
+  assert.deepEqual(roles(original), defaults);
+  assert.equal(roles(granted).length, 2);
 });
 
 pgTest("direct app operations isolate rows, roll back invalid references and never load a platform snapshot", async t => {
