@@ -68,6 +68,7 @@ export interface ScopedTenant {
   readonly slug: string;
   readonly title: string;
   readonly active: boolean;
+  readonly defaultRoleEnabled?: boolean;
   readonly branding: BetterPortalTenant["branding"];
   /** Service registrations needed by themes/services to resolve route URLs. Secrets redacted. */
   readonly services: ReadonlyArray<ScopedTenantService>;
@@ -88,6 +89,7 @@ export interface ScopedApp {
   readonly managementAuthServiceOrigins?: Readonly<Record<string, string>>;
   readonly id: string;
   readonly tenantId: string;
+  readonly defaultRoleEnabled?: boolean;
   readonly slug: string;
   readonly title: string;
   readonly hostnames: ReadonlyArray<string>;

@@ -20,6 +20,15 @@
         "kind": "string",
         "minLength": 1
       },
+      "defaultRoleEnabled": {
+        "kind": "optional",
+        "inner": {
+          "kind": "optional",
+          "inner": {
+            "kind": "bool"
+          }
+        }
+      },
       "hostnames": {
         "kind": "array",
         "items": {

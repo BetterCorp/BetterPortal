@@ -17,6 +17,7 @@ import {
   htmlResponse,
   jsonResponse,
   createBpTokenIssuer,
+  DEFAULT_USER_ROLE_ID,
   eventObservability,
   loadOrGenerateKeyPair,
   publicKeyToJwk,
@@ -467,7 +468,10 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
       throw new Error("WorkOS service is not configured as the authoritative auth service for this app.");
     }
     const currentSlugs = new Set(this.bpPermissionCatalog(tenantId).map((entry) => entry.slug));
+    const app = this.getPortalConfig()?.apps.find(candidate => candidate.id === appId && candidate.tenantId === tenantId);
+    const hasLegacyDefault = !app?.defaultRoleEnabled && app?.auth?.roles.some(role => role.id === DEFAULT_USER_ROLE_ID);
     const roles = (await this.listWorkOSRoles(config))
+      .filter(role => role.slug !== DEFAULT_USER_ROLE_ID || hasLegacyDefault)
       .map((role) => this.toBpRole(role, currentSlugs));
     await this.updateAuthoritativeService(tenantId, appId, "auth", { roles });
     this.markRoleMappings(tenantId, appId, roles.map((role) => role.id));
@@ -489,9 +493,10 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
 
     const catalog = this.bpPermissionCatalog(tenantId);
     const providerRoles = await this.listWorkOSRoles(config);
-    const roles = [...app.auth.roles];
+    const roles = app.auth.roles.filter(role => !app.defaultRoleEnabled || role.id !== DEFAULT_USER_ROLE_ID);
+    const originalRoleCount = roles.length;
     for (const providerRole of providerRoles) {
-      if (roles.some((role) => role.id === providerRole.slug)) continue;
+      if (providerRole.slug === DEFAULT_USER_ROLE_ID || roles.some((role) => role.id === providerRole.slug)) continue;
       roles.push({
         id: providerRole.slug,
         title: providerRole.name ?? providerRole.slug,
@@ -499,7 +504,7 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
         permissions: []
       });
     }
-    if (roles.length !== app.auth.roles.length) {
+    if (roles.length !== originalRoleCount) {
       await this.updateAuthoritativeService(tenantId, appId, "auth", { roles });
     }
 
@@ -960,7 +965,8 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
       issuer: this.config.issuer,
       audience: this.config.audience,
       accessTokenSeconds: this.config.accessTokenSeconds,
-      refreshTokenSeconds: this.config.refreshTokenSeconds
+      refreshTokenSeconds: this.config.refreshTokenSeconds,
+      defaultRoleEnabled: (tenantId, appId) => this.isDefaultUserRoleEnabled(tenantId, appId)
     });
   }
 }

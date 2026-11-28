@@ -19,6 +19,7 @@ import {
   ServiceConfigWriteError,
   AuthElevationError,
   createBpTokenIssuer,
+  DEFAULT_USER_ROLE_ID,
   loadOrGenerateKeyPair,
   publicKeyToJwk,
   type BpTokenIssuer,
@@ -230,7 +231,8 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
         let roles: unknown;
         try { roles = typeof values.defaultRoleIds === "string" ? JSON.parse(values.defaultRoleIds) : values.defaultRoleIds; }
         catch { throw new ServiceConfigWriteError("Default roles must be a JSON array."); }
-        const allowed = this.getPortalConfig()?.apps.find(app => app.tenantId === tenantId && app.id === appId)?.auth?.roles.map(role => role.id) ?? [];
+        const app = this.getPortalConfig()?.apps.find(app => app.tenantId === tenantId && app.id === appId);
+        const allowed = app?.auth?.roles.filter(role => !app.defaultRoleEnabled || role.id !== DEFAULT_USER_ROLE_ID).map(role => role.id) ?? [];
         if (!Array.isArray(roles) || roles.some(id => typeof id !== "string" || id === "*" || !allowed.includes(id))) throw new ServiceConfigWriteError("Default roles must reference existing app roles and cannot include root.");
       }
       if (values.requireMfa !== undefined && typeof values.requireMfa !== "boolean") throw new ServiceConfigWriteError("Require MFA must be a boolean.");
@@ -266,7 +268,8 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
     if (registration !== "public" && registration !== "invite-only" && registration !== "closed") throw new AuthError("Invalid registration configuration.", 503);
     const defaults = typeof config.defaultRoleIds === "string" ? JSON.parse(config.defaultRoleIds) : config.defaultRoleIds ?? [];
     if (!Array.isArray(defaults) || defaults.some(v => typeof v !== "string")) throw new AuthError("Default roles must be a JSON array.", 503);
-    const roles = this.getPortalConfig()?.apps.find(a => a.id === scope.appId && a.tenantId === scope.tenantId)?.auth?.roles ?? [];
+    const app = this.getPortalConfig()?.apps.find(a => a.id === scope.appId && a.tenantId === scope.tenantId);
+    const roles = app?.auth?.roles.filter(role => !app.defaultRoleEnabled || role.id !== DEFAULT_USER_ROLE_ID) ?? [];
     return { isolation, registration, defaultRoleIds: defaults, allowedRoleIds: roles.map(r => r.id), requireMfa: config.requireMfa === true, canManageDirectory: isolation === "app" || tenant.directoryAdminAppId === scope.appId || this.isManagement(scope) };
   }
 
@@ -313,7 +316,8 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
       issuer: this.config.issuer,
       audience: this.config.audience,
       accessTokenSeconds: this.config.accessTokenSeconds,
-      refreshTokenSeconds: this.config.refreshTokenSeconds
+      refreshTokenSeconds: this.config.refreshTokenSeconds,
+      defaultRoleEnabled: (tenantId, appId) => this.isDefaultUserRoleEnabled(tenantId, appId)
     });
   }
 }

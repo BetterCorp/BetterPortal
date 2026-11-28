@@ -263,6 +263,7 @@ export function provisionPreviewDeployment(
     slug: `preview-${tenantId}`,
     title: `${group.name}: ${input.name?.trim() || key}`,
     active: true,
+    defaultRoleEnabled: sourceTenant.defaultRoleEnabled,
     branding: structuredClone(sourceTenant.branding),
     services,
     activatedPlatformServices

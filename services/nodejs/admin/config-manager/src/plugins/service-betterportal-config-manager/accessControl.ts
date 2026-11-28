@@ -1,3 +1,4 @@
+import { effectiveUserAuth } from "./defaultRole.js";
 import {
   createStaticJwksVerifier,
   checkBoundedRequestBody,
@@ -159,7 +160,7 @@ function hasPermission(config: BetterPortalConfig, app: BetterPortalApp, roleIds
     const shared = config.sharedServiceCatalog.find(service => service.id === activation.sharedServiceId);
     if (shared?.serviceId === CONFIG_MANAGER_ID) ids.add(activation.id);
   }
-  return (app.auth?.roles ?? []).some(role => roleIds.includes(role.id)
+  return (effectiveUserAuth(app, tenant)?.roles ?? []).some(role => roleIds.includes(role.id)
     && role.permissions.some(grant => ids.has(grant.serviceId) && grant.viewId === viewId && grant.permissions.includes(action)));
 }
 

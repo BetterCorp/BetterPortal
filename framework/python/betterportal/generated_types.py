@@ -1,4 +1,4 @@
-# Generated from AnyVali documents; do not edit. SHA256: ec6b77bbfdee7041959d8aa8935487cb73838d0295dcd568372e18a5665485e1
+# Generated from AnyVali documents; do not edit. SHA256: f13f0fdec95920d201ff3c48109eeec2daba7551bc79df83d57c46fd4aba32db
 from __future__ import annotations
 from typing import Any, Literal, NoReturn, TypeAlias, Union
 from typing_extensions import NotRequired, Required, TypedDict
@@ -282,6 +282,7 @@ BetterPortalApp = TypedDict('BetterPortalApp', {
     'tenantId': Required['str'],
     'slug': Required['str'],
     'title': Required['str'],
+    'defaultRoleEnabled': NotRequired['bool'],
     'hostnames': Required['list[str]'],
     'originOverrides': Required['list[str]'],
     'refererOverrides': Required['list[str]'],
@@ -304,6 +305,7 @@ BetterPortalAppInput = TypedDict('BetterPortalAppInput', {
     'tenantId': Required['str'],
     'slug': Required['str'],
     'title': Required['str'],
+    'defaultRoleEnabled': NotRequired['bool'],
     'hostnames': Required['list[str]'],
     'originOverrides': NotRequired['list[str]'],
     'refererOverrides': NotRequired['list[str]'],
@@ -1642,6 +1644,7 @@ BetterPortalTenant = TypedDict('BetterPortalTenant', {
     'slug': Required['str'],
     'title': Required['str'],
     'active': Required['bool'],
+    'defaultRoleEnabled': NotRequired['bool'],
     'branding': Required['BetterPortalBranding'],
     'services': Required['list[TenantServiceRegistration]'],
     'activatedPlatformServices': Required['list[str]'],
@@ -1652,6 +1655,7 @@ BetterPortalTenantInput = TypedDict('BetterPortalTenantInput', {
     'slug': Required['str'],
     'title': Required['str'],
     'active': NotRequired['bool'],
+    'defaultRoleEnabled': NotRequired['bool'],
     'branding': NotRequired['BetterPortalBrandingInput'],
     'services': NotRequired['list[TenantServiceRegistrationInput]'],
     'activatedPlatformServices': NotRequired['list[str]'],
@@ -3038,6 +3042,7 @@ ScopedApp = TypedDict('ScopedApp', {
     'tenantId': Required['str'],
     'slug': Required['str'],
     'title': Required['str'],
+    'defaultRoleEnabled': NotRequired['bool'],
     'hostnames': Required['list[str]'],
     'originOverrides': Required['list[str]'],
     'refererOverrides': Required['list[str]'],
@@ -3111,6 +3116,7 @@ ScopedAppInput = TypedDict('ScopedAppInput', {
     'tenantId': Required['str'],
     'slug': Required['str'],
     'title': Required['str'],
+    'defaultRoleEnabled': NotRequired['bool'],
     'hostnames': Required['list[str]'],
     'originOverrides': NotRequired['list[str]'],
     'refererOverrides': NotRequired['list[str]'],
@@ -4476,6 +4482,7 @@ ScopedTenant = TypedDict('ScopedTenant', {
     'slug': Required['str'],
     'title': Required['str'],
     'active': Required['bool'],
+    'defaultRoleEnabled': NotRequired['bool'],
     'branding': Required['ScopedTenantBranding'],
     'activatedPlatformServices': Required['list[str]'],
     'services': Required['list[ScopedTenantService]'],
@@ -4493,6 +4500,7 @@ ScopedTenantInput = TypedDict('ScopedTenantInput', {
     'slug': Required['str'],
     'title': Required['str'],
     'active': NotRequired['bool'],
+    'defaultRoleEnabled': NotRequired['bool'],
     'branding': NotRequired['ScopedTenantInputBranding'],
     'activatedPlatformServices': NotRequired['list[str]'],
     'services': Required['list[ScopedTenantServiceInput]'],

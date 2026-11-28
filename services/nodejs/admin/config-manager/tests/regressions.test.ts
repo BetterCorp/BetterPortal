@@ -1953,21 +1953,24 @@ test("preview role elevation belongs to the deployment and remains scoped and re
   const previewServiceId = deployment.services[0].instanceId;
   preview.routes[0].enabled = true;
   const originalAuth = structuredClone(preview.auth);
+  const defaultRole = { id: "default", title: "Default", permissions: [] };
+  const scopedOriginal = { ...originalAuth, roles: [defaultRole, ...originalAuth!.roles] };
   const sourceAuth = structuredClone(config.apps[0].auth);
   const store = new MemoryStorage(config);
   const scopedAuth = async () => (await store.getScopedConfig(previewServiceId, "tenant", preview.tenantId)).apps[0].auth!;
-  assert.deepEqual(await scopedAuth(), originalAuth);
+  assert.deepEqual(await scopedAuth(), scopedOriginal);
 
   updatePreviewGroup(config, group.id, { name: group.name, expiresInDays: 30, elevatedRoleIds: ["admin", " staff ", "client", "staff"] });
   assert.deepEqual(group.elevatedRoleIds, ["admin", "staff", "client"]);
-  assert.deepEqual(await scopedAuth(), originalAuth, "template edits do not elevate existing deployments");
-  deployment.effectiveConfig!.elevatedRoleIds = [...group.elevatedRoleIds];
+  assert.deepEqual(await scopedAuth(), scopedOriginal, "template edits do not elevate existing deployments");
+  deployment.effectiveConfig!.elevatedRoleIds = [...group.elevatedRoleIds, "default"];
+  assert.deepEqual((await scopedAuth()).roles.find(role => role.id === "default"), defaultRole);
   const grant = { serviceId: previewServiceId, viewId: "home", permissions: ["read", "create", "update", "delete"] };
   for (const id of group.elevatedRoleIds) {
     assert.deepEqual((await scopedAuth()).roles.find(role => role.id === id)?.permissions, [grant]);
   }
   assert.deepEqual((await scopedAuth()).roles.find(role => role.id === "viewer"), originalAuth!.roles.find(role => role.id === "viewer"));
-  assert.deepEqual((await store.getScopedConfig(serviceId, "tenant", tenantId)).apps[0].auth, sourceAuth);
+  assert.deepEqual((await store.getScopedConfig(serviceId, "tenant", tenantId)).apps[0].auth, { ...sourceAuth, roles: [defaultRole, ...sourceAuth!.roles] });
   assert.deepEqual(preview.auth, originalAuth, "derived grants are never persisted");
 
   // Later manifest syncs include custom permission views, but cannot grant source-service access.
@@ -1988,20 +1991,20 @@ test("preview role elevation belongs to the deployment and remains scoped and re
   assert.deepEqual((await scopedAuth()).roles.find(role => role.id === "staff")?.permissions, [grant]);
 
   config.configManagement.adminTenantId = preview.tenantId;
-  assert.deepEqual(await scopedAuth(), originalAuth, "management tenants cannot be elevated");
+  assert.deepEqual(await scopedAuth(), scopedOriginal, "management tenants cannot be elevated");
   config.configManagement.adminTenantId = undefined;
   const originalGroupId = deployment.groupId;
   deployment.groupId = uuidv7();
-  assert.deepEqual(await scopedAuth(), originalAuth, "orphaned previews cannot be elevated");
+  assert.deepEqual(await scopedAuth(), scopedOriginal, "orphaned previews cannot be elevated");
   deployment.groupId = originalGroupId;
   deployment.tenantId = uuidv7();
-  assert.deepEqual(await scopedAuth(), originalAuth, "deployment tenant must match");
+  assert.deepEqual(await scopedAuth(), scopedOriginal, "deployment tenant must match");
   deployment.tenantId = preview.tenantId;
 
   updatePreviewGroup(config, group.id, { name: group.name, expiresInDays: 30, elevatedRoleIds: [] });
   assert.ok((await scopedAuth()).roles.find(role => role.id === "admin"), "template edits do not change existing deployment roles");
   deployment.effectiveConfig!.elevatedRoleIds = [];
-  assert.deepEqual(await scopedAuth(), originalAuth, "removing the deployment list restores normal permissions");
+  assert.deepEqual(await scopedAuth(), scopedOriginal, "removing the deployment list restores normal permissions");
   assert.throws(() => updatePreviewGroup(config, group.id, { name: group.name, expiresInDays: 30, elevatedRoleIds: [" "] }), /Role ID/);
   assert.throws(() => updatePreviewGroup(config, group.id, { name: group.name, expiresInDays: 30, elevatedRoleIds: ["a".repeat(129)] }), /Role ID/);
   assert.throws(() => updatePreviewGroup(config, group.id, { name: group.name, expiresInDays: 30, elevatedRoleIds: Array(101).fill("admin") }), /100/);

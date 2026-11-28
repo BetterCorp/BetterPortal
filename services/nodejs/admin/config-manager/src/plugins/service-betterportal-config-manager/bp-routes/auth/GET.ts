@@ -89,6 +89,8 @@ export const ResponseSchema = av.object({
   authConfigured: av.bool().default(false),
   servicePermissions: av.array(ServiceWithViewsSchema).default([]),
   currentRoles: av.array(AppRoleSchema).default([]),
+  defaultRoleEnabled: av.bool().default(false),
+  legacyDefaultRole: av.bool().default(false),
   derivedPermissionGrants: av.array(DerivedPermissionGrantSchema).default([]),
   externalRoleSync: av.optional(ExternalRoleSyncSchema),
   managedRoleSync: av.optional(ManagedRoleSyncSchema),

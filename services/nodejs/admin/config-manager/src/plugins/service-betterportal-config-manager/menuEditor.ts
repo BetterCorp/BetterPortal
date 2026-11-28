@@ -1,3 +1,4 @@
+import { effectiveUserAuth } from "./defaultRole.js";
 import { isPageOperation } from "./routeMounts.js";
 import type {
   BetterPortalH3App,
@@ -279,9 +280,14 @@ function visibilityControls(item: MenuItem): string {
       <label><input type="checkbox" name="clearRoleRestriction" value="true" /> Remove this restriction</label></div>` : ""}`;
 }
 
+function resolveAccessApp(config: any, app: any) {
+  const auth = effectiveUserAuth(app, config.tenants.find((tenant: any) => tenant.id === app.tenantId));
+  return injectResolvedServicePaths({ tenants: config.tenants, apps: [{ ...app, auth }], managementOrigins: [] }).apps[0];
+}
+
 function accessSummary(config: any, appDef: any, item: MenuItem, accessApp?: ReturnType<typeof injectResolvedServicePaths>["apps"][number]): string {
   if (item.type !== "link") return item.type === "group" ? "Hidden when it has no visible children." : "Audience controls visibility; no linked route permissions.";
-  const app = accessApp ?? injectResolvedServicePaths({ tenants: config.tenants, apps: [appDef], managementOrigins: [] }).apps[0];
+  const app = accessApp ?? resolveAccessApp(config, appDef);
   const route = app.routes.find(route => route.id === item.routeId);
   if (!route || route.authRequired === undefined || route.menuPermissions === undefined) return "Route access unknown until its service syncs. Automatic visibility stays hidden.";
   if (!route.authRequired) return "Public route. Access is derived automatically.";
@@ -437,7 +443,7 @@ async function renderEditLink(item: MenuItem, route: Route | null, depth: number
   </li>`;
 }
 
-function renderTree(items: MenuItem[], depth: number, config: any, appDef: any, appId: string, accessApp = injectResolvedServicePaths({ tenants: config.tenants, apps: [appDef], managementOrigins: [] }).apps[0]): string {
+function renderTree(items: MenuItem[], depth: number, config: any, appDef: any, appId: string, accessApp = resolveAccessApp(config, appDef)): string {
   return items.map((item) => {
     const row = renderRow(item, depth, "display", config, appDef, appId, accessApp);
     const children = item.type === "group" && item.children && item.children.length > 0

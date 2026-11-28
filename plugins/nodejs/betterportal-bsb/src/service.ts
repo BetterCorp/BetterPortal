@@ -367,6 +367,7 @@ export abstract class BPService<
         slug: t.slug,
         title: t.title,
         active: t.active,
+        defaultRoleEnabled: t.defaultRoleEnabled,
         branding: t.branding,
         services: (t.services ?? []).map((svc) => ({ ...svc, apiKeyHash: "" })) as any,
         activatedPlatformServices: [...(t.activatedPlatformServices ?? [])]
@@ -374,6 +375,7 @@ export abstract class BPService<
       apps: s.apps.map((a) => ({
         id: a.id,
         tenantId: a.tenantId,
+        defaultRoleEnabled: a.defaultRoleEnabled,
         slug: a.slug,
         title: a.title,
         hostnames: [...a.hostnames],
@@ -392,6 +394,12 @@ export abstract class BPService<
       })) as any
     } as unknown as PlatformConfig;
   }
+  protected isDefaultUserRoleEnabled(tenantId: string, appId: string): boolean {
+    return this.scopedConfig?.apps.some(app =>
+      app.tenantId === tenantId && app.id === appId && app.defaultRoleEnabled === true
+    ) ?? false;
+  }
+
   private resolvedApiKey: string | null = null;
   private resolvedCpUrl: string | null = null;
   private installInProgress = false;

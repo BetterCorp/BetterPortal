@@ -1,3 +1,4 @@
+import { effectiveUserAuth, hasLegacyDefaultRole, isDefaultRoleEnabled } from "./defaultRole.js";
 import { effectiveRouteAuth } from "@betterportal/framework";
 import type { PostgresConfigChanges } from "./storage/configChanges.js";
 import { isPageOperation } from "./routeMounts.js";
@@ -274,7 +275,7 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
       const next: typeof this.authConfigCache = new Map();
       let warmed = 0;
       for (const app of config.apps) {
-        const auth = (app as unknown as { auth?: AppAuthConfig }).auth;
+        const auth = effectiveUserAuth(app, config.tenants.find(tenant => tenant.id === app.tenantId));
         if (!auth?.publicKeys || !Array.isArray(auth.publicKeys.keys) || auth.publicKeys.keys.length === 0) {
           continue;
         }
@@ -311,7 +312,7 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
       const config = (this.postgresStorage ? await readCacheData(this.postgresStorage.database) : await this.storage.loadConfig());
       if (generation !== this.authCacheGeneration) return;
       const app = config.apps.find((a) => a.id === appId && a.tenantId === tenantId);
-      const auth = (app as unknown as { auth?: AppAuthConfig })?.auth;
+      const auth = app && effectiveUserAuth(app, config.tenants.find(tenant => tenant.id === tenantId));
       if (!auth) { this.authConfigCache.delete(key); return; }
       // CM cannot reach services - must use the JWKS the auth service pushed at /install.
       if (!auth.publicKeys || !Array.isArray(auth.publicKeys.keys) || auth.publicKeys.keys.length === 0) {
@@ -1068,34 +1069,19 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
       };
     });
 
-    type AppRole = { id: string; title: string; description?: string; permissions: unknown[] };
-    const appWithAuth = selectedApp as unknown as {
-      auth?: {
-        serviceId?: string;
-        expectedIssuer?: string;
-        expectedAudience?: string;
-        jwksUri?: string;
-        roleAuthority?: "provider" | "betterportal";
-        roles?: AppRole[];
-      };
-    } | undefined;
-    const authConfigured = Boolean(
-      appWithAuth?.auth?.serviceId
-      && appWithAuth.auth.expectedIssuer
-      && appWithAuth.auth.expectedAudience
-      && appWithAuth.auth.jwksUri
-    );
-    const currentRoles: AppRole[] = appWithAuth?.auth?.roles ?? [];
-    const derivedPermissionGrants = selectedApp?.auth
+    const tenant = config.tenants.find(candidate => candidate.id === selectedTenantId);
+    const auth = selectedApp && effectiveUserAuth(selectedApp, tenant);
+    const authConfigured = Boolean(auth?.serviceId && auth.expectedIssuer && auth.expectedAudience && auth.jwksUri);
+    const derivedPermissionGrants = selectedApp && auth
       ? deriveRolePermissions(
-          selectedApp.auth,
+          auth,
           selectedApp.routes,
           (serviceId) => getCachedManifestForService(config, serviceId, cache)
         ).derived
       : [];
-    const authService = appWithAuth?.auth?.serviceId ? servicesById.get(appWithAuth.auth.serviceId) : undefined;
+    const authService = auth?.serviceId ? servicesById.get(auth.serviceId) : undefined;
     const authManifest = authService ? getCachedManifestForService(config, authService.id, cache) : undefined;
-    const roleAuthority = resolveRoleAuthority(authManifest?.capabilities ?? [], appWithAuth?.auth?.roleAuthority);
+    const roleAuthority = resolveRoleAuthority(authManifest?.capabilities ?? [], auth?.roleAuthority);
     const roleSyncUrl = selectedApp && selectedTenantId && authService
       ? resolveRoleSyncUrl(authService.hostname, authManifest, roleAuthority, selectedTenantId, selectedApp.id)
       : undefined;
@@ -1119,7 +1105,9 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
       selectedTenantId,
       authConfigured,
       servicePermissions,
-      currentRoles,
+      currentRoles: auth?.roles ?? [],
+      defaultRoleEnabled: selectedApp && isDefaultRoleEnabled(selectedApp, tenant),
+      legacyDefaultRole: selectedApp && hasLegacyDefaultRole(selectedApp),
       derivedPermissionGrants,
       ...(externalRoleSync ? { externalRoleSync } : {}),
       ...(managedRoleSync ? { managedRoleSync } : {}),

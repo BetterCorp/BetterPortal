@@ -38,6 +38,10 @@ Auth services publish those values and their public JWKS with `registerAsAuthPro
 
 Role ids are provider-facing identifiers. For Authress, the value emitted in the configured role claim path must match the BP role id exactly; the BP role title is display text only. Role ids may use letters, numbers, `.`, `_`, `:`, and `-`, must start with a letter or number, and are limited to 64 characters.
 
+BetterPortal auth providers include the built-in `default` role in newly issued user access tokens alongside any explicitly assigned roles. The role starts with no permissions. In **Tenants & Apps**, turn **Automatic default role** on or off for a tenant, or override the setting for an app. It is enabled by default. In **Permission Manager**, edit the role's grants to give every signed-in user the same baseline access. The role has a fixed name and cannot be deleted. Disabling it hides the role and deactivates its grants while preserving them for later use.
+
+If an app already has a custom role with the ID `default`, it keeps that role and its existing assignments. Automatic assignment is inactive for that app while the custom role exists. The built-in role is managed by BetterPortal even when an external provider manages the app's other roles.
+
 `*` is a reserved platform-root role id. It is not creatable through the normal role UI/API. A token containing `roles: ["*"]` bypasses route permission grants only when the request tenant and app exactly match `configManagement.adminTenantId` and `configManagement.managementAppId`. If `*` appears on any other tenant/app, BP logs an error and treats it as non-granting.
 
 Default-auth assigns `*` to the first locally registered admin for the management app because it owns the local user store. External auth providers must assign the same provider-facing role id themselves; BP only verifies the emitted claim.

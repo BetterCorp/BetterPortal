@@ -1,13 +1,13 @@
 /* @jsxImportSource @betterportal/framework */
 import { js } from "jsx-htmx";
-import type { HtmlRenderable } from "@betterportal/framework";
+import { DEFAULT_USER_ROLE_ID, type HtmlRenderable } from "@betterportal/framework";
 import type { ResponseData } from "../GET.js";
 
 function scriptJson(value: unknown): string {
   return JSON.stringify(value).replace(/</g, "\\u003c");
 }
 
-function permsScript(apiBase: string, serviceUrl: string, selectedAppId: string | undefined): HtmlRenderable {
+function permsScript(apiBase: string, selectedAppId: string | undefined): HtmlRenderable {
   return js(`(() => {
     const apiBase = ${scriptJson(apiBase)};
     const appId = ${scriptJson(selectedAppId ?? "")};
@@ -118,8 +118,12 @@ function permsScript(apiBase: string, serviceUrl: string, selectedAppId: string 
         if (!form) return;
         form.setAttribute("hx-put", apiBase + "/apps/" + encodeURIComponent(appId) + "/auth/roles/" + encodeURIComponent(role.id));
         form.querySelector("[name=roleId]").value = role.id;
-        form.querySelector("[name=title]").value = role.title;
-        form.querySelector("[name=description]").value = role.description || "";
+        const title = form.querySelector("[name=title]");
+        const description = form.querySelector("[name=description]");
+        title.value = role.title;
+        title.disabled = role.automatic;
+        description.value = role.description || "";
+        description.disabled = role.automatic;
         form.querySelectorAll("[data-bp-permission-select]").forEach((select) => {
           const sid = select.dataset.bpServiceId;
           const vid = select.dataset.bpViewId;
@@ -157,6 +161,10 @@ export function render(data: ResponseData): HtmlRenderable {
   const selectedApp = data.apps.find((a) => a.id === data.selectedAppId);
   const externalRoleSync = data.externalRoleSync;
   const managedRoleSync = data.managedRoleSync;
+  const isAutomaticRole = (id: string) => data.defaultRoleEnabled && id === DEFAULT_USER_ROLE_ID;
+  const visibleRoles = externalRoleSync
+    ? data.currentRoles.filter(role => isAutomaticRole(role.id))
+    : data.currentRoles;
 
   return (
     <div class="container-fluid px-0">
@@ -193,8 +201,12 @@ export function render(data: ResponseData): HtmlRenderable {
         <div class="alert alert-warning">
           Configure an auth provider for this app before creating roles.
         </div>
-      ) : externalRoleSync ? (
+      ) : (
         <div>
+          {data.legacyDefaultRole ? (
+            <div class="alert alert-warning">This app has an existing role with the ID <code>default</code>. Only users assigned that role receive its permissions.</div>
+          ) : null}
+          {externalRoleSync ? <div class="mb-4">
           <div class="alert alert-info">
             Roles for this app are managed by {externalRoleSync.serviceTitle}. Config Manager mirrors those roles for BP runtime permission checks.
           </div>
@@ -206,9 +218,7 @@ export function render(data: ResponseData): HtmlRenderable {
           >
             <div class="text-secondary small">Loading WorkOS role sync status...</div>
           </div>
-        </div>
-      ) : (
-        <div>
+        </div> : null}
           {managedRoleSync ? (
             <div class="alert alert-info d-flex justify-content-between align-items-center gap-3">
               <span>Roles are managed by BetterPortal and synced to {managedRoleSync.serviceTitle}.</span>
@@ -221,25 +231,27 @@ export function render(data: ResponseData): HtmlRenderable {
               <div hidden hx-post={managedRoleSync.syncUrl} hx-trigger="load" hx-swap="none"></div>
             </div>
           ) : null}
-        <div class="row g-4">
+        {(!externalRoleSync || visibleRoles.length > 0) ? <div class="row g-4">
           {/* -- Roles column -- */}
           <div class="col-lg-7">
             <div class="card border-0 shadow-sm">
               <div class="card-body">
-                <h5 class="card-title mb-3">Roles for {selectedApp.title} ({data.currentRoles.length})</h5>
-                {data.currentRoles.length === 0 ? (
+                <h5 class="card-title mb-3">Roles for {selectedApp.title} ({visibleRoles.length})</h5>
+                {visibleRoles.length === 0 ? (
                   <div class="alert alert-secondary mb-0">No roles defined. Click "Add Role" to create one.</div>
                 ) : (
                   <div class="table-responsive">
                     <table class="table table-sm align-middle">
                       <thead><tr><th>ID</th><th>Title</th><th>Grants</th><th></th></tr></thead>
                       <tbody>
-                        {data.currentRoles.map((r) => {
+                        {visibleRoles.map((r) => {
+                          const automatic = isAutomaticRole(r.id);
                           const derived = (data.derivedPermissionGrants ?? []).filter((grant) => grant.roleId === r.id);
                           return <tr>
                             <td class="font-monospace small">{r.id}</td>
                             <td>
                               <div>{r.title}</div>
+                              {automatic ? <div class="small text-secondary">Automatically assigned to every signed-in user.</div> : null}
                               {r.description ? <div class="small text-secondary">{r.description}</div> : null}
                             </td>
                             <td>
@@ -255,14 +267,14 @@ export function render(data: ResponseData): HtmlRenderable {
                             </td>
                             <td>
                               <div class="btn-group btn-group-sm">
-                                <button class="btn btn-outline-primary" data-bs-toggle="offcanvas" data-bs-target="#bp-edit-role-panel" data-bp-edit-role={JSON.stringify(r)}>Edit</button>
-                                <button
+                                <button class="btn btn-outline-primary" data-bs-toggle="offcanvas" data-bs-target="#bp-edit-role-panel" data-bp-edit-role={JSON.stringify({ ...r, automatic })}>{automatic ? "Edit permissions" : "Edit"}</button>
+                                {!automatic ? <button
                                   class="btn btn-outline-danger"
                                   hx-delete={`${apiBase}/apps/${selectedApp.id}/auth/roles/${r.id}`}
                                   hx-confirm={`Delete role ${r.id}?`}
                                   hx-target="#bp-main"
                                   hx-swap="innerHTML"
-                                >x</button>
+                                >x</button> : null}
                               </div>
                             </td>
                           </tr>;
@@ -317,7 +329,7 @@ export function render(data: ResponseData): HtmlRenderable {
               </div>
             </div>
           </div>
-        </div>
+        </div> : null}
         </div>
       )}
 
@@ -364,7 +376,7 @@ export function render(data: ResponseData): HtmlRenderable {
       ) : null}
 
       {/* -- Edit role offcanvas with per-view grant selectors -- */}
-      {selectedApp && data.authConfigured && !externalRoleSync ? (
+      {selectedApp && data.authConfigured && (!externalRoleSync || data.defaultRoleEnabled) ? (
         <div class="offcanvas offcanvas-end" tabindex={-1} id="bp-edit-role-panel" style="--bs-offcanvas-width: 600px;">
           <div class="offcanvas-header">
             <h5 class="offcanvas-title">Edit Role</h5>
@@ -473,7 +485,7 @@ export function render(data: ResponseData): HtmlRenderable {
         </div>
       ) : null}
 
-      <script>{permsScript(apiBase, serviceUrl, data.selectedAppId)}</script>
+      <script>{permsScript(apiBase, data.selectedAppId)}</script>
     </div>
   );
 }

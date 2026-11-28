@@ -23,6 +23,7 @@ const TenantItemSchema = av.object({
   slug: av.string().minLength(1),
   title: av.string().minLength(1),
   active: av.bool(),
+  defaultRoleEnabled: av.bool().default(true),
   serviceCount: av.int().min(0)
 });
 
@@ -37,6 +38,7 @@ const AppItemSchema = av.object({
   shellRenderer: av.optional(av.string().minLength(1)),
   authServiceId: av.optional(av.string().minLength(1)),
   roleAuthority: av.optional(RoleAuthoritySchema),
+  defaultRoleEnabled: av.optional(av.bool()),
   authRedirects: av.optional(av.object({
     afterLogin: av.optional(av.object({
       serviceId: av.string().minLength(1),
@@ -157,6 +159,7 @@ async function buildResponseModel(): Promise<ResponseData> {
       slug: t.slug,
       title: t.title,
       active: t.active,
+      defaultRoleEnabled: t.defaultRoleEnabled ?? true,
       serviceCount: t.services.length + config.sharedServiceActivations.filter((activation) => activation.enabled && activation.tenantId === t.id).length
     })),
     apps: config.apps.map((a) => {
@@ -171,6 +174,7 @@ async function buildResponseModel(): Promise<ResponseData> {
       shellService: shell?.service,
       shellRenderer: shell?.renderer,
       authServiceId: a.auth?.serviceId,
+      defaultRoleEnabled: a.defaultRoleEnabled,
       authRedirects: a.auth?.redirects,
       seo: {
         visibility: a.seo?.visibility ?? "auto",
@@ -207,6 +211,7 @@ async function createTenant(body: Record<string, unknown>): Promise<void> {
     slug: stringValue(body.slug) || id,
     title,
     active: true,
+    defaultRoleEnabled: defaultRoleValue(body.defaultRoleEnabled),
     branding: {},
     services: [],
     activatedPlatformServices: []
@@ -229,6 +234,8 @@ async function updateTenant(body: Record<string, unknown>): Promise<void> {
   if (title) tenant.title = title;
   if (slug) tenant.slug = slug;
   tenant.active = boolValue(body.active);
+  const defaultRoleEnabled = defaultRoleValue(body.defaultRoleEnabled);
+  if (defaultRoleEnabled !== undefined) tenant.defaultRoleEnabled = defaultRoleEnabled;
 
   await routeContext.storage.saveConfig(config);
 }
@@ -277,6 +284,7 @@ async function createApp(body: Record<string, unknown>): Promise<void> {
     slug: stringValue(body.slug) || id,
     title,
     hostnames: hostnamesFromBody(body),
+    defaultRoleEnabled: defaultRoleValue(body.defaultRoleEnabled),
     originOverrides: [],
     refererOverrides: [],
     ...(shellServiceId ? { shell: { serviceId: shellServiceId } } : {}),
@@ -312,6 +320,9 @@ async function updateApp(body: Record<string, unknown>): Promise<void> {
   const slug = stringValue(body.slug);
   if (title) appDef.title = title;
   if (slug) appDef.slug = slug;
+  if (body.defaultRoleEnabled === "inherit") delete appDef.defaultRoleEnabled;
+  const defaultRoleEnabled = defaultRoleValue(body.defaultRoleEnabled);
+  if (defaultRoleEnabled !== undefined) appDef.defaultRoleEnabled = defaultRoleEnabled;
   if (body.hostnames !== undefined || body.hostname !== undefined) {
     appDef.hostnames = hostnamesFromBody(body);
   }
@@ -681,6 +692,12 @@ function stringValue(value: unknown): string {
 
 function boolValue(value: unknown): boolean {
   return value === true || value === "true" || value === "on";
+}
+
+function defaultRoleValue(value: unknown): boolean | undefined {
+  if (value === true || value === "true") return true;
+  if (value === false || value === "false") return false;
+  return undefined;
 }
 
 function roleAuthorityValue(value: unknown): AuthRoleAuthority | undefined {

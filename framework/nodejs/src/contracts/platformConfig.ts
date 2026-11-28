@@ -122,6 +122,7 @@ export const BetterPortalTenantSchema = av.object({
   slug: NonEmptyStringSchema,
   title: NonEmptyStringSchema,
   active: av.bool().default(true),
+  defaultRoleEnabled: av.optional(av.bool()),
   branding: BetterPortalBrandingSchema,
   services: av.array(TenantServiceRegistrationSchema).default([]),
   activatedPlatformServices: av.array(UuidV7Schema).default([])
@@ -294,6 +295,8 @@ export const BetterPortalAppSchema = av.object({
   tenantId: UuidV7Schema,
   slug: NonEmptyStringSchema,
   title: NonEmptyStringSchema,
+  /** Overrides the tenant policy. Scoped config carries the resolved setting. */
+  defaultRoleEnabled: av.optional(av.bool()),
   hostnames: av.array(NonEmptyStringSchema).minItems(1),
   originOverrides: av.array(av.string().format("url")).default([]),
   refererOverrides: av.array(av.string().format("url")).default([]),

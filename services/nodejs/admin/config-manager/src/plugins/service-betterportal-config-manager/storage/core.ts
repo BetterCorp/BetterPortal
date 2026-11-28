@@ -1,3 +1,4 @@
+import { effectiveUserAuth, hasLegacyDefaultRole, isDefaultRoleEnabled } from "../defaultRole.js";
 import { randomBytes, createHash } from "node:crypto";
 import type {
   ConfigRequestBudget,
@@ -7,7 +8,7 @@ import type {
   ScopedTenant,
   ScopedApp
 } from "@betterportal/framework";
-import { resolveAppShell, resolveServiceForTenant } from "@betterportal/framework";
+import { DEFAULT_USER_ROLE_ID, resolveAppShell, resolveServiceForTenant } from "@betterportal/framework";
 import type {
   BetterPortalConfig,
   BetterPortalTenant,
@@ -1038,6 +1039,7 @@ export abstract class BaseStorage implements PlatformConfigStore {
       slug: tenant.slug,
       title: tenant.title,
       active: tenant.active,
+      defaultRoleEnabled: tenant.defaultRoleEnabled,
       branding: tenant.branding,
       // apiKeyHash redacted - services know their own key, others have no need.
       services: [
@@ -1069,12 +1071,14 @@ export abstract class BaseStorage implements PlatformConfigStore {
   }
 
   /** Expand configured preview roles into ordinary grants without changing persisted/source roles. */
-  private previewAuth(config: BetterPortalConfig, app: BetterPortalApp): BetterPortalApp["auth"] {
-    const auth = app.auth;
+  private previewAuth(config: BetterPortalConfig, app: BetterPortalApp, auth: BetterPortalApp["auth"]): BetterPortalApp["auth"] {
     if (!auth || app.tenantId === config.configManagement.adminTenantId) return auth;
     const deployment = config.previewEnvironmentDeployments.find(value => value.appId === app.id && value.tenantId === app.tenantId);
     const group = deployment && config.previewEnvironmentGroups.find(value => value.id === deployment.groupId);
-    const roleIds = deployment?.effectiveConfig?.elevatedRoleIds ?? [];
+    const legacyDefault = hasLegacyDefaultRole(app);
+    const roleIds = (deployment?.effectiveConfig?.elevatedRoleIds ?? []).filter(id =>
+      id !== DEFAULT_USER_ROLE_ID || legacyDefault
+    );
     if (!group || !roleIds.length || group.sourceAppId === app.id || group.sourceTenantId === app.tenantId) return auth;
     const available = getAvailableServiceInstanceIdsForApp(config, app);
     const grants = new Map<string, { serviceId: string; viewId: string; permissions: Array<"read" | "create" | "update" | "delete"> }>();
@@ -1106,6 +1110,7 @@ export abstract class BaseStorage implements PlatformConfigStore {
   }
 
   private scopeApp(config: BetterPortalConfig, app: BetterPortalApp, serviceKeys: string[], isShellCaller: boolean, isAuthCaller: boolean): ScopedApp {
+    const tenant = config.tenants.find(candidate => candidate.id === app.tenantId);
     const serviceKeySet = new Set(serviceKeys);
     let managementAuthServiceOrigins: Record<string, string> | undefined;
     if (isShellCaller && app.id === config.configManagement.managementAppId
@@ -1134,6 +1139,7 @@ export abstract class BaseStorage implements PlatformConfigStore {
       slug: app.slug,
       title: app.title,
       hostnames: app.hostnames,
+      defaultRoleEnabled: isDefaultRoleEnabled(app, tenant),
       originOverrides: app.originOverrides,
       refererOverrides: app.refererOverrides,
       shell: resolveAppShell(config, app),
@@ -1154,7 +1160,7 @@ export abstract class BaseStorage implements PlatformConfigStore {
           ),
       appFragments: app.fragments,
       shellFragments: isShellCaller ? app.shellFragments : {},
-      auth: this.previewAuth(config, app)
+      auth: this.previewAuth(config, app, effectiveUserAuth(app, tenant))
     };
   }
 }

@@ -290,3 +290,61 @@ for (const endpoint of ["roles/sync", "self-mutation"]) test(`${endpoint} authen
   assert.equal((await call("invalid-key")).status, 403);
   assert.equal(storage.saves, 1);
 });
+
+test("automatic default grants are app-scoped and survive opt-out and provider sync", async () => {
+  const { storage, handlers, appId, tenantId, serviceId } = fixture();
+  storage.current.tenants[0].services[0].apiKeyHash = hashApiKey("test-key");
+  storage.current.apps[0].auth = { serviceId, expectedIssuer: "issuer", expectedAudience: "app",
+    jwksUri: "https://service.example/jwks", roles: [] };
+  const base = "/.well-known/bp/admin/apps/:appId/auth/roles";
+  const send = (method: string, suffix = "", body?: unknown, roleId = "default") =>
+    handlers.get(`${method} ${base}${suffix}`)!({
+      context: { params: { appId, roleId } },
+      req: new Request("https://config.example/roles", {
+        method: method.toUpperCase(), headers: { "content-type": "application/json", authorization: "Bearer test-key" },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {})
+      })
+    } as never);
+  const listed = async () => (await send("get")).json();
+  const scope = async () => (await storage.getScopedConfig(serviceId, "tenant", tenantId)).apps[0];
+  const defaultRole = { id: "default", title: "Default", permissions: [] };
+  assert.deepEqual(await listed(), [defaultRole]);
+  assert.equal((await scope()).defaultRoleEnabled, true);
+  assert.equal((await send("post", "", { id: "default", title: "Duplicate" })).status, 400);
+  assert.equal((await send("put", "/:roleId", { title: "Renamed" })).status, 400);
+  assert.equal((await send("delete", "/:roleId")).status, 400);
+
+  const permissions = [{ serviceId, viewId: "home", permissions: ["read"] }];
+  const updated = { ...defaultRole, permissions };
+  assert.deepEqual(await (await send("put", "/:roleId", { permissions })).json(), updated);
+  assert.deepEqual((await scope()).auth?.roles, [updated]);
+
+  const imported = { id: "reader", title: "Reader", permissions };
+  assert.equal((await send("put", "/sync", { roles: [{ ...defaultRole, permissions }, imported] })).status, 200);
+  const selfMutation = handlers.get("put /.well-known/bp/admin/services/self-mutation")!;
+  const synced = await selfMutation({ req: new Request("https://config.example/mutation", {
+    method: "PUT", headers: { "content-type": "application/json", authorization: "Bearer test-key" },
+    body: JSON.stringify({ appId, tenantId, type: "auth", mutation: { roles: [imported] } })
+  }) } as never);
+  assert.equal(synced.status, 200);
+  assert.deepEqual(await listed(), [updated, imported]);
+
+  storage.current.tenants[0].defaultRoleEnabled = false;
+  storage.invalidate();
+  assert.deepEqual(await listed(), [imported]);
+  assert.equal((await scope()).defaultRoleEnabled, false);
+  assert.deepEqual((await scope()).auth?.roles, [imported]);
+  assert.equal((await send("put", "/:roleId", { permissions: [] })).status, 404);
+
+  storage.current.apps[0].defaultRoleEnabled = true;
+  storage.invalidate();
+  assert.deepEqual(await listed(), [updated, imported]);
+  assert.equal((await scope()).defaultRoleEnabled, true);
+  assert.deepEqual(await (await send("put", "/:roleId", { permissions: [] })).json(), defaultRole);
+
+  const legacy = { ...defaultRole, title: "Existing role", permissions };
+  storage.current.apps[0].auth!.roles.push({ ...legacy, permissions: [{ serviceId, viewId: "home", permissions: ["read"] }] });
+  storage.invalidate();
+  assert.equal((await scope()).defaultRoleEnabled, false);
+  assert.deepEqual(await listed(), [imported, legacy]);
+});
