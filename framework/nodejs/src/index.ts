@@ -45,6 +45,7 @@ export * from "./runtime/auth/envelope.js";
 export * from "./runtime/auth/externalOidc.js";
 export * from "./runtime/auth/redirect.js";
 export * from "./runtime/auth/issuer.js";
+export * from "./runtime/auth/defaultRole.js";
 export * from "./runtime/auth/jwks.js";
 export * from "./runtime/auth/keypair.js";
 export * from "./runtime/auth/serviceToken.js";

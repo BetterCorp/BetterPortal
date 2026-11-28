@@ -34,6 +34,7 @@ import {
   loadOrGenerateKeyPair,
   loadGeneratedRegistry,
   signServiceToken,
+  resolveDefaultUserRoleEnabled,
   resolveEmbeddedSourceHeader,
   resolveEmbeddedRequestContext,
   resolveThemeSourceHeader,
@@ -316,6 +317,8 @@ export abstract class BPService<
   private runtimeConfigEncryptionKey: string | undefined;
   private previewConfigRevision: string | undefined;
   private configProvider: FileBackedBetterPortalConfigProvider | null = null;
+  /** Most recent local configuration read during app/tenant validation. */
+  private localRoleConfig?: Pick<PlatformConfig, "apps" | "tenants">;
   private scopedConfig: ScopedServiceConfig | null = null;
   private registeredRoutes: ReadonlyArray<RegisteredRoute> = [];
   private scopedConfigCache!: ScopedConfigCache;
@@ -367,6 +370,7 @@ export abstract class BPService<
         slug: t.slug,
         title: t.title,
         active: t.active,
+        defaultRoleEnabled: t.defaultRoleEnabled,
         branding: t.branding,
         services: (t.services ?? []).map((svc) => ({ ...svc, apiKeyHash: "" })) as any,
         activatedPlatformServices: [...(t.activatedPlatformServices ?? [])]
@@ -374,6 +378,7 @@ export abstract class BPService<
       apps: s.apps.map((a) => ({
         id: a.id,
         tenantId: a.tenantId,
+        defaultRoleEnabled: a.defaultRoleEnabled,
         slug: a.slug,
         title: a.title,
         hostnames: [...a.hostnames],
@@ -392,6 +397,17 @@ export abstract class BPService<
       })) as any
     } as unknown as PlatformConfig;
   }
+  protected isDefaultUserRoleEnabled(tenantId: string, appId: string): boolean {
+    if (this.scopedConfig) {
+      return this.scopedConfig.apps.some(app =>
+        app.tenantId === tenantId && app.id === appId && app.defaultRoleEnabled === true
+      );
+    }
+    const tenant = this.localRoleConfig?.tenants.find(candidate => candidate.id === tenantId && candidate.active);
+    const app = this.localRoleConfig?.apps.find(candidate => candidate.id === appId && candidate.tenantId === tenantId);
+    return !!tenant && !!app && resolveDefaultUserRoleEnabled(app, tenant);
+  }
+
   private resolvedApiKey: string | null = null;
   private resolvedCpUrl: string | null = null;
   private installInProgress = false;
@@ -2814,6 +2830,7 @@ export abstract class BPService<
     }
 
     const config = await this.configProvider.loadConfig();
+    this.localRoleConfig = config;
     const tenant = config.tenants.find((entry) => entry.id === tenantId);
     if (!tenant?.active) return false;
     if (!appId) return true;

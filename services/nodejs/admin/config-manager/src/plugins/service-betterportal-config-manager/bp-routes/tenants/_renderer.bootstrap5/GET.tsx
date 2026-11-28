@@ -87,6 +87,7 @@ function tenantsScript(): HtmlRenderable {
         form.querySelector("[name=title]").value = data.title;
         form.querySelector("[name=slug]").value = data.slug;
         form.querySelector("input[type=checkbox][name=active]").checked = data.active;
+        form.querySelector("[name=defaultRoleEnabled]").value = String(data.defaultRoleEnabled);
         if (window.htmx) window.htmx.process(form);
       });
     });
@@ -100,6 +101,7 @@ function tenantsScript(): HtmlRenderable {
         form.querySelector("[name=title]").value = data.title;
         form.querySelector("[name=slug]").value = data.slug;
         form.querySelector("[name=hostnames]").value = data.hostnames.join(", ");
+        form.querySelector("[name=defaultRoleEnabled]").value = String(data.defaultRoleEnabled ?? "inherit");
         filterTenantScopedOptions(form, data.tenantId);
         const shellSelect = form.querySelector("[name=shellServiceId]");
         shellSelect.value = data.shellServiceId || "";
@@ -115,6 +117,20 @@ function tenantsScript(): HtmlRenderable {
       });
     });
   })()`);
+}
+
+function defaultRoleField(id: string, inherit = false): HtmlRenderable {
+  return (
+    <div class="mb-3">
+      <label class="form-label" for={id}>Automatic default role</label>
+      <select class="form-select" id={id} name="defaultRoleEnabled" aria-describedby={`${id}-help`}>
+        {inherit ? <option value="inherit">Use tenant setting</option> : null}
+        <option value="true">Enabled</option>
+        <option value="false">Disabled</option>
+      </select>
+      <div class="form-text" id={`${id}-help`}>When enabled, signed-in users receive the default role alongside their assigned roles.</div>
+    </div>
+  );
 }
 
 function seoFields(): HtmlRenderable {
@@ -289,6 +305,7 @@ export function render(data: ResponseData, ctx: ViewRenderContext): HtmlRenderab
               <input type="text" class="form-control" name="title" placeholder="My Organization" required />
               <div class="form-text">ID is generated automatically.</div>
             </div>
+            {defaultRoleField("bp-add-tenant-default-role")}
             <div class="alert alert-danger d-none" id="bp-tenant-error"></div>
             <button type="submit" class="btn btn-primary w-100">Create Tenant</button>
           </form>
@@ -318,6 +335,7 @@ export function render(data: ResponseData, ctx: ViewRenderContext): HtmlRenderab
               <input class="form-check-input" type="checkbox" name="active" value="true" id="bp-tenant-active" />
               <label class="form-check-label" for="bp-tenant-active">Active</label>
             </div>
+            {defaultRoleField("bp-edit-tenant-default-role")}
             <div class="alert alert-danger d-none" id="bp-edit-tenant-error"></div>
             <button type="submit" class="btn btn-primary w-100">Save</button>
           </form>
@@ -377,6 +395,7 @@ export function render(data: ResponseData, ctx: ViewRenderContext): HtmlRenderab
                 <option value="betterportal">BetterPortal</option>
               </select>
             </div>
+            {defaultRoleField("bp-add-app-default-role", true)}
             {seoFields()}
             <div class="alert alert-danger d-none" id="bp-app-error"></div>
             <button type="submit" class="btn btn-primary w-100">Create App</button>
@@ -465,6 +484,7 @@ export function render(data: ResponseData, ctx: ViewRenderContext): HtmlRenderab
               </div>
               <div class="form-text mt-2">Blank uses the app's default route. Only enabled GET page views with one unique path are selectable; stale targets remain visible for repair.</div>
             </fieldset>
+            {defaultRoleField("bp-edit-app-default-role", true)}
             {seoFields()}
             <div class="alert alert-danger d-none" id="bp-edit-app-error"></div>
             <button type="submit" class="btn btn-primary w-100">Save</button>

@@ -1,4 +1,4 @@
-// Generated from AnyVali documents; do not edit. SHA256: 650443d8e05ee7a13dd3fe49ceeb9950ba78d68a1e9c8579264123b6ac0aa015
+// Generated from AnyVali documents; do not edit. SHA256: 9e2b12f4c1eeb76854d41995b603230d2bf90c6227a3456764de093ebbb1e80a
 #nullable enable
 using BetterPortal;
 using System.Collections.Generic;
@@ -641,6 +641,9 @@ public sealed record BetterPortalApp
     public required string Slug { get; init; }
     [JsonPropertyName("title")]
     public required string Title { get; init; }
+    [JsonPropertyName("defaultRoleEnabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<bool> DefaultRoleEnabled { get; init; }
     [JsonPropertyName("hostnames")]
     public required IReadOnlyList<string> Hostnames { get; init; }
     [JsonPropertyName("originOverrides")]
@@ -688,6 +691,9 @@ public sealed record BetterPortalAppInput
     public required string Slug { get; init; }
     [JsonPropertyName("title")]
     public required string Title { get; init; }
+    [JsonPropertyName("defaultRoleEnabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<bool> DefaultRoleEnabled { get; init; }
     [JsonPropertyName("hostnames")]
     public required IReadOnlyList<string> Hostnames { get; init; }
     [JsonPropertyName("originOverrides")]
@@ -4306,6 +4312,9 @@ public sealed record BetterPortalTenant
     public required string Title { get; init; }
     [JsonPropertyName("active")]
     public required bool Active { get; init; }
+    [JsonPropertyName("defaultRoleEnabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<bool> DefaultRoleEnabled { get; init; }
     [JsonPropertyName("branding")]
     public required BetterPortalBranding Branding { get; init; }
     [JsonPropertyName("services")]
@@ -4325,6 +4334,9 @@ public sealed record BetterPortalTenantInput
     [JsonPropertyName("active")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<bool> Active { get; init; }
+    [JsonPropertyName("defaultRoleEnabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<bool> DefaultRoleEnabled { get; init; }
     [JsonPropertyName("branding")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<BetterPortalBrandingInput> Branding { get; init; }
@@ -7760,6 +7772,9 @@ public sealed record ScopedApp
     public required string Slug { get; init; }
     [JsonPropertyName("title")]
     public required string Title { get; init; }
+    [JsonPropertyName("defaultRoleEnabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<bool> DefaultRoleEnabled { get; init; }
     [JsonPropertyName("hostnames")]
     public required IReadOnlyList<string> Hostnames { get; init; }
     [JsonPropertyName("originOverrides")]
@@ -7912,6 +7927,9 @@ public sealed record ScopedAppInput
     public required string Slug { get; init; }
     [JsonPropertyName("title")]
     public required string Title { get; init; }
+    [JsonPropertyName("defaultRoleEnabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<bool> DefaultRoleEnabled { get; init; }
     [JsonPropertyName("hostnames")]
     public required IReadOnlyList<string> Hostnames { get; init; }
     [JsonPropertyName("originOverrides")]
@@ -11173,6 +11191,9 @@ public sealed record ScopedTenant
     public required string Title { get; init; }
     [JsonPropertyName("active")]
     public required bool Active { get; init; }
+    [JsonPropertyName("defaultRoleEnabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<bool> DefaultRoleEnabled { get; init; }
     [JsonPropertyName("branding")]
     public required ScopedTenantBranding Branding { get; init; }
     [JsonPropertyName("activatedPlatformServices")]
@@ -11208,6 +11229,9 @@ public sealed record ScopedTenantInput
     [JsonPropertyName("active")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<bool> Active { get; init; }
+    [JsonPropertyName("defaultRoleEnabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<bool> DefaultRoleEnabled { get; init; }
     [JsonPropertyName("branding")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<ScopedTenantInputBranding> Branding { get; init; }

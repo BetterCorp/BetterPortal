@@ -1,3 +1,4 @@
+import { defaultUserRole, effectiveUserAuth, STORED_DEFAULT_ROLE_ID } from "./defaultRole.js";
 import { effectiveRouteAuth } from "@betterportal/framework";
 import { isPageOperation } from "./routeMounts.js";
 import { eventObservability } from "@betterportal/framework";
@@ -13,6 +14,10 @@ import * as av from "anyvali";
 import type { AnyValiDocument, SchemaNode } from "anyvali";
 import {
   AppAuthRoleSchema,
+  DEFAULT_USER_ROLE_ID,
+  hasLegacyDefaultRole,
+  resolveDefaultUserRoleEnabled,
+  type AppAuthRole,
   eventHeaders,
   htmlResponse,
   jsonResponse,
@@ -1801,16 +1806,7 @@ export function registerAdminApiRoutes(
   });
   // Roles (per app.auth.roles)
 
-  type AppAuthRoleEntry = {
-    id: string;
-    title: string;
-    description?: string;
-    permissions: Array<{
-      serviceId: string;
-      viewId: string;
-      permissions: Array<"read" | "create" | "update" | "delete">;
-    }>;
-  };
+  type AppAuthRoleEntry = AppAuthRole;
   type ServiceIdentity = NonNullable<Awaited<ReturnType<typeof store.validateApiKey>>>;
   type AuthoritativeServiceType = "auth" | "theme";
   const SelfMutationRequestSchema = av.union([
@@ -1838,25 +1834,9 @@ export function registerAdminApiRoutes(
     return { config, appDef };
   };
 
-  const requireAuthBlock = (
-    event: BetterPortalEvent,
-    appDef: { auth?: { roles?: AppAuthRoleEntry[] } }
-  ): { auth?: { roles: AppAuthRoleEntry[] }; response?: Response } => {
-    const withAuth = appDef as {
-      auth?: {
-        serviceId?: string;
-        expectedIssuer?: string;
-        expectedAudience?: string;
-        jwksUri?: string;
-        roles?: AppAuthRoleEntry[];
-      };
-    };
-    const configured = Boolean(
-      withAuth.auth?.serviceId
-      && withAuth.auth.expectedIssuer
-      && withAuth.auth.expectedAudience
-      && withAuth.auth.jwksUri
-    );
+  const requireAuthBlock = (event: BetterPortalEvent, appDef: BetterPortalApp) => {
+    const auth = appDef.auth;
+    const configured = auth?.serviceId && auth.expectedIssuer && auth.expectedAudience && auth.jwksUri;
     if (!configured) {
       const message = "Configure an auth provider for this app before creating roles.";
       return {
@@ -1865,8 +1845,8 @@ export function registerAdminApiRoutes(
           : jsonResponse({ error: message }, 409)
       };
     }
-    withAuth.auth!.roles ??= [];
-    return { auth: withAuth.auth as { roles: AppAuthRoleEntry[] } };
+    auth.roles ??= [];
+    return { auth };
   };
 
   const readServiceIdentity = async (event: BetterPortalEvent): Promise<ServiceIdentity | Response> => {
@@ -1927,6 +1907,11 @@ export function registerAdminApiRoutes(
     return undefined;
   };
 
+  const replaceSyncedRoles = (auth: { roles: AppAuthRoleEntry[] }, roles: AppAuthRoleEntry[]) => {
+    const storedDefault = auth.roles.find(role => role.id === STORED_DEFAULT_ROLE_ID);
+    auth.roles = storedDefault ? [...roles, storedDefault] : roles;
+  };
+
   const parseSyncedRoles = (
     appDef: BetterPortalApp,
     roles: unknown[]
@@ -1938,6 +1923,7 @@ export function registerAdminApiRoutes(
       const roleId = validateRoleId(input.id);
       const title = typeof input.title === "string" && input.title.trim() ? input.title.trim() : roleId;
       if (!roleId || !title) continue;
+      if (roleId === DEFAULT_USER_ROLE_ID && !hasLegacyDefaultRole(appDef)) continue;
       const permissions = Array.isArray(input.permissions)
         ? input.permissions.filter((grant): grant is AppAuthRoleEntry["permissions"][number] => {
             if (!grant || typeof grant !== "object") return false;
@@ -1996,9 +1982,10 @@ export function registerAdminApiRoutes(
   app.get(`${API_BASE}/apps/:appId/auth/roles`, async (event) => {
     const appId = getParam(event, "appId");
     if (!appId) return jsonResponse({ error: "appId required" }, 400);
-    const appDef = database ? (await readApp(database, appId)).apps[0] : (await getAppOr404(appId)).appDef;
+    const config = database ? await readApp(database, appId) : await store.loadConfig();
+    const appDef = config.apps.find(app => app.id === appId);
     if (!appDef) return jsonResponse({ error: "App not found" }, 404);
-    const auth = (appDef as { auth?: { roles?: AppAuthRoleEntry[] } }).auth;
+    const auth = effectiveUserAuth(appDef, config.tenants.find(tenant => tenant.id === appDef.tenantId));
     return jsonResponse((auth?.roles ?? []) as unknown as JsonValue);
   });
 
@@ -2024,7 +2011,7 @@ export function registerAdminApiRoutes(
       const parsedRoles = parseSyncedRoles(appDef as BetterPortalApp, roles);
       if (parsedRoles instanceof Response) return parsedRoles;
 
-      authResult.auth!.roles = parsedRoles;
+      replaceSyncedRoles(authResult.auth!, parsedRoles);
       return jsonResponse({ ok: true, roles: parsedRoles.length });
     }, database, event);
   });
@@ -2059,7 +2046,7 @@ export function registerAdminApiRoutes(
       if (authResult.response) return authResult.response;
       const parsedRoles = parseSyncedRoles(appDef, mutation.roles);
       if (parsedRoles instanceof Response) return parsedRoles;
-      authResult.auth!.roles = parsedRoles;
+      replaceSyncedRoles(authResult.auth!, parsedRoles);
       return jsonResponse({ ok: true, type, roles: parsedRoles.length });
     }, database, event);
   });
@@ -2071,7 +2058,7 @@ export function registerAdminApiRoutes(
     const title = body.title as string;
     if (!title) return wantsHtmx(event) ? htmxError("title required") : jsonResponse({ error: "title required" }, 400);
     const roleId = validateRoleId(body.id);
-    if (!roleId) {
+    if (!roleId || roleId === DEFAULT_USER_ROLE_ID) {
       const message = "role id must start with a letter or number, may contain letters, numbers, dot, underscore, colon, or dash, and cannot be reserved";
       return wantsHtmx(event) ? htmxError(message) : jsonResponse({ error: message }, 400);
     }
@@ -2107,8 +2094,23 @@ export function registerAdminApiRoutes(
       const authResult = requireAuthBlock(event, appDef);
       if (authResult.response) return authResult.response;
       const auth = authResult.auth!;
-      const role = auth.roles.find((r) => r.id === roleId);
-      if (!role) return wantsHtmx(event) ? htmxError("Role not found", 404) : jsonResponse({ error: "Role not found" }, 404);
+      const tenant = config.tenants.find(candidate => candidate.id === appDef.tenantId);
+      const automatic = roleId === DEFAULT_USER_ROLE_ID && resolveDefaultUserRoleEnabled(appDef, tenant);
+      const notFound = () => wantsHtmx(event) ? htmxError("Role not found", 404) : jsonResponse({ error: "Role not found" }, 404);
+      if (roleId === STORED_DEFAULT_ROLE_ID) return notFound();
+      const storedId = automatic ? STORED_DEFAULT_ROLE_ID : roleId;
+      let role = auth.roles.find(current => current.id === storedId);
+      if (automatic) {
+        if (body.title !== undefined || body.description !== undefined || body.id !== undefined) {
+          const message = "Only permissions can be edited for the automatic default role.";
+          return wantsHtmx(event) ? htmxError(message, 400) : jsonResponse({ error: message }, 400);
+        }
+        if (!role) {
+          role = { ...defaultUserRole(), id: storedId };
+          auth.roles.push(role);
+        }
+      }
+      if (!role) return notFound();
       if (typeof body.title === "string") role.title = body.title;
       if (typeof body.description === "string" || body.description === null) role.description = body.description ?? undefined;
       if (Array.isArray(body.permissions)) {
@@ -2126,7 +2128,7 @@ export function registerAdminApiRoutes(
         role.permissions = Array.from(byView.values());
       }
       if (wantsHtmx(event)) return htmxReload(`/auth?appId=${encodeURIComponent(appId)}`);
-      return jsonResponse(role as unknown as JsonValue);
+      return jsonResponse((automatic ? defaultUserRole(role.permissions) : role) as unknown as JsonValue);
     }, database, event);
   });
 
@@ -2140,6 +2142,10 @@ export function registerAdminApiRoutes(
       const authResult = requireAuthBlock(event, appDef);
       if (authResult.response) return authResult.response;
       const auth = authResult.auth!;
+      if (roleId === STORED_DEFAULT_ROLE_ID || (roleId === DEFAULT_USER_ROLE_ID && !hasLegacyDefaultRole(appDef))) {
+        const message = "The automatic default role cannot be deleted.";
+        return wantsHtmx(event) ? htmxError(message, 400) : jsonResponse({ error: message }, 400);
+      }
       const before = auth.roles.length;
       auth.roles = auth.roles.filter((r) => r.id !== roleId);
       if (auth.roles.length === before) return wantsHtmx(event) ? htmxError("Role not found", 404) : jsonResponse({ error: "Role not found" }, 404);

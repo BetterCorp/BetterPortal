@@ -265,6 +265,12 @@
               "kind": "bool",
               "default": true
             },
+            "defaultRoleEnabled": {
+              "kind": "optional",
+              "inner": {
+                "kind": "bool"
+              }
+            },
             "branding": {
               "kind": "object",
               "properties": {
@@ -529,6 +535,12 @@
             "title": {
               "kind": "string",
               "minLength": 1
+            },
+            "defaultRoleEnabled": {
+              "kind": "optional",
+              "inner": {
+                "kind": "bool"
+              }
             },
             "hostnames": {
               "kind": "array",

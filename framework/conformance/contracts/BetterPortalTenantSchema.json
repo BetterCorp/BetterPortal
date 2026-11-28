@@ -20,6 +20,12 @@
         "kind": "bool",
         "default": true
       },
+      "defaultRoleEnabled": {
+        "kind": "optional",
+        "inner": {
+          "kind": "bool"
+        }
+      },
       "branding": {
         "kind": "object",
         "properties": {

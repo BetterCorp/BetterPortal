@@ -5,6 +5,7 @@ import { uuidv7 } from "../uuid.js";
 import type { RsaKeyPair } from "./keypair.js";
 import { signJwt, verifyJwt, type KeyResolver } from "./tokens.js";
 import { sign, verify } from "node:crypto";
+import { DEFAULT_USER_ROLE_ID } from "./defaultRole.js";
 
 export interface BpTokenIssuerOptions {
   keyPair: RsaKeyPair;
@@ -12,6 +13,7 @@ export interface BpTokenIssuerOptions {
   audience: string;
   accessTokenSeconds: number;
   refreshTokenSeconds?: number;
+  defaultRoleEnabled?: (tenantId: string, appId: string) => boolean;
 }
 
 export interface BpTokenUser {
@@ -55,6 +57,13 @@ export function createBpTokenIssuer(options: BpTokenIssuerOptions) {
     return options.keyPair.publicKeyPem;
   };
 
+  const accessRoles = (input: BpTokenUser): string[] => {
+    const roles = input.roles ?? [];
+    return options.defaultRoleEnabled?.(input.tenantId, input.appId) && !roles.includes(DEFAULT_USER_ROLE_ID)
+      ? [...roles, DEFAULT_USER_ROLE_ID]
+      : roles;
+  };
+
   const signToken = (input: BpTokenUser, tokenType: TokenType, expiresInSeconds: number, tokenId = uuidv7(), elevation?: ElevationClaims): string => signJwt({
     privateKeyPem: options.keyPair.privateKeyPem,
     kid: options.keyPair.kid,
@@ -64,7 +73,7 @@ export function createBpTokenIssuer(options: BpTokenIssuerOptions) {
       sub: input.sub,
       tenantId: input.tenantId,
       appId: input.appId,
-      roles: tokenType === "refresh" ? [] : (input.roles ?? []),
+      roles: tokenType === "refresh" ? [] : accessRoles(input),
       realm: "runtime",
       tokenType,
       authProvider: input.authProvider,

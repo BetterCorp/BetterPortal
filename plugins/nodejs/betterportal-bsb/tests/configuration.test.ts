@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createBpTokenIssuer, FileBackedBetterPortalConfigProvider, generateKeyPair, uuidv7 } from "@betterportal/framework";
 import { BootstrapStateStore } from "../src/bootstrapState.js";
 import { BPService, BetterPortalConfigSchema, type BetterPortalConfig } from "../src/service.js";
 
@@ -81,4 +82,46 @@ test("offline pairing migration preserves encryption and tenant state while acce
   assert.equal(service.resolvedApiKey, "rotated-key");
   assert.equal(service.resolvedCpUrl, "https://config.test");
   assert.equal(service.inSetupMode, false);
+});
+
+test("auth token issuance honors local default-role settings until scoped config arrives", async t => {
+  const directory = mkdtempSync(join(tmpdir(), "bp-local-default-role-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const path = join(directory, "bp-config.yaml");
+  const tenantId = uuidv7(), appId = uuidv7(), serviceId = uuidv7();
+  const service = runtime({ bpConfigPath: path });
+  service.configProvider = new FileBackedBetterPortalConfigProvider(path);
+  const issuer = createBpTokenIssuer({
+    keyPair: generateKeyPair(), issuer: "https://auth.test", audience: "app", accessTokenSeconds: 600,
+    defaultRoleEnabled: (tenant, app) => service.isDefaultUserRoleEnabled(tenant, app)
+  });
+  const scope = { tenantId, appId };
+  const user = { ...scope, sub: "user", roles: ["editor"] };
+  const tenant = { id: tenantId, slug: "tenant", title: "Tenant" };
+  const app = {
+    id: appId, tenantId, slug: "app", title: "App", hostnames: ["app.test"],
+    auth: { serviceId, expectedIssuer: "https://auth.test", expectedAudience: "app", jwksUri: "https://auth.test/jwks" }
+  };
+  const claims = async () => (await issuer.verifier().verify(issuer.signAccessToken(user), scope)).roles;
+  const local = async (tenantEnabled?: boolean, appEnabled?: boolean, legacy = false) => {
+    writeFileSync(path, JSON.stringify({
+      tenants: [{ ...tenant, defaultRoleEnabled: tenantEnabled }],
+      apps: [{ ...app, defaultRoleEnabled: appEnabled, auth: {
+        ...app.auth, roles: legacy ? [{ id: "default", title: "Custom role" }] : []
+      } }]
+    }));
+    assert.equal(await service.validateConfigScope(tenantId, appId), true);
+    return claims();
+  };
+  assert.deepEqual(await local(), ["editor", "default"]);
+  assert.deepEqual(await local(false), ["editor"]);
+  assert.deepEqual(await local(false, true), ["editor", "default"]);
+  assert.deepEqual(await local(true, false), ["editor"]);
+  assert.deepEqual(await local(true, true, true), ["editor"]);
+  assert.deepEqual(await local(), ["editor", "default"]);
+
+  service.scopedConfig = { apps: [{ ...app, defaultRoleEnabled: false }] };
+  assert.deepEqual(await claims(), ["editor"]);
+  service.scopedConfig.apps = [];
+  assert.deepEqual(await claims(), ["editor"]);
 });

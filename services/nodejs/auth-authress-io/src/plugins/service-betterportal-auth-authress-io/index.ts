@@ -337,7 +337,8 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
       issuer: this.config.issuer,
       audience: this.config.audience,
       accessTokenSeconds: this.config.accessTokenSeconds,
-      refreshTokenSeconds: this.config.refreshTokenSeconds
+      refreshTokenSeconds: this.config.refreshTokenSeconds,
+      defaultRoleEnabled: (tenantId, appId) => this.isDefaultUserRoleEnabled(tenantId, appId)
     });
   }
 }

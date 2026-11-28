@@ -30,3 +30,28 @@ import { readFileSync } from "node:fs";
 for (const entry of JSON.parse(readFileSync(new URL("../../conformance/elevation-cases.json", import.meta.url), "utf8"))) {
   test(`shared elevation: ${entry.name}`, () => assert.equal(satisfiesElevation(entry.user, entry.requirement, entry.now), entry.allowed));
 }
+
+test("the issuer adds the automatic role only to access tokens in enabled apps", async () => {
+  const tenantId = uuidv7(), appId = uuidv7();
+  const issuer = createBpTokenIssuer({
+    keyPair: generateKeyPair(),
+    issuer: "issuer",
+    audience: "audience",
+    accessTokenSeconds: 900,
+    refreshTokenSeconds: 3600,
+    defaultRoleEnabled: (tenant, app) => tenant === tenantId && app === appId
+  });
+  const user = { sub: "user", tenantId, appId, authProvider: "test", refreshContext: {} };
+  const verifier = issuer.verifier();
+  const initial = issuer.issueTokenPair(user);
+  assert.deepEqual((await verifier.verify(initial.accessToken, user)).roles, ["default"]);
+  assert.deepEqual((await issuer.verifyRefreshToken({ ...user, refreshToken: initial.refreshToken! })).roles, []);
+  assert.deepEqual((await verifier.verify(issuer.signAccessToken({ ...user, roles: ["editor"] }), user)).roles, ["editor", "default"]);
+  assert.deepEqual((await verifier.verify(issuer.signAccessToken({ ...user, roles: ["default"] }), user)).roles, ["default"]);
+  const disabled = { ...user, appId: uuidv7(), roles: ["editor"] };
+  assert.deepEqual((await verifier.verify(issuer.issueTokenPair(disabled).accessToken, disabled)).roles, ["editor"]);
+
+  const now = Math.floor(Date.now() / 1000);
+  const elevated = issuer.signElevatedAccessToken(user, { assurance: "confirmed", verifiedAt: now, expiresAt: now + 60 }, 60);
+  assert.deepEqual((await verifier.verify(elevated, user)).roles, ["default"]);
+});
