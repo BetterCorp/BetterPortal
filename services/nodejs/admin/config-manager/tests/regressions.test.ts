@@ -1847,6 +1847,9 @@ test("role edits replace the deferred form action", () => {
     authConfigured: true,
     servicePermissions: [],
     currentRoles: [],
+    defaultRoleEnabled: false,
+    legacyDefaultRole: false,
+    derivedPermissionGrants: [],
     adminApiBase: "/.well-known/bp/admin",
     serviceBaseUrl: "https://config.example"
   }));

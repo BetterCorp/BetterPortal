@@ -124,6 +124,8 @@ export default createHandler(
       authConfigured: false,
       servicePermissions: [],
       currentRoles: [],
+      defaultRoleEnabled: false,
+      legacyDefaultRole: false,
       derivedPermissionGrants: [],
       adminApiBase: "/.well-known/bp/admin"
     };
