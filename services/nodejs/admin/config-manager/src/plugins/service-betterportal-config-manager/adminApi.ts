@@ -1,4 +1,4 @@
-import { defaultUserRole, effectiveUserAuth, hasLegacyDefaultRole, isDefaultRoleEnabled, STORED_DEFAULT_ROLE_ID } from "./defaultRole.js";
+import { defaultUserRole, effectiveUserAuth, STORED_DEFAULT_ROLE_ID } from "./defaultRole.js";
 import { effectiveRouteAuth } from "@betterportal/framework";
 import { isPageOperation } from "./routeMounts.js";
 import { eventObservability } from "@betterportal/framework";
@@ -15,6 +15,8 @@ import type { AnyValiDocument, SchemaNode } from "anyvali";
 import {
   AppAuthRoleSchema,
   DEFAULT_USER_ROLE_ID,
+  hasLegacyDefaultRole,
+  resolveDefaultUserRoleEnabled,
   type AppAuthRole,
   eventHeaders,
   htmlResponse,
@@ -2093,7 +2095,7 @@ export function registerAdminApiRoutes(
       if (authResult.response) return authResult.response;
       const auth = authResult.auth!;
       const tenant = config.tenants.find(candidate => candidate.id === appDef.tenantId);
-      const automatic = roleId === DEFAULT_USER_ROLE_ID && isDefaultRoleEnabled(appDef, tenant);
+      const automatic = roleId === DEFAULT_USER_ROLE_ID && resolveDefaultUserRoleEnabled(appDef, tenant);
       const notFound = () => wantsHtmx(event) ? htmxError("Role not found", 404) : jsonResponse({ error: "Role not found" }, 404);
       if (roleId === STORED_DEFAULT_ROLE_ID) return notFound();
       const storedId = automatic ? STORED_DEFAULT_ROLE_ID : roleId;

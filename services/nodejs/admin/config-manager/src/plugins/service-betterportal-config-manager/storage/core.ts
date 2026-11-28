@@ -1,4 +1,4 @@
-import { effectiveUserAuth, hasLegacyDefaultRole, isDefaultRoleEnabled } from "../defaultRole.js";
+import { effectiveUserAuth } from "../defaultRole.js";
 import { randomBytes, createHash } from "node:crypto";
 import type {
   ConfigRequestBudget,
@@ -8,7 +8,7 @@ import type {
   ScopedTenant,
   ScopedApp
 } from "@betterportal/framework";
-import { DEFAULT_USER_ROLE_ID, resolveAppShell, resolveServiceForTenant } from "@betterportal/framework";
+import { DEFAULT_USER_ROLE_ID, hasLegacyDefaultRole, resolveAppShell, resolveDefaultUserRoleEnabled, resolveServiceForTenant } from "@betterportal/framework";
 import type {
   BetterPortalConfig,
   BetterPortalTenant,
@@ -1139,7 +1139,7 @@ export abstract class BaseStorage implements PlatformConfigStore {
       slug: app.slug,
       title: app.title,
       hostnames: app.hostnames,
-      defaultRoleEnabled: isDefaultRoleEnabled(app, tenant),
+      defaultRoleEnabled: resolveDefaultUserRoleEnabled(app, tenant),
       originOverrides: app.originOverrides,
       refererOverrides: app.refererOverrides,
       shell: resolveAppShell(config, app),

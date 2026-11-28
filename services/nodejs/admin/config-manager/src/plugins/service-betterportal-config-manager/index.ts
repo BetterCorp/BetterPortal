@@ -1,5 +1,5 @@
-import { effectiveUserAuth, hasLegacyDefaultRole, isDefaultRoleEnabled } from "./defaultRole.js";
-import { effectiveRouteAuth } from "@betterportal/framework";
+import { effectiveUserAuth } from "./defaultRole.js";
+import { effectiveRouteAuth, hasLegacyDefaultRole, resolveDefaultUserRoleEnabled } from "@betterportal/framework";
 import type { PostgresConfigChanges } from "./storage/configChanges.js";
 import { isPageOperation } from "./routeMounts.js";
 import {
@@ -1106,7 +1106,7 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
       authConfigured,
       servicePermissions,
       currentRoles: auth?.roles ?? [],
-      defaultRoleEnabled: !!selectedApp && isDefaultRoleEnabled(selectedApp, tenant),
+      defaultRoleEnabled: !!selectedApp && resolveDefaultUserRoleEnabled(selectedApp, tenant),
       legacyDefaultRole: !!selectedApp && hasLegacyDefaultRole(selectedApp),
       derivedPermissionGrants,
       ...(externalRoleSync ? { externalRoleSync } : {}),

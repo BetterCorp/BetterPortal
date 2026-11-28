@@ -5,8 +5,7 @@ import { uuidv7 } from "../uuid.js";
 import type { RsaKeyPair } from "./keypair.js";
 import { signJwt, verifyJwt, type KeyResolver } from "./tokens.js";
 import { sign, verify } from "node:crypto";
-
-export const DEFAULT_USER_ROLE_ID = "default";
+import { DEFAULT_USER_ROLE_ID } from "./defaultRole.js";
 
 export interface BpTokenIssuerOptions {
   keyPair: RsaKeyPair;
