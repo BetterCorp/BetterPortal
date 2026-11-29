@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { BetterPortalConfigSchema, createBetterPortalApp, uuidv7, type BetterPortalConfig } from "@betterportal/framework";
 import { BaseStorage, ConfigRevisionConflictError, hashApiKey } from "../src/plugins/service-betterportal-config-manager/storage/core.js";
 import { registerAdminApiRoutes } from "../src/plugins/service-betterportal-config-manager/adminApi.js";
@@ -127,6 +127,79 @@ test("native route forms accept untyped variant parameters and partial edits ret
   const invalid = await send("put", { "fixedParam.section": "" }, mounted.id);
   assert.equal(invalid.status, 400);
   assert.match(await invalid.text(), /must appear in the app path or have a fixed value/);
+});
+
+function conversationRoutes(t: TestContext, existingMethod: "GET" | "POST") {
+  const { storage, handlers, serviceId, appId } = fixture();
+  const pluginId = "za.org.uust.community";
+  const servicePath = "/v1/conversations/:id/messages";
+  const existingPath = "/v1/conversations/:conversationId/messages";
+  const routePath = `/_bp/service/${pluginId}${servicePath}`;
+  const [route] = storage.current.apps[0].routes;
+  Object.assign(route, {
+    kind: "api", path: `/_bp/service/${serviceId}${servicePath}`, viewId: "send",
+    operations: ["messages.send"], targetPath: servicePath, enabled: false, enablement: "disabled"
+  });
+  const existing = { ...route, id: uuidv7(), path: `/_bp/service/${pluginId}${existingPath}`, viewId: "existing",
+    operations: ["messages.existing"], targetPath: existingPath, enabled: true, enablement: "enabled" as const };
+  storage.current.apps[0].routes.push(existing);
+  storage.current.tenants[0].services[0].serviceId = pluginId;
+  const cache = getManifestCache() as Map<string, CachedManifest>;
+  t.after(() => cache.delete(serviceId));
+  cache.set(serviceId, { serviceId: pluginId, viewIndex: {
+    send: { path: servicePath, pathVariants: [], operations: [
+      { operationId: "messages.send", method: "POST", title: "Send a message", renderModes: [], dependencies: [] },
+      { operationId: "messages.read", method: "GET", title: "Read messages", renderModes: [], dependencies: [] }
+    ] },
+    existing: { path: existingPath, pathVariants: [], operations: [
+      { operationId: "messages.existing", method: existingMethod, title: "Existing route", renderModes: [], dependencies: [] }
+    ] }
+  } } as unknown as CachedManifest);
+  const toggle = (enabled: boolean) => handlers.get("put /.well-known/bp/admin/apps/:appId/routes/:routeId")!({
+    context: { params: { appId, routeId: route.id } },
+    req: new Request("https://config.example/routes", { method: "PUT", headers: { "hx-request": "true" },
+      body: new URLSearchParams({ enabled: String(enabled) }) })
+  } as never);
+  return { storage, toggle, routePath, existing, handlers, appId, serviceId };
+}
+
+test("native API route toggle allows GET and POST to share an app path pattern", async t => {
+  const { storage, toggle, routePath, existing } = conversationRoutes(t, "GET");
+  for (const enabled of [true, false]) {
+    const response = await toggle(enabled);
+    assert.equal(response.status, 200, await response.text());
+    const [saved, sibling] = storage.current.apps[0].routes;
+    assert.equal(saved.path, routePath);
+    assert.equal(saved.enabled, enabled);
+    assert.equal(saved.enablement, enabled ? "enabled" : "disabled");
+    assert.deepEqual(sibling, existing);
+  }
+});
+
+test("API route toggle rejects the same method on an equivalent app path pattern", async t => {
+  const { storage, toggle, routePath } = conversationRoutes(t, "POST");
+  const response = await toggle(true);
+  assert.equal(response.status, 400);
+  assert.match(await response.text(), /A route already exists at/);
+  assert.equal(storage.saves, 0);
+  assert.notEqual(storage.current.apps[0].routes[0].path, routePath);
+  assert.equal(storage.current.apps[0].routes[0].enabled, false);
+});
+
+test("app management allows API routes to share a path across methods", async t => {
+  const { storage, handlers, appId, serviceId, routePath, existing } = conversationRoutes(t, "GET");
+  storage.current.apps[0].routes = [existing];
+  const create = () => handlers.get("post /.well-known/bp/manage/routes")!({
+    context: {},
+    req: new Request(`https://config.example/.well-known/bp/manage/routes?appId=${appId}`, {
+      method: "POST", body: JSON.stringify({ serviceId, viewId: "send", operationId: "messages.send" })
+    })
+  } as never);
+  const response = await create();
+  assert.equal(response.status, 201, await response.text());
+  assert.equal(storage.current.apps[0].routes[1].path, routePath);
+  assert.equal((await create()).status, 400);
+  assert.equal(storage.saves, 1);
 });
 
 for (const alias of ["instance", "plugin", "shared"] as const) {
