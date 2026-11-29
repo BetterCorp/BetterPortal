@@ -1350,22 +1350,38 @@ export function betterPortalShellRuntimeSource(): string {
         const best = matches.reduce((best, match) => compare(match.specificity, best) < 0 ? match.specificity : best, matches[0].specificity);
         return matches.filter(match => compare(match.specificity, best) === 0);
       };
+      const serviceRouteKind = (route: ServiceRoute) => route.kind ?? (route.tenantPath.startsWith("/_bp/") ? "api" : "page");
+      type RouteMatch = NonNullable<ReturnType<typeof resolveRoutePattern>>;
+      const uniqueRouteMatch = (matches: RouteMatch[], keyFor: (route: ServiceRoute) => string): RouteMatch | null => {
+        const best = mostSpecificMatches(matches);
+        const unique = new Map(best.map(match => [keyFor(match.route), match]));
+        if (unique.size !== 1) return null;
+        const match = [...unique.values()][0];
+        if (best.length === 1 || serviceRouteKind(match.route) !== "api") return match;
+
+        // Keep every method declared for this concrete API destination.
+        const siblings = best.map(candidate => candidate.route).filter(route =>
+          serviceRouteKind(route) === "api" && route.serviceOrigin === match.route.serviceOrigin
+          && route.servicePath === match.route.servicePath);
+        const methods = siblings.every(route => route.methods !== undefined)
+          ? [...new Set(siblings.flatMap(route => route.methods ?? []))]
+          : undefined;
+        return { ...match, route: { ...match.route, methods } };
+      };
       const matchServiceRoute = (serviceId: string, path: string, kind: "page" | "api" = "page", origin?: string, includeNonGetRoot = false): { route: ServiceRoute; suffix: string } | null => {
         const matches = buildServiceRouteMap().filter(route => (!serviceId || route.serviceId === serviceId)
           && (!origin || new URL(route.serviceOrigin).origin === origin)
-          && (route.kind ?? (route.tenantPath.startsWith("/_bp/") ? "api" : "page")) === kind
+          && serviceRouteKind(route) === kind
           && (kind !== "page" || !route.methods || route.methods.includes("GET") || (includeNonGetRoot && route.tenantPath === "/")))
           .flatMap(route => { const resolved = resolveRoutePattern(route, path, true, !origin) ?? (!origin ? resolveRoutePattern(route, path, true) : null); return resolved ? [resolved] : []; });
-        const unique = new Map(mostSpecificMatches(matches).map(match => [`${match.route.serviceId}\0${match.route.tenantPath}`, match]));
-        return unique.size === 1 ? [...unique.values()][0] : null;
+        return uniqueRouteMatch(matches, route => `${route.serviceId}\0${route.tenantPath}`);
       };
       const matchTenantRoute = (path: string): { route: ServiceRoute; suffix: string } | null => {
         const matches = buildServiceRouteMap().flatMap(route => {
           const match = resolveRoutePattern(route, path, false);
           return match ? [match] : [];
         });
-        const unique = new Map(mostSpecificMatches(matches).map(match => [`${match.route.serviceId}\0${match.route.tenantPath}\0${match.route.servicePath}`, match]));
-        return unique.size === 1 ? [...unique.values()][0] : null;
+        return uniqueRouteMatch(matches, route => `${route.serviceId}\0${route.tenantPath}\0${route.servicePath}`);
       };
 
       const tenantUrlForServiceUrl = (value: string, serviceId = "", includeNonGetRoot = false): string => {

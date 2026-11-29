@@ -588,6 +588,35 @@ test("PVE plain anchors prefer GET pages and fill parameterized mounts without c
   assert.deepEqual(errors, []);
 });
 
+for (const methods of [["GET", "POST"], ["POST", "GET"]]) {
+  test(`plain API anchors keep GET when the same path is also mounted for POST (${methods.join(", ")})`, async t => {
+    const apiPrefix = "/_bp/service/service";
+    const routes = methods.map(method => {
+      const param = method === "GET" ? ":id" : ":to";
+      const servicePath = `/conversations/${param}/messages`;
+      return { href: apiPrefix + servicePath, servicePath, serviceId: "service", kind: "api", methods: [method] };
+    });
+    routes.push({ href: apiPrefix + "/submit", servicePath: "/submit", serviceId: "service", kind: "api", methods: ["POST"] });
+    const readPath = "/conversations/123/messages?limit=20#latest";
+    const { page, errors } = await shell(t, route => html(route, `
+      <a id="service-api" href="${readPath}">Read history</a>
+      <a id="app-api" href="${apiPrefix + readPath}">Open history</a>
+      <a id="post-only" href="/submit">Submit</a>
+    `), {}, "https://service.test/dashboard", "/tools/dashboard", false, routes);
+
+    for (const id of ["service-api", "app-api"]) {
+      const link = page.locator(`#${id}`);
+      await link.waitFor();
+      assert.equal(await link.getAttribute("data-bp-shell-route"), "api");
+      assert.equal(await link.getAttribute("href"), apiPrefix + readPath);
+      assert.equal(await link.getAttribute("hx-get"), null);
+    }
+    assert.equal(await page.locator("#post-only").getAttribute("data-bp-shell-route"), null);
+    assert.ok(await page.locator("#post-only").getAttribute("data-bp-route-error"));
+    assert.deepEqual(errors, []);
+  });
+}
+
 test("an undeclared child path is not fabricated from a parent mount", async t => {
   const { page, errors } = await shell(t, route => html(route, '<a id="unknown-child" href="/dashboard/missing">Missing</a>'));
   await page.waitForSelector("#unknown-child");

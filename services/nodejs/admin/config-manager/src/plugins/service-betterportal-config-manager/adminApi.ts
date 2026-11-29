@@ -30,7 +30,7 @@ import {
 } from "@betterportal/framework";
 import type { TenantServiceRegistration, PlatformService, BetterPortalThemeConfig, BetterPortalConfig, BetterPortalApp, BetterPortalMenuItem, BetterPortalRouteMount, DeploymentMode } from "@betterportal/framework";
 import type { CpBootstrapState } from "./cpBootstrap.js";
-import { generateApiKey, hashApiKey } from "./storage/index.js";
+import { generateApiKey, hashApiKey, legacyOperationMethod } from "./storage/index.js";
 import { getCachedManifestForService, getManifestCache, reconcileCachedServiceRoutes } from "./syncApi.js";
 import { apiRoutePath, appRoutePatternKey, isApiRoute, pageRoutePath } from "./routeMounts.js";
 import {
@@ -451,6 +451,32 @@ export function renderAutomationLlmsApi(catalog: ReturnType<typeof automationSer
   }
   return lines.join("\n");
 }
+function apiMountMethods(config: AppEditorData, route: Pick<BetterPortalRouteMount, "serviceId" | "viewId" | "operations">) {
+  const view = getCachedManifestForService(config, route.serviceId)?.viewIndex[route.viewId];
+  const methods = route.operations.map(operationId => {
+    const legacyMethod = legacyOperationMethod(operationId);
+    return view?.operations.find(operation => operation.operationId === operationId || operation.method === legacyMethod)?.method;
+  });
+  return methods.every(method => method !== undefined) ? methods : undefined;
+}
+
+function hasRouteConflict(
+  config: AppEditorData, existing: readonly BetterPortalRouteMount[],
+  route: Omit<BetterPortalRouteMount, "id"> & { id?: string }
+): boolean {
+  const pathKey = appRoutePatternKey(route.path);
+  const matching = existing.filter(candidate => candidate.id !== route.id && appRoutePatternKey(candidate.path) === pathKey);
+  if (matching.length === 0) return false;
+  if (route.kind !== "api" || matching.some(candidate => candidate.kind !== "api")) return true;
+
+  // Allow a shared API path only when the manifest establishes that the methods are disjoint.
+  const methods = apiMountMethods(config, route);
+  return !methods || matching.some(candidate => {
+    const candidateMethods = apiMountMethods(config, candidate);
+    return !candidateMethods || candidateMethods.some(method => methods.includes(method));
+  });
+}
+
 function parseRouteCreateBody(body: Record<string, unknown>, config: AppEditorData): { route?: Omit<BetterPortalRouteMount, "id">; error?: string } {
   const serviceId = requiredRouteString(body, "serviceId", "Service");
   if (serviceId.error) return { error: serviceId.error };
@@ -1271,7 +1297,7 @@ export function registerAdminApiRoutes(
       if (parsed.error || !parsed.route) return validationError(event, parsed.error ?? "Invalid route");
       const serviceError = validateRegisteredRouteService(data, current, parsed.route!.serviceId);
       if (serviceError) return validationError(event, serviceError);
-      if (current.routes.some(candidate => appRoutePatternKey(candidate.path) === appRoutePatternKey(parsed.route!.path))) {
+      if (hasRouteConflict(data, current.routes, parsed.route)) {
         return validationError(event, `A route already exists at ${parsed.route!.path}.`);
       }
       const route = { id: uuidv7(), ...parsed.route! };
@@ -2249,7 +2275,7 @@ export function registerAdminApiRoutes(
       if (parsed.route.kind === "api") return validationError(event, "Service/API routes are created by service manifest sync.");
       const serviceError = validateRegisteredRouteService(config, appDef, parsed.route.serviceId);
       if (serviceError) return validationError(event, serviceError);
-      if (appDef.routes.some((candidate) => appRoutePatternKey(candidate.path) === appRoutePatternKey(parsed.route!.path))) {
+      if (hasRouteConflict(config, appDef.routes, parsed.route)) {
         return validationError(event, `A route already exists at ${parsed.route.path}.`);
       }
       const route: BetterPortalRouteMount = { ...parsed.route, id: uuidv7() };
@@ -2371,7 +2397,7 @@ export function registerAdminApiRoutes(
         route.enablement = route.enabled ? "enabled" : "disabled";
       }
 
-      if (appDef.routes.some((candidate) => candidate.id !== route.id && appRoutePatternKey(candidate.path) === appRoutePatternKey(route.path))) {
+      if (hasRouteConflict(config, appDef.routes, route)) {
         return validationError(event, `A route already exists at ${route.path}.`);
       }
 
