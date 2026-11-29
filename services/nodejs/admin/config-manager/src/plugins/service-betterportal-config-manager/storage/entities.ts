@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import type { BetterPortalConfig } from "@betterportal/framework";
+import type { BetterPortalApp, BetterPortalConfig } from "@betterportal/framework";
 
 /** Each entry is an independently persisted/revisioned configuration aggregate. */
 export interface ConfigEntity {
@@ -11,7 +11,9 @@ export interface ConfigEntityRow extends ConfigEntity { revision: string | numbe
 export const entityKey = (kind: string, id: string): string => JSON.stringify([kind, id]);
 export const keyOf = (entity: ConfigEntity): string => entityKey(entity.kind, entity.id);
 
-export function splitConfig(config: BetterPortalConfig): Map<string, ConfigEntity> {
+export function splitConfig(
+  config: BetterPortalConfig, projectApp: (app: BetterPortalApp) => object = app => app
+): Map<string, ConfigEntity> {
   const entities = new Map<string, ConfigEntity>();
   const add = (kind: string, id: string, value: unknown) => {
     const entity = { kind, id, value: structuredClone(value) as ConfigEntity["value"] };
@@ -22,22 +24,19 @@ export function splitConfig(config: BetterPortalConfig): Map<string, ConfigEntit
   for (const kind of ["tenants", "apps", "platformServices", "sharedServiceCatalog", "sharedServiceActivations", "previewEnvironmentGroups", "previewEnvironmentDeployments"] as const) {
     for (const value of config[kind]) {
       // Presence is stored separately; polling must never dirty a tenant record.
-      const entry = structuredClone(value);
       if (kind === "tenants") {
-        const tenant = entry as BetterPortalConfig["tenants"][number];
-        for (const service of tenant.services) {
-          delete service.lastSeenAt;
-          delete service.lastSyncAt;
+        const { services, ...tenant } = value as BetterPortalConfig["tenants"][number];
+        for (const { lastSeenAt: _lastSeenAt, lastSyncAt: _lastSyncAt, ...service } of services) {
           add("tenantServices", service.id, { ...service, tenantId: tenant.id });
         }
-        tenant.services = [];
+        add(kind, value.id, { ...tenant, services: [] });
+      } else if (kind === "previewEnvironmentDeployments") {
+        const { effectiveConfig, ...deployment } = value as BetterPortalConfig["previewEnvironmentDeployments"][number];
+        if (effectiveConfig) add("previewConfigs", deployment.id, { id: deployment.id, ...effectiveConfig });
+        add(kind, value.id, deployment);
+      } else {
+        add(kind, value.id, kind === "apps" ? projectApp(value as BetterPortalApp) : value);
       }
-      if (kind === "previewEnvironmentDeployments") {
-        const deployment = entry as BetterPortalConfig["previewEnvironmentDeployments"][number];
-        if (deployment.effectiveConfig) add("previewConfigs", deployment.id, { id: deployment.id, ...deployment.effectiveConfig });
-        delete deployment.effectiveConfig;
-      }
-      add(kind, value.id, entry);
     }
   }
   for (const value of config.manifestCache) add("manifestCache", value.serviceId, value);
@@ -46,6 +45,7 @@ export function splitConfig(config: BetterPortalConfig): Map<string, ConfigEntit
   return entities;
 }
 
+/** Assemble database rows for the config parser, which copies the input. */
 export function assembleConfig(entities: Iterable<ConfigEntity>): unknown {
   const result: Record<string, any> = {
     tenants: [], apps: [], platformServices: [], sharedServiceCatalog: [], sharedServiceActivations: [],
@@ -57,23 +57,25 @@ export function assembleConfig(entities: Iterable<ConfigEntity>): unknown {
   for (const { kind, value } of entities) {
     if (kind === "previewConfigs") { previews.push(value); continue; }
     if (kind === "tenantServices") { services.push(value); continue; }
-    if (kind === "settings") result.configManagement = structuredClone(value);
-    else if (kind === "bindings" || kind === "grants") result.m2m[kind].push(structuredClone(value));
-    else if (kind === "webhookTargets") result.webhooks.targets.push(structuredClone(value));
-    else if (Array.isArray(result[kind])) result[kind].push(structuredClone(value));
+    if (kind === "settings") result.configManagement = value;
+    else if (kind === "bindings" || kind === "grants") result.m2m[kind].push(value);
+    else if (kind === "webhookTargets") result.webhooks.targets.push(value);
+    else if (kind === "tenants") result.tenants.push({ ...value, services: [...value.services] });
+    else if (kind === "previewEnvironmentDeployments") result.previewEnvironmentDeployments.push({ ...value });
+    else if (Array.isArray(result[kind])) result[kind].push(value);
     else throw new Error(`Unknown config entity kind: ${kind}`);
   }
   const tenantsById = new Map<string, any>(result.tenants.map((tenant: any) => [tenant.id, tenant]));
   for (const { tenantId, ...service } of services) {
     const tenant = tenantsById.get(tenantId);
     if (!tenant) throw new Error(`Service ${service.id} references missing tenant ${tenantId}`);
-    tenant.services.push(structuredClone(service));
+    tenant.services.push(service);
   }
   const previewsById = new Map<string, any>(result.previewEnvironmentDeployments.map((deployment: any) => [deployment.id, deployment]));
   for (const { id, ...effectiveConfig } of previews) {
     const deployment = previewsById.get(id);
     if (!deployment) throw new Error(`Preview config ${id} references missing deployment`);
-    deployment.effectiveConfig = structuredClone(effectiveConfig);
+    deployment.effectiveConfig = effectiveConfig;
   }
   return result;
 }

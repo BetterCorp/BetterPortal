@@ -361,7 +361,6 @@ export abstract class BaseStorage implements PlatformConfigStore {
   abstract saveConfig(config: BetterPortalConfig, options?: { notify?: boolean }): Promise<void>;
 
   protected canonicalizeConfig(config: BetterPortalConfig): BetterPortalConfig {
-    config = migrateOfficialPluginIds(config);
     migrateAuthViewIds(config);
     for (const deployment of config.previewEnvironmentDeployments ?? []) {
       if (deployment.effectiveConfig) continue;
@@ -698,6 +697,32 @@ export abstract class BaseStorage implements PlatformConfigStore {
     budget?: ConfigRequestBudget
   ): Promise<ScopedServiceConfig> {
     const config = await this.loadConfig({ readOnly: true, budget });
+    return this.scopeConfig(config, serviceId, scope, tenantId);
+  }
+
+  protected scopeConfig(
+    config: BetterPortalConfig,
+    serviceId: string,
+    scope: "tenant" | "platform",
+    tenantId?: string,
+    caller = this.syncCaller(config, serviceId)
+  ): ScopedServiceConfig {
+    const { isShellCaller, isAuthCaller } = caller;
+    if (scope === "tenant" && tenantId) {
+      return this.withM2MPolicy(
+        config,
+        serviceId,
+        this.scopeForTenantService(config, serviceId, tenantId, isShellCaller, isAuthCaller)
+      );
+    }
+    return this.withM2MPolicy(
+      config,
+      serviceId,
+      this.scopeForPlatformService(config, serviceId, isShellCaller, isAuthCaller)
+    );
+  }
+
+  private syncCaller(config: BetterPortalConfig, serviceId: string) {
     // Shell services need an unfiltered app view to resolve route URLs and
     // render full nav. Detect by app.shell.serviceId pointing at the caller.
     const sharedActivationIdsForCaller = new Set(
@@ -713,19 +738,7 @@ export abstract class BaseStorage implements PlatformConfigStore {
       app.auth?.serviceId === serviceId
       || (app.auth?.serviceId ? sharedActivationIdsForCaller.has(app.auth.serviceId) : false)
     );
-    if (scope === "tenant" && tenantId) {
-      return this.withM2MPolicy(
-        config,
-        serviceId,
-        this.scopeForTenantService(config, serviceId, tenantId, isShellCaller, isAuthCaller)
-      );
-    }
-
-    return this.withM2MPolicy(
-      config,
-      serviceId,
-      this.scopeForPlatformService(config, serviceId, isShellCaller, isAuthCaller)
-    );
+    return { isShellCaller, isAuthCaller };
   }
 
   onChange(listener: () => void): () => void {
@@ -1121,7 +1134,7 @@ export abstract class BaseStorage implements PlatformConfigStore {
         const tenant = config.tenants.find(candidate => candidate.active && candidate.id === targetApp.tenantId);
         if (!serviceId || !tenant) continue;
         const binding = resolveServiceForTenant(config, serviceId, {
-          tenant, app: { ...targetApp, shell: resolveAppShell(config, targetApp) }
+          tenant, app: { ...targetApp, shell: undefined }
         });
         if (!binding) continue;
         try {

@@ -1,3 +1,4 @@
+import { readSyncAudience, readSyncConfig } from "./syncQueries.js";
 import { PostgresConfigChanges, configChangeChannel } from "./configChanges.js";
 import { isDeepStrictEqual } from "node:util";
 import { AppData, AppDataConflictError, appSettings } from "./appData.js";
@@ -6,7 +7,7 @@ import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { Pool, type PoolClient, type QueryResultRow } from "pg";
 import * as yaml from "yaml";
-import { BetterPortalConfigSchema, PlatformServiceSchema, SharedServiceDefinitionSchema, TenantServiceRegistrationSchema, type ConfigRequestBudget, type BetterPortalConfig, type BetterPortalObservability, type JsonValue } from "@betterportal/framework";
+import { BetterPortalConfigSchema, PlatformServiceSchema, SharedServiceDefinitionSchema, TenantServiceRegistrationSchema, type ConfigRequestBudget, type BetterPortalConfig, type BetterPortalObservability, type JsonValue, type ScopedServiceConfig } from "@betterportal/framework";
 import {
   BaseStorage,
   ConfigRevisionConflictError,
@@ -87,11 +88,7 @@ interface LegacyPaths {
 }
 
 const SCHEMA_VERSION = 2;
-function splitSettings(config: BetterPortalConfig): Map<string, ConfigEntity> {
-  const entities = splitConfig(config);
-  for (const app of config.apps) entities.get(JSON.stringify(["apps", app.id]))!.value = appSettings(app);
-  return entities;
-}
+const splitSettings = (config: BetterPortalConfig) => splitConfig(config, appSettings);
 
 export class PostgresStorage extends BaseStorage {
   readonly backend = "postgres" as const;
@@ -231,6 +228,18 @@ export class PostgresStorage extends BaseStorage {
       span?.setAttribute("error", true);
       throw error;
     } finally { span?.end(); }
+  }
+
+  override async getScopedConfig(
+    serviceId: string, scope: "tenant" | "platform", tenantId?: string, budget?: ConfigRequestBudget
+  ): Promise<ScopedServiceConfig> {
+    await this.ensureSchema();
+    return this.transaction("begin isolation level repeatable read read only", budget, async client => {
+      const audienceTenantId = scope === "tenant" ? tenantId || undefined : undefined;
+      const audience = await readSyncAudience(client, this.database, serviceId, audienceTenantId);
+      const config = await readSyncConfig(client, this.database, serviceId, audience, audienceTenantId, value => this.parseConfig(value));
+      return this.scopeConfig(config, serviceId, scope, tenantId, audience);
+    });
   }
 
   /** Read only the matching credential; revocation is visible without replica cache invalidation. */
@@ -857,6 +866,19 @@ export class PostgresStorage extends BaseStorage {
         where kind in ('apps','tenantServices','sharedServiceActivations')`);
       await client.query(`create index if not exists ${quotePgIdent(`${this.tableName}_preview_app_idx`)}
         on ${this.entitiesTable} (scope_id,(value->>'appId')) where kind='previewEnvironmentDeployments'`);
+      const syncIndexes = [
+        ["preview_tenant", "previewEnvironmentDeployments", "value->>'tenantId'"],
+        ["app_shell", "apps", "value#>>'{shell,serviceId}'"],
+        ["app_auth", "apps", "value#>>'{auth,serviceId}'"],
+        ["activation_catalog", "sharedServiceActivations", "value->>'sharedServiceId'"],
+        ["binding_source", "bindings", "value->>'sourceServiceId'"],
+        ["binding_target", "bindings", "value->>'targetServiceId'"],
+        ["grant_binding", "grants", "value->>'bindingId'"]
+      ];
+      for (const [name, kind, expression] of syncIndexes) {
+        await client.query(`create index if not exists ${quotePgIdent(`${this.tableName}_${name}_idx`)}
+          on ${this.entitiesTable} (scope_id,(${expression})) where kind='${kind}'`);
+      }
       await client.query("commit");
     } catch (error) {
       await client.query("rollback").catch(() => undefined);

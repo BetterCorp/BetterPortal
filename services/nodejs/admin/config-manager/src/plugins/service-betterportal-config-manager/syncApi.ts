@@ -563,12 +563,9 @@ export function injectResolvedServicePaths(scoped: ScopedServiceConfig): ScopedS
     if (!cached) return unresolved;
     const view = cached.viewIndex[route.viewId];
     if (!view) return unresolved;
-    const operation = view.operations.find((candidate) => route.operations.includes(candidate.operationId) && isPageOperation(candidate))
-      ?? view.operations.find((candidate) => route.operations.includes(candidate.operationId));
+    const mountedOperations = view.operations.filter(candidate => route.operations.includes(candidate.operationId));
+    const operation = mountedOperations.find(isPageOperation) ?? mountedOperations[0];
     if (!operation) return unresolved;
-    const resolvedMethods = view.operations
-      .filter((candidate) => route.operations.includes(candidate.operationId))
-      .map((candidate) => candidate.method);
     const chrome = operation.chrome || route.chrome
       ? { ...(operation.chrome ?? {}), ...(route.chrome ?? {}) }
       : undefined;
@@ -577,8 +574,8 @@ export function injectResolvedServicePaths(scoped: ScopedServiceConfig): ScopedS
       resolvedServicePath: route.servicePathVariant && [view.path, ...view.pathVariants].includes(route.servicePathVariant)
         ? route.servicePathVariant
         : view.path,
-      resolvedMethods,
-      resolvedAuth: view.operations.filter(candidate => route.operations.includes(candidate.operationId) && candidate.auth).map(candidate => ({
+      resolvedMethods: mountedOperations.map(candidate => candidate.method),
+      resolvedAuth: mountedOperations.filter(candidate => candidate.auth).map(candidate => ({
         operationId: candidate.operationId, method: candidate.method,
         auth: ApiAuthRequirementSchema.parse(candidate.auth)
       })),
@@ -586,8 +583,7 @@ export function injectResolvedServicePaths(scoped: ScopedServiceConfig): ScopedS
       menu: operation.menu !== false,
       menuPermissions: effectiveRouteAuth(operation.auth ?? { required: operation.authRequired, permissions: operation.permissions }, route.serviceId, route.viewId, operation.method).permissions.map(requirement => ({
         ...requirement,
-        serviceId: [...serviceManifestKeys].find(([id, plugin]) => plugin === requirement.serviceId && id === route.serviceId)?.[0]
-          ?? requirement.serviceId
+        serviceId: serviceManifestKeys.get(route.serviceId) === requirement.serviceId ? route.serviceId : requirement.serviceId
       })),
       ...(operation.sitemap ? { sitemap: operation.sitemap } : {}),
       robots: [...operation.robots],
@@ -640,12 +636,13 @@ export function injectResolvedServicePaths(scoped: ScopedServiceConfig): ScopedS
 
   const apps = scoped.apps.map((app) => {
     const routes = resolveRoutes(app.routes);
+    const fragments = resolveFragments(app.fragments);
     return {
       ...app,
       routes,
-      fragments: resolveFragments(app.fragments),
-      ...(app.appFragments ? { appFragments: resolveFragments(app.appFragments) } : {}),
-      ...(app.appRoutes ? { appRoutes: resolveRoutes(app.appRoutes) } : {}),
+      fragments,
+      ...(app.appFragments ? { appFragments: app.appFragments === app.fragments ? fragments : resolveFragments(app.appFragments) } : {}),
+      ...(app.appRoutes ? { appRoutes: app.appRoutes === app.routes ? routes : resolveRoutes(app.appRoutes) } : {}),
       ...(app.auth ? {
         auth: deriveRolePermissions(
           app.auth,

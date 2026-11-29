@@ -11,7 +11,7 @@ import { H3 } from "h3";
 import { Plugin as ConfigManagerPlugin } from "../src/plugins/service-betterportal-config-manager/index.js";
 import BetterportalConfigManagerClient from "../src/.bsb/clients/service-betterportal-config-manager.js";
 import { PostgresStorage, ConfigRevisionConflictError } from "../src/plugins/service-betterportal-config-manager/storage/postgres.js";
-import { hashApiKey } from "../src/plugins/service-betterportal-config-manager/storage/core.js";
+import { BaseStorage, hashApiKey } from "../src/plugins/service-betterportal-config-manager/storage/core.js";
 import { entityKey, splitConfig } from "../src/plugins/service-betterportal-config-manager/storage/entities.js";
 import { createPreviewGroup, provisionPreviewDeployment } from "../src/plugins/service-betterportal-config-manager/previewEnvironments.js";
 import { collectServiceDeleteBlockers, purgeServiceReferences, registerAdminApiRoutes } from "../src/plugins/service-betterportal-config-manager/adminApi.js";
@@ -1017,4 +1017,86 @@ pgTest("concurrent bootstrap recovers while a cancelled writer's PostgreSQL lock
   assert.ok(repeats.every(response => response.status === 200));
   assert.deepEqual((await pool.query("select last_value from bp_platform_config_entity_revision")).rows, revision.rows);
   assert.deepEqual((await activityVersions()).rows, activity.rows, "unchanged polls must not generate dead activity tuples");
+});
+
+pgTest("scoped sync hydrates audience apps and preserves management, shared shell and M2M dependencies", async t => {
+  const config = fixture();
+  const [tenant, adminTenant] = config.tenants;
+  const [app, siblingApp, managementApp, otherAdminApp] = config.apps;
+  config.configManagement.adminTenantId = adminTenant.id;
+  config.configManagement.managementAppId = managementApp.id;
+  const service = tenant.services[0];
+  const createdAt = new Date().toISOString();
+  const platformId = uuidv7(), catalogId = uuidv7(), activationId = uuidv7();
+  config.platformServices.push({ id: platformId, title: "Platform", hostname: "https://platform.example",
+    createdAt, enabled: true, capabilities: [], apiKeyHash: "platform-key" });
+  tenant.activatedPlatformServices.push(platformId);
+  config.sharedServiceCatalog.push({ id: catalogId, serviceId: "org.example.shared-shell", title: "Shell",
+    baseUrl: "https://shell.example", tags: [], enabled: true, apiKeyHash: "shell-key" });
+  config.sharedServiceActivations.push({ id: activationId, sharedServiceId: catalogId, tenantId: tenant.id,
+    appId: app.id, enabled: true, activatedAt: createdAt });
+  app.shell = { serviceId: activationId };
+  config.manifestCache.push({ serviceId: "org.example.shared-shell", manifestVersion: "1", fetchedAt: createdAt, viewIndex: {},
+    shell: { service: "org.example.shared-shell", renderer: "bootstrap1" } } as never);
+  const bindingId = uuidv7();
+  config.m2m.bindings.push({ id: bindingId, tenantId: tenant.id, appId: app.id, sourceServiceId: service.id,
+    requestId: "shell", contractId: "shell", targetServiceId: activationId, targetViewId: "layout",
+    mode: "service", enabled: true, createdAt });
+  config.m2m.grants.push({ id: uuidv7(), tenantId: tenant.id, appId: app.id, bindingId,
+    methods: ["GET"], permissions: ["read"], enabled: true, createdAt });
+  const managementShellId = adminTenant.services[0].id;
+  managementApp.shell = { serviceId: managementShellId };
+  app.routes.push({ ...app.routes[0], id: uuidv7(), path: "/platform", serviceId: platformId } as never);
+  const { makeStore } = await database(t, config);
+  const read = makeStore(), baseline = makeStore();
+  await read.initialize();
+  await read.touchServiceActivity(service.id, "lastSeenAt");
+  const readChildren = read.database.appData.readChildren.bind(read.database.appData);
+  const hydrated: string[][] = [];
+  read.database.appData.readChildren = async (client, appIds) => {
+    hydrated.push(appIds);
+    return readChildren(client, appIds);
+  };
+  read.database.appData.read = async () => { throw new Error("Unexpected full snapshot read"); };
+  const callers = [
+    [service.id, "tenant", tenant.id], [platformId, "platform", undefined], [catalogId, "platform", undefined],
+    [managementShellId, "tenant", adminTenant.id]
+  ] as const;
+  for (const [id, scope, tenantId] of callers) {
+    const expected = await BaseStorage.prototype.getScopedConfig.call(baseline, id, scope, tenantId);
+    assert.deepEqual(await read.getScopedConfig(id, scope, tenantId), expected);
+  }
+  assert.equal(hydrated.length, callers.length);
+  for (const appIds of hydrated.slice(0, 3)) {
+    assert.ok(appIds.includes(app.id) && appIds.includes(managementApp.id));
+    assert.ok(!appIds.includes(otherAdminApp.id));
+  }
+  assert.ok(hydrated[0].includes(siblingApp.id));
+  assert.ok(!hydrated[2].includes(siblingApp.id));
+  assert.deepEqual(hydrated[3], [managementApp.id]);
+  const management = await read.getScopedConfig(managementShellId, "tenant", adminTenant.id);
+  assert.equal(management.apps[0].managementAuthServiceOrigins?.[service.id], new URL(service.hostname).origin);
+});
+
+pgTest("admin preview guard looks up candidate IDs without loading deployment payloads", async t => {
+  const config = fixture();
+  const source = config.apps[0];
+  const { group } = createPreviewGroup(config, { name: "Guard", sourceTenantId: source.tenantId, sourceAppId: source.id, expiresInDays: 7 });
+  const { deployment } = provisionPreviewDeployment(config, group.id, { key: "guard", hostname: "guard.example",
+    services: [{ serviceId: "org.example.service0", url: "https://service.guard.example" }] }, "https://config.example");
+  const { makeStore } = await database(t, config);
+  const store = makeStore();
+  await store.initialize();
+  store.loadConfig = async () => { throw new Error("Unexpected full snapshot read"); };
+  const handlers = new Map<string, (event: never) => Promise<Response | undefined>>();
+  registerAdminApiRoutes(Object.fromEntries(["use", "get", "post", "put", "delete"].map(method => [method,
+    (path: string, handler: (event: never) => Promise<Response | undefined>) => handlers.set(`${method} ${path}`, handler)
+  ])) as never, store, {} as never, store.database);
+  const guard = (req: Request) => handlers.get("use /.well-known/bp/admin/**")!({ req } as never);
+  const admin = "https://config.example/.well-known/bp/admin";
+  assert.equal(await guard(new Request(`${admin}/tenants`)), undefined);
+  assert.equal(await guard(new Request(`${admin}/apps/${source.id}`)), undefined);
+  assert.equal((await guard(new Request(`${admin}/apps/${deployment.appId}`)))?.status, 404);
+  assert.equal((await guard(new Request(`${admin}/apps?filter=prefix${deployment.tenantId}suffix`)))?.status, 404);
+  assert.equal((await guard(new Request(`${admin}/apps`, { headers: { "x-bp-app-id": deployment.appId } })))?.status, 404);
 });
