@@ -1159,15 +1159,20 @@ export function registerAdminApiRoutes(
   };
 
   app.use(`${API_BASE}/**`, async (event) => {
-    const deployments = database
-      ? (await database.pool.query(`select value->>'tenantId' as "tenantId", value->>'appId' as "appId"
-          from ${database.entities} where scope_id=$1 and kind='previewEnvironmentDeployments'`, [database.scope])).rows
-      : (await store.loadConfig()).previewEnvironmentDeployments;
     const url = new URL(event.req.url, RELATIVE_URL_PARSE_BASE);
-    const requestIds = `${url.pathname}\n${url.search}\n${event.req.headers.get("x-bp-tenant-id") ?? ""}\n${event.req.headers.get("x-bp-app-id") ?? ""}`;
-    const targetsPreview = deployments.some((deployment) =>
-      requestIds.includes(deployment.tenantId) || requestIds.includes(deployment.appId)
-    );
+    const requestIds = [url.pathname, url.search, event.req.headers.get("x-bp-tenant-id"), event.req.headers.get("x-bp-app-id")].join("\n");
+    // Preview tenant and app IDs are UUIDv7. Keep substring matching for
+    // IDs embedded in query values while avoiding a deployment-list read.
+    const previewId = /(?=([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}))/g;
+    const candidates = [...new Set(Array.from(requestIds.matchAll(previewId), match => match[1]))];
+    if (!candidates.length) return;
+    const targetsPreview = database
+      ? (await database.pool.query(`select 1 from ${database.entities}
+          where scope_id=$1 and kind='previewEnvironmentDeployments'
+            and (value->>'tenantId'=any($2::text[]) or value->>'appId'=any($2::text[]))
+          limit 1`, [database.scope, candidates])).rowCount
+      : (await store.loadConfig()).previewEnvironmentDeployments.some(deployment =>
+        candidates.includes(deployment.tenantId) || candidates.includes(deployment.appId));
     if (targetsPreview) return jsonResponse({ error: "Preview resources are managed through Preview Environments" }, 404);
   });
 
