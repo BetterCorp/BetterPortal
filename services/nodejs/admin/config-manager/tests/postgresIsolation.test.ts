@@ -1100,3 +1100,210 @@ pgTest("admin preview guard looks up candidate IDs without loading deployment pa
   assert.equal((await guard(new Request(`${admin}/apps?filter=prefix${deployment.tenantId}suffix`)))?.status, 404);
   assert.equal((await guard(new Request(`${admin}/apps`, { headers: { "x-bp-app-id": deployment.appId } })))?.status, 404);
 });
+
+pgTest("management authorization reads only target grants and observes cross-replica revocation", async t => {
+  const { readManagementAccess } = await import("../src/plugins/service-betterportal-config-manager/appQueries.js");
+  const config = fixture();
+  const target = config.apps[0];
+  target.auth!.roles = [{ id: "editor", title: "Editor", permissions: [
+    { serviceId: config.tenants[0].services[0].id, viewId: "routes.index", permissions: ["update"] }
+  ] }];
+  const { makeStore } = await database(t, config);
+  const store = makeStore(), writer = makeStore();
+  await store.initialize();
+  store.database.appData.read = async () => { throw new Error("Unexpected platform snapshot"); };
+  const selected = () => readManagementAccess(store.database, current => current.apps.find(app => app.id === target.id));
+  const first = await selected();
+  assert.deepEqual(first.apps[0].auth?.roles, target.auth!.roles);
+  assert.deepEqual(first.apps[0].routes, []);
+  assert.ok(first.apps.slice(1).every(app => app.auth?.roles.length === 0));
+  const changed = await writer.loadConfig();
+  changed.apps[0].auth!.roles[0].permissions = [];
+  await writer.saveConfig(changed);
+  assert.deepEqual((await selected()).apps[0].auth!.roles[0].permissions, []);
+  assert.equal(first.apps[0].auth!.roles[0].permissions.length, 1);
+});
+
+pgTest("metadata snapshots hydrate affected apps and preserve unrelated concurrent routes on save", async t => {
+  const { makeStore, config } = await database(t);
+  const reader = makeStore(), writer = makeStore();
+  await reader.initialize();
+  const hydrated: string[][] = [];
+  const readChildren = reader.database.appData.readChildren.bind(reader.database.appData);
+  reader.database.appData.readChildren = async (client, appIds) => {
+    hydrated.push(appIds);
+    return readChildren(client, appIds);
+  };
+  const serviceId = config.tenants[0].services[0].id;
+  const partial = await reader.loadMetadataConfig(serviceId);
+  assert.deepEqual(hydrated, [config.apps.slice(0, 2).map(app => app.id)]);
+  assert.deepEqual(partial.apps[2].routes, []);
+  const concurrent = await writer.loadConfig();
+  concurrent.apps[2].routes[0].title = "Concurrent route";
+  await writer.saveConfig(concurrent);
+  partial.tenants[0].services[0].title = "New service metadata";
+  partial.apps[0].routes[0].title = "Synced route";
+  await reader.saveConfig(partial);
+  const persisted = await writer.loadConfig();
+  assert.equal(persisted.apps[0].routes[0].title, "Synced route");
+  assert.equal(persisted.apps[2].routes[0].title, "Concurrent route");
+  assert.equal(persisted.apps[2].routes.length, 1);
+});
+
+pgTest("lightweight collections and tenant listings exclude operational app data and retain activity", async t => {
+  const { readConfigCollections, readTenantServices } = await import("../src/plugins/service-betterportal-config-manager/appQueries.js");
+  const { makeStore, config } = await database(t);
+  const store = makeStore(); await store.initialize();
+  await store.touchServiceActivity(config.tenants[0].services[0].id, "lastSeenAt");
+  store.database.appData.read = async () => { throw new Error("Unexpected platform snapshot"); };
+  const directory = await readTenantServices(store.database, config.tenants[0].id);
+  assert.equal(directory.tenants.length, 1);
+  assert.equal(directory.tenants[0].services.length, 2);
+  assert.ok(directory.tenants[0].services[0].lastSeenAt);
+  assert.deepEqual(directory.apps, []);
+  assert.deepEqual((await readConfigCollections(store.database, ["platformServices"])).apps, []);
+  assert.deepEqual((await readTenantServices(store.database, uuidv7())).tenants, []);
+});
+
+pgTest("large-platform authorization and metadata reads stay scoped with measured latency", async t => {
+  const { readManagementAccess } = await import("../src/plugins/service-betterportal-config-manager/appQueries.js");
+  const config = fixture();
+  for (let i = 2; i < 32; i++) {
+    const tenant = structuredClone(config.tenants[1]);
+    tenant.id = uuidv7(); tenant.slug = `tenant-${i}`;
+    tenant.services = tenant.services.map(service => ({ ...service, id: uuidv7() }));
+    config.tenants.push(tenant);
+    for (let a = 0; a < 2; a++) {
+      const app = structuredClone(config.apps[2]);
+      app.id = uuidv7(); app.tenantId = tenant.id;
+      app.slug = `app-${a}`; app.hostnames = [`app${a}.tenant${i}.example`];
+      app.auth!.serviceId = tenant.services[0].id;
+      app.routes = Array.from({ length: 50 }, (_, n) => ({
+        ...app.routes[0], id: uuidv7(), path: `/items/${n}`, serviceId: tenant.services[0].id
+      }));
+      config.apps.push(app);
+    }
+  }
+  config.tenants[0].services[0].apiKeyHash = hashApiKey("performance-test");
+  const { makeStore } = await database(t, config);
+  const store = makeStore(); await store.initialize();
+  const measures = async (read: () => Promise<unknown>) => {
+    const timings: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      const start = performance.now(); await read(); timings.push(performance.now() - start);
+    }
+    return timings.sort((a, b) => a - b)[2].toFixed(1);
+  };
+  const full = await measures(() => store.loadConfig());
+  const access = await measures(() => readManagementAccess(store.database, current => current.apps.find(app => app.id === config.apps[0].id)));
+  const metadata = await measures(() => store.loadMetadataConfig(config.tenants[0].services[0].id));
+  t.diagnostic(`3,004-route platform, five samples per path. Median full snapshot ${full} ms, authorization ${access} ms, service metadata ${metadata} ms.`);
+  const router = new H3();
+  registerSyncEndpoint(router as never, store, { loadMetadataConfig: store.loadMetadataConfig.bind(store) });
+  const request = () => router.fetch(new Request("https://config.example/.well-known/bp/sync/poll", {
+    method: "POST", headers: { authorization: "Bearer performance-test", "content-type": "application/json" },
+    body: JSON.stringify({ manifestVersion: "perf", viewIndex: {} })
+  }));
+  const coldStarted = performance.now();
+  const cold = await request();
+  assert.equal(cold.status, 200, await cold.clone().text());
+  const coldMs = performance.now() - coldStarted;
+  const repeat = await measures(async () => {
+    const response = await request();
+    assert.equal(response.status, 200, await response.clone().text());
+  });
+  t.diagnostic(`Full sync handler including authentication, reconciliation, persistence and projection. Cold ${coldMs.toFixed(1)} ms, unchanged median ${repeat} ms.`);
+
+});
+
+pgTest("preview GET reads only its persisted deployment and skips unrelated snapshots", async t => {
+  const { registerPreviewDeploymentApi } = await import("../src/plugins/service-betterportal-config-manager/previewApi.js");
+  const config = fixture();
+  const app = config.apps[0];
+  const { group, apiKey } = createPreviewGroup(config, { name: "Read", sourceTenantId: app.tenantId, sourceAppId: app.id, expiresInDays: 7 });
+  const { deployment } = provisionPreviewDeployment(config, group.id, { key: "read", hostname: "read.example",
+    services: [{ serviceId: "org.example.service0", url: "https://service.read.example" }] }, "https://config.example");
+  const { makeStore } = await database(t, config);
+  const store = makeStore(); await store.initialize();
+  const expected = (await store.loadConfig()).previewEnvironmentDeployments.find(value => value.id === deployment.id)!;
+  store.loadConfig = async () => { throw new Error("Unexpected platform snapshot"); };
+  const handlers = new Map<string, (event: never) => Promise<Response>>();
+  registerPreviewDeploymentApi({ app: { get: (path: string, fn: never) => handlers.set("get", fn),
+    post() {}, delete() {} } as never, storage: store, postgres: store, controlPlaneUrl: "https://config.example",
+    replayEncryptionKey: "test-only" });
+  const response = await handlers.get("get")!({ context: { params: { groupId: group.id, key: "read" } },
+    req: new Request("https://config.example/preview", { headers: { authorization: `Bearer ${apiKey}` } }) } as never);
+  assert.equal(response.status, 200, await response.clone().text());
+  const { revision, ...actual } = await response.json() as Record<string, unknown>;
+  const { credentialReplay: _replay, ...publicExpected } = expected;
+  assert.equal(typeof revision, "string");
+  assert.deepEqual(actual, publicExpected);
+});
+
+pgTest("a blocked metadata submission does not queue another tenant's bootstrap", async t => {
+  const config = fixture();
+  const services = config.tenants.flatMap(tenant => tenant.services);
+  services.forEach((service, i) => { service.apiKeyHash = hashApiKey("parallel-" + i); });
+  const { pool, makeStore } = await database(t, config);
+  const store = makeStore(); await store.initialize();
+  const app = new H3();
+  registerSyncEndpoint(app as never, store, { loadMetadataConfig: store.loadMetadataConfig.bind(store) });
+  const controller = new AbortController();
+  const submit = (index: number, signal?: AbortSignal) => app.fetch(new Request("https://config.example/.well-known/bp/sync/poll", {
+    method: "POST", signal, headers: { authorization: "Bearer parallel-" + index, "content-type": "application/json" },
+    body: JSON.stringify({ viewIndex: {}, manifestVersion: "1" })
+  }));
+  const blocker = await pool.connect(); await blocker.query("begin");
+  const pid = (await blocker.query("select pg_backend_pid() as pid")).rows[0].pid;
+  await blocker.query("select pg_advisory_xact_lock(hashtextextended($1,0))",
+    [JSON.stringify(["bp_platform_config", "default", entityKey("manifestCache", services[0].id)])]);
+  const pending = submit(0, controller.signal);
+  try {
+    const deadline = Date.now() + 3000;
+    while (!(await pool.query("select exists(select from pg_stat_activity where $1=any(pg_blocking_pids(pid))) as blocked", [pid])).rows[0].blocked) {
+      assert.ok(Date.now() < deadline);
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    const response = await Promise.race([submit(2), new Promise<never>((_, reject) => {
+      const timer = setTimeout(() => reject(new Error("Unrelated metadata submission was queued")), 3000);
+      timer.unref();
+    })]);
+    assert.equal(response.status, 200, await response.clone().text());
+  } finally {
+    controller.abort();
+    await pending;
+    await blocker.query("rollback"); blocker.release();
+  }
+});
+
+pgTest("scoped theme settings keep concurrent collections and reject unrelated setting changes", async t => {
+  const { makeStore, config } = await database(t);
+  const store = makeStore(); await store.initialize();
+  const original = await store.loadConfig();
+  await editAppRows(store.database, config.apps[0].id, undefined, async data => {
+    data.apps[0].themeConfig.mode = "dark";
+  }, false, ["themeConfig"]);
+  const saved = await store.loadConfig();
+  assert.equal(saved.apps[0].themeConfig.mode, "dark");
+  assert.deepEqual(saved.apps[0].routes, original.apps[0].routes);
+  await assert.rejects(editAppRows(store.database, config.apps[0].id, undefined, async data => {
+    data.apps[0].title = "Unexpected";
+  }, false, ["themeConfig"]), /cannot modify app settings/);
+});
+
+pgTest("preview page projections retain source roles and diagnostics while omitting unrelated routes", async t => {
+  const { buildPreviewDiagnostics } = await import("../src/plugins/service-betterportal-config-manager/previewDiagnostics.js");
+  const config = fixture();
+  const source = config.apps[0];
+  const { group } = createPreviewGroup(config, { name: "Page", sourceTenantId: source.tenantId, sourceAppId: source.id, expiresInDays: 7 });
+  const { deployment } = provisionPreviewDeployment(config, group.id, { key: "page", hostname: "page.example",
+    services: [{ serviceId: "org.example.service0", url: "https://service.page.example" }] }, "https://config.example");
+  const { makeStore } = await database(t, config);
+  const store = makeStore(); await store.initialize();
+  const full = await store.loadConfig();
+  const selected = await store.loadPreviewPage();
+  assert.deepEqual(buildPreviewDiagnostics(selected, deployment.id), buildPreviewDiagnostics(full, deployment.id));
+  assert.deepEqual(selected.apps.find(app => app.id === source.id), full.apps.find(app => app.id === source.id));
+  assert.deepEqual(selected.apps.find(app => app.id === config.apps[2].id)!.routes, []);
+  await assert.rejects(store.saveConfig(selected), /must be loaded/);
+});

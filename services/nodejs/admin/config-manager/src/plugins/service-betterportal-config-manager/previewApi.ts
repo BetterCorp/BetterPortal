@@ -1,3 +1,4 @@
+import type { PostgresStorage } from "./storage/postgres.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { ConfigRevisionConflictError } from "./storage/core.js";
 import { configManagerInstance } from "./credentialDiagnostics.js";
@@ -27,12 +28,32 @@ const NO_STORE = { "Cache-Control": "no-store" };
 export function registerPreviewDeploymentApi(input: {
   app: BetterPortalH3App;
   storage: PlatformConfigStore;
+  postgres?: PostgresStorage;
   controlPlaneUrl: string;
   replayEncryptionKey: string;
 }): void {
   const route = `${PREVIEW_DEPLOYMENT_API_BASE}/:groupId/deployments/:key`;
 
   input.app.get(route, async (event) => withPreviewApiErrors(event, input.storage, async () => {
+    if (input.postgres) {
+      const db = input.postgres.database;
+      const result = await db.pool.query(`select
+        (select value from ${db.entities} where scope_id=$1 and kind='previewEnvironmentGroups' and entity_id=$2) as template,
+        (select d.value || jsonb_build_object('effectiveConfig',c.value - 'id') from ${db.entities} d
+          join ${db.entities} c on c.scope_id=d.scope_id and c.kind='previewConfigs' and c.entity_id=d.entity_id
+          where d.scope_id=$1 and d.kind='previewEnvironmentDeployments' and d.value->>'groupId'=$2 and d.value->>'key'=$3) as deployment,
+        exists(select from ${db.entities} where scope_id=$1 and kind='previewEnvironmentDeployments'
+          and (value->>'expiresAt')::timestamptz <= now()) as expired`,
+        [db.scope, event.context.params?.groupId, event.context.params?.key]);
+      const { template, deployment, expired } = result.rows[0];
+      if (!template) throw new PreviewEnvironmentError("Preview group was not found", 404);
+      await authenticatePreviewGroup(template, event.req.headers.get("authorization"));
+      if (!expired) {
+        if (!deployment) throw new PreviewEnvironmentError("Preview deployment was not found", 404);
+        const { credentialReplay: _replay, ...publicDeployment } = deployment;
+        return jsonResponse({ ...publicDeployment, revision: deploymentRevision(deployment) } as JsonValue, 200, NO_STORE);
+      }
+    }
     const config = await input.storage.loadConfig();
     const group = config.previewEnvironmentGroups.find((candidate) => candidate.id === event.context.params?.groupId);
     if (!group) throw new PreviewEnvironmentError("Preview group was not found", 404);

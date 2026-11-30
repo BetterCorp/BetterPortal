@@ -12,11 +12,11 @@ export const entityKey = (kind: string, id: string): string => JSON.stringify([k
 export const keyOf = (entity: ConfigEntity): string => entityKey(entity.kind, entity.id);
 
 export function splitConfig(
-  config: BetterPortalConfig, projectApp: (app: BetterPortalApp) => object = app => app
+  config: BetterPortalConfig, projectApp: (app: BetterPortalApp) => object = app => app, copy = true
 ): Map<string, ConfigEntity> {
   const entities = new Map<string, ConfigEntity>();
   const add = (kind: string, id: string, value: unknown) => {
-    const entity = { kind, id, value: structuredClone(value) as ConfigEntity["value"] };
+    const entity = { kind, id, value: (copy ? structuredClone(value) : value) as ConfigEntity["value"] };
     if (entities.has(keyOf(entity))) throw new Error(`Duplicate config entity ${kind}/${id}`);
     entities.set(keyOf(entity), entity);
   };

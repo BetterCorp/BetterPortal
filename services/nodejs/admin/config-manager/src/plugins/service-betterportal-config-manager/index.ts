@@ -441,6 +441,7 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
     setConfigManagerRouteContext({
       storage: this.storage,
       database: this.postgresStorage?.database,
+      postgres: this.postgresStorage,
       cpState: this.cpState,
       serviceBaseUrl: this.cpState.issuer
     });
@@ -460,20 +461,22 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
     this.app.use("/auth", (event) => this.populateAdminAuthContext(event));
     this.app.use("/settings", (event) => this.populateSettingsContext(event));
     this.app.use("/.well-known/bp", (event) => applyWellKnownCors(event));
-    registerRawManagementAccessControl(this.app, this.storage, this.cpState);
+    registerRawManagementAccessControl(this.app, this.storage, this.cpState, this.postgresStorage?.database);
 
     registerAdminApiRoutes(this.app, this.storage, this.cpState, this.postgresStorage?.database);
     registerMenuEditorRoutes(this.app, this.storage, this.postgresStorage?.database);
-    registerFragmentsEditorRoutes(this.app, this.storage);
+    registerFragmentsEditorRoutes(this.app, this.storage, this.postgresStorage?.database);
     this.webhookRuntime = registerWebhookRoutes(this.app, this.storage, this.postgresStorage, this.workerId);
     registerPreviewDeploymentApi({
       app: this.app,
       storage: this.storage,
       controlPlaneUrl: this.cpState.issuer,
+      postgres: this.postgresStorage,
       replayEncryptionKey: this.cpState.keyPair.privateKeyPem
     });
     registerSyncEndpoint(this.app, this.storage, {
       build: this.manifest.version,
+      loadMetadataConfig: this.postgresStorage?.loadMetadataConfig.bind(this.postgresStorage),
       onManifestUpdated: (config, serviceIds, manifest) => {
         for (const serviceId of serviceIds) reconcilePreviewService(config, serviceId, manifest);
         for (const deployment of config.previewEnvironmentDeployments) {

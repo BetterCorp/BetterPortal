@@ -1,3 +1,4 @@
+import { readConfigCollections } from "./appQueries.js";
 import { createHash, randomBytes } from "node:crypto";
 import { jsonResponse, type BetterPortalH3App } from "@betterportal/framework/lib/runtime/h3.js";
 import { uuidv7 } from "@betterportal/framework/lib/runtime/uuid.js";
@@ -44,7 +45,7 @@ export function registerSetupEndpoints(input: {
   const pending = new Map<string, PendingSetup>();
   const pendingHostnameChanges = new Map<string, PendingHostnameChange>();
   const readRegistrationConfig = () => input.postgres
-    ? input.postgres.loadConfig({ readOnly: true }) : input.storage.loadConfig();
+    ? readConfigCollections(input.postgres.database, ["tenants", "tenantServices", "platformServices", "sharedServiceCatalog"]) : input.storage.loadConfig();
 
   function sweep(): void {
     const now = Date.now();

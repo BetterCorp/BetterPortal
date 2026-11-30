@@ -1,3 +1,4 @@
+import { readConfigCollections } from "./appQueries.js";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { jsonResponse, type BetterPortalH3App } from "@betterportal/framework/lib/runtime/h3.js";
 import { uuidv7, type BetterPortalConfig, type BetterPortalRouteMount, type PlatformConfigStore } from "@betterportal/framework";
@@ -127,7 +128,7 @@ export async function registerBootstrapEndpoint(input: {
 
   // GET wizard - completely silent (404, no body) once bootstrapped or expired.
   input.app.get("/.well-known/bp/bootstrap", async () => {
-    const freshConfig = await input.storage.loadConfig();
+    const freshConfig = input.postgres ? await readConfigCollections(input.postgres.database, ["tenants"]) : await input.storage.loadConfig({ readOnly: true });
     if (freshConfig.tenants.length > 0 || (!input.postgres && !state)) {
       return new Response(null, { status: 404 });
     }

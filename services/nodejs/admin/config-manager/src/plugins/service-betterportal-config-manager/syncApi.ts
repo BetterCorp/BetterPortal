@@ -660,6 +660,7 @@ export function injectResolvedServicePaths(scoped: ScopedServiceConfig): ScopedS
 
 export interface SyncEndpointOptions {
   build?: string;
+  loadMetadataConfig?: (serviceId: string, budget?: ConfigRequestBudget) => Promise<BetterPortalConfig>;
   /** Mutate the same snapshot before commit; may run again after a revision conflict. No external side effects. */
   onManifestUpdated?: (config: BetterPortalConfig, serviceIds: string[], manifest: CachedManifest) => void;
 }
@@ -921,7 +922,7 @@ export function registerSyncEndpoint(
                 "The service already has a different S2S key. Use the explicit key recovery/rotation flow.", 409);
               if (registration === "not-found") throw new SyncSubmissionError("Service registration not found", 404);
             }
-          }, signal, trace);
+          }, signal, trace, options.loadMetadataConfig);
         } catch (error) {
           if (error instanceof SyncSubmissionError || error instanceof PreviewEnvironmentError) return jsonResponse({ error: error.message }, error.status);
           if (error instanceof ConfigRevisionConflictError) return trace.busy("revision_conflict_exhausted");
@@ -1277,7 +1278,7 @@ class SyncTrace {
   timeout() { return this.busy(this.stage === "queue" ? "queue_timeout" : "processing_timeout"); }
 }
 
-const metadataQueues = new WeakMap<PlatformConfigStore, Set<() => void>>();
+const metadataQueues = new WeakMap<PlatformConfigStore, Map<string, Set<() => void>>>();
 
 async function updateServiceMetadata(
   store: PlatformConfigStore,
@@ -1286,10 +1287,17 @@ async function updateServiceMetadata(
   onManifestUpdated?: SyncEndpointOptions["onManifestUpdated"],
   prepare?: (config: BetterPortalConfig) => Promise<void>,
   signal?: AbortSignal,
-  trace?: SyncTrace
+  trace?: SyncTrace,
+  loadMetadataConfig?: SyncEndpointOptions["loadMetadataConfig"]
 ): Promise<string[]> {
   signal?.throwIfAborted();
-  let queue = metadataQueues.get(store);
+  let queues = metadataQueues.get(store);
+  if (!queues) {
+    queues = new Map();
+    metadataQueues.set(store, queues);
+  }
+  const queueKey = loadMetadataConfig ? serviceInstanceId : "";
+  let queue = queues.get(queueKey);
   if (trace) trace.queueDepth = queue?.size ?? 0;
   if (trace) trace.active = queue ? 1 : 0;
   if (queue) {
@@ -1303,14 +1311,14 @@ async function updateServiceMetadata(
     });
   } else {
     queue = new Set();
-    metadataQueues.set(store, queue);
+    queues.set(queueKey, queue);
   }
   try {
     if (trace) trace.active = 1;
     for (let attempt = 0; ; attempt++) {
       try {
         signal?.throwIfAborted();
-        const serviceIds = await commitServiceMetadata(store, serviceInstanceId, manifest, onManifestUpdated, prepare, signal, trace);
+        const serviceIds = await commitServiceMetadata(store, serviceInstanceId, manifest, onManifestUpdated, prepare, signal, trace, loadMetadataConfig);
         if (manifest) for (const id of serviceIds) cacheManifest(id, manifest);
         return serviceIds;
       } catch (error) {
@@ -1326,7 +1334,10 @@ async function updateServiceMetadata(
   } finally {
     const next = queue.values().next().value;
     if (next) { queue.delete(next); next(); }
-    else metadataQueues.delete(store);
+    else {
+      queues.delete(queueKey);
+      if (!queues.size) metadataQueues.delete(store);
+    }
   }
 }
 
@@ -1337,11 +1348,12 @@ async function commitServiceMetadata(
   onManifestUpdated?: SyncEndpointOptions["onManifestUpdated"],
   prepare?: (config: BetterPortalConfig) => Promise<void>,
   signal?: AbortSignal,
-  trace?: SyncTrace
+  trace?: SyncTrace,
+  loadMetadataConfig?: SyncEndpointOptions["loadMetadataConfig"]
 ): Promise<string[]> {
   trace?.enter("config_load");
   const budget = trace && signal ? { signal, deadline: trace.started + SYNC_DEADLINE_MS } : undefined;
-  const config = await store.loadConfig({ budget });
+  const config = await (loadMetadataConfig ? loadMetadataConfig(serviceInstanceId, budget) : store.loadConfig({ budget }));
   signal?.throwIfAborted();
   trace?.enter("metadata");
   const before = toJsonValue(config);
@@ -1399,13 +1411,14 @@ function applyServiceMetadata(
     if (manifest.title) shared.title = manifest.title;
   }
   for (const app of config.apps) {
+    const appServiceIds = getAvailableServiceInstanceIdsForApp(config, app);
+    const syncedServiceIds = new Set([...routeServiceIds].filter((id) => appServiceIds.has(id)));
+    if (!syncedServiceIds.size) continue;
     for (const route of app.routes) {
       if (Array.isArray(route.operations) && route.operations.length > 0) continue;
       const legacyMethods = (route as unknown as { methods?: string[] }).methods ?? ["GET"];
       route.operations = legacyMethods.map((method) => legacyOperationId(route.viewId, method));
     }
-    const appServiceIds = getAvailableServiceInstanceIdsForApp(config, app);
-    const syncedServiceIds = new Set([...routeServiceIds].filter((id) => appServiceIds.has(id)));
     if (manifest.authProvider && app.auth && routeServiceIds.has(app.auth.serviceId)) {
       applyAuthProviderMetadata(app.auth, manifest.authProvider);
     }

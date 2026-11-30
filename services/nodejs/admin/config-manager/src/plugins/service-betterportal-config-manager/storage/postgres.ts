@@ -12,6 +12,7 @@ import {
   BaseStorage,
   ConfigRevisionConflictError,
   hashApiKey,
+  getAvailableServiceInstanceIdsForApp,
   migrateOfficialPluginIds,
   migrateRouteOperations,
   migrateRouteParamSyntax,
@@ -88,7 +89,7 @@ interface LegacyPaths {
 }
 
 const SCHEMA_VERSION = 2;
-const splitSettings = (config: BetterPortalConfig) => splitConfig(config, appSettings);
+const splitSettings = (config: BetterPortalConfig) => splitConfig(config, appSettings, false);
 
 export class PostgresStorage extends BaseStorage {
   readonly backend = "postgres" as const;
@@ -242,6 +243,36 @@ export class PostgresStorage extends BaseStorage {
     });
   }
 
+  /** Reconcile service metadata against current registrations and only the app collections it can affect. */
+  async loadMetadataConfig(serviceId: string, budget?: ConfigRequestBudget): Promise<BetterPortalConfig> {
+    await this.ensureSchema();
+    const selectApps = (registry: BetterPortalConfig) => {
+      const serviceIds = new Set([serviceId, ...registry.sharedServiceActivations
+        .filter(activation => activation.enabled && activation.sharedServiceId === serviceId).map(activation => activation.id)]);
+      const previewApps = new Set(registry.previewEnvironmentDeployments.map(deployment => deployment.appId));
+      return registry.apps.filter(app => previewApps.has(app.id)
+        || [...getAvailableServiceInstanceIdsForApp(registry, app)].some(id => serviceIds.has(id))).map(app => app.id);
+    };
+    const snapshot = await this.transaction("begin isolation level repeatable read read only", budget,
+      client => this.readSnapshot(client, true, undefined, true, selectApps));
+    const config = structuredClone(snapshot.config);
+    this.snapshots.set(config, snapshot);
+    return config;
+  }
+
+  /** Preview pages need source/preview collections, without unrelated ordinary app routes and menus. */
+  async loadPreviewPage(): Promise<BetterPortalConfig> {
+    await this.ensureSchema();
+    const snapshot = await this.transaction("begin isolation level repeatable read read only", undefined,
+      client => this.readSnapshot(client, true, undefined, false, config => [...new Set([
+        ...config.previewEnvironmentGroups.map(group => group.sourceAppId),
+        ...config.previewEnvironmentDeployments.map(deployment => deployment.appId)
+      ])]));
+    const activity = await this.loadServiceActivity();
+    for (const tenant of snapshot.config.tenants) for (const service of tenant.services) Object.assign(service, activity.get(service.id));
+    return snapshot.config;
+  }
+
   /** Read only the matching credential; revocation is visible without replica cache invalidation. */
   override async validateApiKey(apiKey: string, budget?: ConfigRequestBudget): ReturnType<BaseStorage["validateApiKey"]> {
     await this.ensureSchema();
@@ -308,9 +339,13 @@ export class PostgresStorage extends BaseStorage {
           }
         }
       }
-      for (const [key, exclusive] of [...locks].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
-        await client.query(`select ${exclusive ? "pg_advisory_xact_lock" : "pg_advisory_xact_lock_shared"}(hashtextextended($1, 0))`,
-          [JSON.stringify([this.tableName, this.rowId, key])]);
+      if (locks.size) {
+        const ordered = [...locks].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+        await client.query(`select case when exclusive then pg_advisory_xact_lock(hashtextextended(key,0))
+          else pg_advisory_xact_lock_shared(hashtextextended(key,0)) end
+          from unnest($1::text[], $2::boolean[]) with ordinality as locks(key,exclusive,position)
+          order by position`, [ordered.map(([key]) => JSON.stringify([this.tableName, this.rowId, key])),
+          ordered.map(([, exclusive]) => exclusive)]);
       }
       const current = await this.readSnapshot(client);
       for (const key of new Set([...changed, ...dependencies])) {
@@ -445,11 +480,11 @@ export class PostgresStorage extends BaseStorage {
   }
 
   private async writeReferences(client: PoolClient, entity: ConfigEntity, entities: Map<string, ConfigEntity>): Promise<void> {
-    for (const ref of entityReferences(entity, entities)) {
-      const [kind, id] = JSON.parse(ref) as [string, string];
-      await client.query(`insert into ${this.referencesTable} (scope_id, kind, entity_id, target_kind, target_id)
-        values ($1, $2, $3, $4, $5)`, [this.rowId, entity.kind, entity.id, kind, id]);
-    }
+    const references = entityReferences(entity, entities).map(ref => JSON.parse(ref) as [string, string]);
+    if (!references.length) return;
+    await client.query(`insert into ${this.referencesTable} (scope_id,kind,entity_id,target_kind,target_id)
+      select $1,$2,$3,kind,id from unnest($4::text[],$5::text[]) as targets(kind,id)`,
+      [this.rowId, entity.kind, entity.id, references.map(([kind]) => kind), references.map(([,id]) => id)]);
   }
 
   override invalidate(): void {
@@ -457,10 +492,19 @@ export class PostgresStorage extends BaseStorage {
     super.invalidate();
   }
 
-  private async readSnapshot(connection: PoolClient, relational = true, obs?: BetterPortalObservability, trackChanges = true): Promise<ConfigSnapshot> {
+  private async readSnapshot(connection: PoolClient, relational = true, obs?: BetterPortalObservability, trackChanges = true, selectApps?: (config: BetterPortalConfig) => string[]): Promise<ConfigSnapshot> {
     const querySpan = obs?.startSpan("bp.config.query");
     let data: Awaited<ReturnType<AppData["read"]>> | undefined;
-    try { data = relational ? await this.appData.read(connection, this.entitiesTable) : undefined; }
+    try {
+      if (relational && selectApps) {
+        const result = await connection.query(
+          `select kind,entity_id,value,revision from ${this.entitiesTable} where scope_id=$1 order by ordinal`, [this.rowId]);
+        const registry = assembleConfig(result.rows.map(row => ({ ...row, id: row.entity_id }))) as BetterPortalConfig;
+        const appIds = selectApps(registry);
+        const children = await this.appData.readChildren(connection, appIds);
+        data = { entities: result.rows, ...children };
+      } else data = relational ? await this.appData.read(connection, this.entitiesTable) : undefined;
+    }
     finally { querySpan?.end(); }
     const rebuildSpan = obs?.startSpan("bp.config.reconstruct");
     try {
