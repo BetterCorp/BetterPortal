@@ -1,3 +1,4 @@
+import { editAppRows, readAppConnections, type AppDatabase, type AppEditorData } from "./appQueries.js";
 import type { BetterPortalEvent, BetterPortalH3App, PlatformConfigStore, ShellFragmentDescriptor } from "@betterportal/framework";
 import { htmlResponse, jsonResponse } from "@betterportal/framework";
 import { getCachedManifestForService } from "./syncApi.js";
@@ -155,9 +156,9 @@ function renderEditor(config: any, app: any): string {
   return `<div id="bp-fragments-editor"><div class="mb-3"><strong>${escapeHtml(serviceLabel(config, app, shellServiceId))}</strong><div class="small text-secondary">Shell defaults are used until an explicit override, list, or empty value is saved.</div></div>${definitions.map((definition) => renderDefinition(config, app, shellServiceId, definition, definitions)).join("")}</div>`;
 }
 
-export function registerFragmentsEditorRoutes(router: BetterPortalH3App, store: PlatformConfigStore): void {
+export function registerFragmentsEditorRoutes(router: BetterPortalH3App, store: PlatformConfigStore, database?: AppDatabase): void {
   const respond = async (appId: string) => {
-    const config = await store.loadConfig();
+    const config = database ? await readAppConnections(database, appId) : await store.loadConfig({ readOnly: true });
     const app = appFor(config, appId);
     return app
       ? htmlResponse(renderEditor(config, app), 200, "text/html; mode=fragment", { "HX-Trigger": "bp:fragments-changed" })
@@ -171,16 +172,21 @@ export function registerFragmentsEditorRoutes(router: BetterPortalH3App, store: 
     choices: Array<{ item: Item; label: string }>
   ) => boolean) => async (event: BetterPortalEvent) => {
     const form = await readForm(event);
+    const change = async (config: AppEditorData) => {
+      const app = appFor(config, form.appId);
+      if (!app || app.shell?.serviceId !== form.shellServiceId) return jsonResponse({ error: "Active shell changed; reload the editor" }, 409);
+      const definitions = getCachedManifestForService(config, form.shellServiceId)?.shell?.fragments ?? [];
+      const definition = definitions.find((candidate) => candidate.id === form.fragmentId);
+      if (!definition) return jsonResponse({ error: "Shell fragment is unavailable; reload the editor" }, 409);
+      const choices = availableItems(config, app, definition);
+      if (!handler(form, app, settingsFor(app, form.shellServiceId), definition, choices)) return jsonResponse({ error: "Invalid fragment editor operation" }, 400);
+      return htmlResponse(renderEditor(config, app), 200, "text/html; mode=fragment", { "HX-Trigger": "bp:fragments-changed" });
+    };
+    if (database) return editAppRows(database, form.appId, undefined, change, true, ["shellFragments"]);
     const config = await store.loadConfig();
-    const app = appFor(config, form.appId);
-    if (!app || app.shell?.serviceId !== form.shellServiceId) return jsonResponse({ error: "Active shell changed; reload the editor" }, 409);
-    const definitions = getCachedManifestForService(config, form.shellServiceId)?.shell?.fragments ?? [];
-    const definition = definitions.find((candidate) => candidate.id === form.fragmentId);
-    if (!definition) return jsonResponse({ error: "Shell fragment is unavailable; reload the editor" }, 409);
-    const choices = availableItems(config, app, definition);
-    if (!handler(form, app, settingsFor(app, form.shellServiceId), definition, choices)) return jsonResponse({ error: "Invalid fragment editor operation" }, 400);
-    await store.saveConfig(config);
-    return respond(form.appId);
+    const response = await change(config);
+    if (response.ok) await store.saveConfig(config);
+    return response;
   };
 
   router.get(API_BASE, async (event) => {

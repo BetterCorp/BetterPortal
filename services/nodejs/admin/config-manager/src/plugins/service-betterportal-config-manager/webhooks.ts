@@ -1,3 +1,4 @@
+import { readConfigCollections } from "./appQueries.js";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { lookup, type LookupAddress, type LookupOptions } from "node:dns";
 import { request as httpsRequest } from "node:https";
@@ -317,12 +318,12 @@ export function registerWebhookRoutes(
   });
 
   app.get(`${API_BASE}/admin/webhooks/targets`, async () => {
-    const config = await store.loadConfig();
+    const config = postgres ? await readConfigCollections(postgres.database, ["webhookTargets"]) : await store.loadConfig({ readOnly: true });
     return jsonResponse(config.webhooks.targets.map(({ secret: _secret, ...target }) => target) as unknown as JsonValue);
   });
 
   app.get(`${API_BASE}/manage/webhooks/events`, async (event) => {
-    const config = await store.loadConfig();
+    const config = postgres ? await readConfigCollections(postgres.database, ["apps", "tenants", "tenantServices", "sharedServiceCatalog", "sharedServiceActivations", "webhookTargets"]) : await store.loadConfig({ readOnly: true });
     const appDef = currentAppFromRequest(config, event);
     if (!appDef) return jsonResponse({ error: "Unable to resolve current BetterPortal app" }, 404);
     const services = new Set([
@@ -337,7 +338,7 @@ export function registerWebhookRoutes(
   });
 
   app.get(`${API_BASE}/manage/webhooks/targets`, async (event) => {
-    const config = await store.loadConfig();
+    const config = postgres ? await readConfigCollections(postgres.database, ["apps", "tenants", "tenantServices", "sharedServiceCatalog", "sharedServiceActivations", "webhookTargets"]) : await store.loadConfig({ readOnly: true });
     const appDef = currentAppFromRequest(config, event);
     if (!appDef) return jsonResponse({ error: "Unable to resolve current BetterPortal app" }, 404);
     return jsonResponse(config.webhooks.targets

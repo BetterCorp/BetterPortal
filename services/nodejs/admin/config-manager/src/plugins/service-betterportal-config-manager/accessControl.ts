@@ -1,3 +1,4 @@
+import { readManagementAccess, type AppDatabase } from "./appQueries.js";
 import { effectiveUserAuth } from "./defaultRole.js";
 import {
   createStaticJwksVerifier,
@@ -165,7 +166,7 @@ function hasPermission(config: BetterPortalConfig, app: BetterPortalApp, roleIds
 }
 
 /** Raw H3 routes do not pass through the framework's registered-route authorization. */
-export function registerRawManagementAccessControl(app: BetterPortalH3App, store: PlatformConfigStore, cpState: CpBootstrapState): void {
+export function registerRawManagementAccessControl(app: BetterPortalH3App, store: PlatformConfigStore, cpState: CpBootstrapState, database?: AppDatabase): void {
   app.use("/.well-known/bp/**", async (event) => {
     const path = event.url.pathname;
     const method = event.req.method;
@@ -178,7 +179,11 @@ export function registerRawManagementAccessControl(app: BetterPortalH3App, store
     event.res.headers.set("Cache-Control", "no-store");
     const token = bearer(event);
     if (!token) return jsonResponse({ error: "Management authorization required" }, 401);
-    const config = await store.loadConfig();
+    const select = (config: BetterPortalConfig) => admin
+      ? config.apps.find(candidate => candidate.id === config.configManagement.managementAppId
+        && candidate.tenantId === config.configManagement.adminTenantId)
+      : currentApp(config, event);
+    const config = database ? await readManagementAccess(database, select) : await store.loadConfig();
     const target = admin
       ? config.apps.find(candidate => candidate.id === config.configManagement.managementAppId
         && candidate.tenantId === config.configManagement.adminTenantId)

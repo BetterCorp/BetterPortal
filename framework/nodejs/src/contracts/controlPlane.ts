@@ -122,7 +122,7 @@ export interface ScopedConfigApp {
 export interface ConfigRequestBudget { signal: AbortSignal; deadline: number }
 
 export interface PlatformConfigStore {
-  loadConfig(options?: { budget?: ConfigRequestBudget }): Promise<BetterPortalConfig>;
+  loadConfig(options?: { readOnly?: boolean; budget?: ConfigRequestBudget }): Promise<BetterPortalConfig>;
   /** Edit one app's roles, routes and menu against current database state in a transaction. Callback must not perform external effects. */
   mutateApp?<T>(appId: string, update: (config: BetterPortalConfig) => Promise<T>): Promise<T>;
   saveConfig(config: BetterPortalConfig, options?: { notify?: boolean; budget?: ConfigRequestBudget }): Promise<void>;

@@ -284,7 +284,7 @@ async function buildResponse(
   debugDeploymentId?: string
 ): Promise<ResponseData> {
   const routeContext = getConfigManagerRouteContext();
-  const fullConfig = await routeContext.storage.loadConfig();
+  const fullConfig = routeContext.postgres ? await routeContext.postgres.loadPreviewPage() : await routeContext.storage.loadConfig({ readOnly: true });
   const visibleConfig = configGroupId === undefined && debugDeploymentId === undefined ? visibleAdminConfig(fullConfig) : undefined;
   const sourceApps = (visibleConfig?.apps ?? []).map((app) => {
     const tenant = visibleConfig!.tenants.find((candidate) => candidate.id === app.tenantId)!;

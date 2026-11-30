@@ -1,3 +1,4 @@
+import { assembleConfig } from "./storage/entities.js";
 import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
@@ -55,7 +56,7 @@ export async function readAppEditor(client: PoolClient, db: AppDatabase, appId: 
 
 /** A short transaction over one app's relational collections. No platform snapshots. */
 export async function editAppRows<T>(db: AppDatabase, appId: string, obs: BetterPortalObservability | undefined,
-  change: (data: AppEditorData) => Promise<T>, includeManifests = false): Promise<T> {
+  change: (data: AppEditorData) => Promise<T>, includeManifests = false, settingsFields: readonly ("themeConfig" | "shellFragments")[] = []): Promise<T> {
   const span = obs?.startSpan("bp.app.edit");
   const waiting = span?.startSpan("bp.app.pool_wait");
   let client: PoolClient;
@@ -87,8 +88,14 @@ export async function editAppRows<T>(db: AppDatabase, appId: string, obs: Better
         if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || value.length < 1 || value.length > 100) throw new Error("Invalid fixed route parameter");
       }
     }
-    if (!isDeepStrictEqual(appSettings(before), appSettings(after))) throw new Error("App data edit cannot modify app settings");
-    if (db.appData.changed(before, after)) {
+    const beforeSettings = appSettings(before), afterSettings = appSettings(after);
+    const settingsChanged = !isDeepStrictEqual(beforeSettings, afterSettings);
+    const unchangedSettings = (settings: Record<string, unknown>) => Object.fromEntries(
+      Object.entries(settings).filter(([key]) => !settingsFields.includes(key as "themeConfig" | "shellFragments")));
+    if (!isDeepStrictEqual(unchangedSettings(beforeSettings), unchangedSettings(afterSettings))) {
+      throw new Error("App data edit cannot modify app settings");
+    }
+    if (settingsChanged || db.appData.changed(before, after)) {
       const writing = span?.startSpan("bp.app.write");
       try {
         // Existing writers use the same dependency lock names; refresh allocations after acquiring them.
@@ -116,6 +123,8 @@ export async function editAppRows<T>(db: AppDatabase, appId: string, obs: Better
           if (!allowed.has(serviceId)) throw new Error("App references an unavailable service");
           if (!availableAtRead.has(serviceId)) throw new AppDataConflictError();
         }
+        if (settingsChanged) await client.query(`update ${db.entities} set value=$3::jsonb,revision=nextval('${db.revisions}')
+          where scope_id=$1 and kind='apps' and entity_id=$2`, [db.scope, appId, JSON.stringify(afterSettings)]);
         await db.appData.save(client, appId, before, after);
         const used = new Set<string>();
         const visit = (value: unknown): void => {
@@ -128,9 +137,11 @@ export async function editAppRows<T>(db: AppDatabase, appId: string, obs: Better
         visit(after);
         await client.query(`delete from ${db.references} where scope_id=$1 and kind='apps' and entity_id=$2
           and target_kind in ('tenantServices','platformServices','sharedServiceCatalog','sharedServiceActivations')`, [db.scope, appId]);
-        for (const [kind, id] of refs) if (used.has(id)) await client.query(
-          `insert into ${db.references} (scope_id,kind,entity_id,target_kind,target_id) values ($1,'apps',$2,$3,$4) on conflict do nothing`,
-          [db.scope, appId, kind, id]);
+        const references = refs.filter(([, id]) => used.has(id));
+        if (references.length) await client.query(
+          `insert into ${db.references} (scope_id,kind,entity_id,target_kind,target_id)
+            select $1,'apps',$2,kind,id from unnest($3::text[],$4::text[]) as targets(kind,id) on conflict do nothing`,
+          [db.scope, appId, references.map(([kind]) => kind), references.map(([, id]) => id)]);
         await client.query(`insert into ${db.outbox} (scope_id,id,delivery,event_name,payload)
           values ($1,$2,'broadcast','platform-config.changed',jsonb_build_object('revision',nextval('${db.revisions}'),'appId',$3::text))`,
           [db.scope, randomUUID(), appId]);
@@ -279,4 +290,82 @@ export async function readTenantPage(db: AppDatabase): Promise<DirectoryData> {
     from ${db.appData.routes} where scope_id=$1 and app_id=any($2::text[])`, [db.scope, data.apps.map(app => app.id)]);
   db.appData.hydrate(data.apps, { roles: [], grants: [], routes: routes.rows, menus: [] });
   return data;
+}
+
+
+/** Read entity collections without reconstructing unrelated operational app data. */
+export async function readConfigCollections(db: AppDatabase, kinds: readonly string[]): Promise<BetterPortalConfig> {
+  const result = await db.pool.query(
+    `select kind,entity_id as id,value from ${db.entities}
+      where scope_id=$1 and kind=any($2::text[]) order by ordinal`, [db.scope, kinds]);
+  return BetterPortalConfigSchema.parse(assembleConfig(result.rows));
+}
+
+/** Authorization needs fresh app grants and registrations, without routes, menus or manifests. */
+export async function readManagementAccess(db: AppDatabase, select: (config: BetterPortalConfig) => BetterPortalConfig["apps"][number] | undefined) {
+  const client = await db.pool.connect();
+  try {
+    await client.query("begin isolation level repeatable read read only");
+    const records = await client.query(
+      `select kind,entity_id as id,value from ${db.entities} where scope_id=$1
+        and kind in ('settings','apps','tenants','tenantServices','platformServices','sharedServiceCatalog','sharedServiceActivations')
+        order by ordinal`, [db.scope]);
+    const config = BetterPortalConfigSchema.parse(assembleConfig(records.rows));
+    const app = select(config);
+    if (app) {
+      const result = await client.query(`select
+        coalesce((select json_agg(r) from (select app_id,id,title,description,position from ${db.appData.roles}
+          where scope_id=$1 and app_id=$2) r),'[]'::json) as roles,
+        coalesce((select json_agg(r) from (select app_id,role_id,service_id,view_id,actions,grant_position from ${db.appData.grants}
+          where scope_id=$1 and app_id=$2) r),'[]'::json) as grants`, [db.scope, app.id]);
+      db.appData.hydrate([app], { ...result.rows[0], routes: [], menus: [] });
+      if (app.auth) {
+        const provider = resolveAuthProviderRuntimeMetadata(config, app.auth.serviceId);
+        if (provider) Object.assign(app.auth, { expectedIssuer: provider.issuer, expectedAudience: provider.audience,
+          jwksUri: provider.jwksUri, ...(provider.publicKeys ? { publicKeys: provider.publicKeys } : {}) });
+      }
+    }
+    await client.query("commit");
+    return config;
+  } catch (error) {
+    await client.query("rollback").catch(() => undefined);
+    throw error;
+  } finally { client.release(); }
+}
+
+/** Listing a tenant's services does not need application or manifest records. */
+export async function readTenantServices(db: AppDatabase, tenantId: string) {
+  const result = await db.pool.query(
+    `select e.kind,e.entity_id as id,case when e.kind='tenantServices' then e.value ||
+        jsonb_strip_nulls(jsonb_build_object(
+          'lastSeenAt',to_char(a.last_seen_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+          'lastSyncAt',to_char(a.last_sync_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')))
+        else e.value end as value
+      from ${db.entities} e left join ${db.activity} a on e.kind='tenantServices'
+        and a.scope_id=e.scope_id and a.service_id=e.entity_id
+      where e.scope_id=$1 and ((e.kind='tenants' and e.entity_id=$2)
+        or (e.kind='tenantServices' and e.value->>'tenantId'=$2)) order by e.ordinal`,
+    [db.scope, tenantId]);
+  return BetterPortalConfigSchema.parse(assembleConfig(result.rows));
+}
+
+/** Connection catalogs need the selected app and its persisted service manifests. */
+export async function readAppConnections(db: AppDatabase, appId: string): Promise<BetterPortalConfig> {
+  const client = await db.pool.connect();
+  try {
+    await client.query("begin isolation level repeatable read read only");
+    const data = await readAppEditor(client, db, appId, true);
+    const result = await client.query(`with bindings as (
+        select entity_id from ${db.entities} where scope_id=$1 and kind='bindings' and value->>'appId'=$2
+      ) select kind,entity_id as id,value from ${db.entities}
+      where scope_id=$1 and ((kind='bindings' and entity_id in (select entity_id from bindings))
+        or (kind='grants' and value->>'bindingId' in (select entity_id from bindings))) order by ordinal`, [db.scope, appId]);
+    const connections = assembleConfig(result.rows) as BetterPortalConfig;
+    const config = BetterPortalConfigSchema.parse({ ...data, m2m: connections.m2m });
+    await client.query("commit");
+    return config;
+  } catch (error) {
+    await client.query("rollback").catch(() => undefined);
+    throw error;
+  } finally { client.release(); }
 }

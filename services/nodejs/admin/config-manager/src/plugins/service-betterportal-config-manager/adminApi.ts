@@ -2,7 +2,7 @@ import { defaultUserRole, effectiveUserAuth, STORED_DEFAULT_ROLE_ID } from "./de
 import { effectiveRouteAuth } from "@betterportal/framework";
 import { isPageOperation } from "./routeMounts.js";
 import { eventObservability } from "@betterportal/framework";
-import { editAppRows, readApp, readRequestConfig, type AppDatabase, type AppEditorData } from "./appQueries.js";
+import { readAppConnections, readTenantServices, readConfigCollections, editAppRows, readApp, readRequestConfig, type AppDatabase, type AppEditorData } from "./appQueries.js";
 import { isMenuRouteExcluded } from "./routeMounts.js";
 import type {
   BetterPortalH3App,
@@ -120,7 +120,7 @@ async function editApp(
   store: PlatformConfigStore,
   appId: string,
   action: (config: AppEditorData) => Promise<Response>,
-  database?: AppDatabase, event?: BetterPortalEvent, includeManifests = false
+  database?: AppDatabase, event?: BetterPortalEvent, includeManifests = false, settingsFields: readonly ("themeConfig" | "shellFragments")[] = []
 ): Promise<Response> {
   const apply = async (config: BetterPortalConfig) => {
     const response = await action(config);
@@ -128,7 +128,7 @@ async function editApp(
     return response;
   };
   try {
-    if (database) return await editAppRows(database, appId, event ? eventObservability(event) : undefined, action, includeManifests);
+    if (database) return await editAppRows(database, appId, event ? eventObservability(event) : undefined, action, includeManifests, settingsFields);
     if (store.mutateApp) return await store.mutateApp(appId, apply);
     const config = await store.loadConfig();
     const response = await apply(config);
@@ -1203,19 +1203,19 @@ export function registerAdminApiRoutes(
   });
 
   app.get("/.well-known/bp/management", async () => {
-    const config = await store.loadConfig();
+    const config = database ? await readConfigCollections(database, ["settings", "apps", "tenants"]) : await store.loadConfig({ readOnly: true });
     return jsonResponse(managementDiscovery(config, cpState));
   });
 
   app.get("/.well-known/bp/automation/catalog", async (event) => {
-    const config = await store.loadConfig();
+    const config = database ? await readConfigCollections(database, ["settings", "apps", "tenants", "tenantServices", "platformServices", "sharedServiceCatalog", "sharedServiceActivations", "previewEnvironmentDeployments", "previewConfigs"]) : await store.loadConfig({ readOnly: true });
     const appDef = automationAppFromRequest(config, event);
     if (!appDef) return jsonResponse({ error: "Unable to resolve BetterPortal app from tenantUrl/appId" }, 404);
     return jsonResponse(automationServiceCatalog(config, appDef) as unknown as JsonValue);
   });
 
   app.get("/.well-known/bp/automation/llms-api.txt", async (event) => {
-    const config = await store.loadConfig();
+    const config = database ? await readConfigCollections(database, ["settings", "apps", "tenants", "tenantServices", "platformServices", "sharedServiceCatalog", "sharedServiceActivations", "previewEnvironmentDeployments", "previewConfigs"]) : await store.loadConfig({ readOnly: true });
     const appDef = automationAppFromRequest(config, event);
     if (!appDef) return jsonResponse({ error: "Unable to resolve BetterPortal app from tenantUrl/appId" }, 404);
     return new Response(renderAutomationLlmsApi(automationServiceCatalog(config, appDef)), {
@@ -1325,31 +1325,33 @@ export function registerAdminApiRoutes(
   });
 
   app.post("/.well-known/bp/manage/theme", async (event) => {
-    const config = await store.loadConfig();
-    const appDef = currentAppFromRequest(config, event);
-    if (!appDef) return jsonResponse({ error: "Unable to resolve current BetterPortal app" }, 404);
+    const { appDef: selected } = await readCurrentApp(event);
+    if (!selected) return jsonResponse({ error: "Unable to resolve current BetterPortal app" }, 404);
     const body = await readFormOrJsonBody(event);
-    const mode = body.mode === "light" || body.mode === "dark" || body.mode === "system"
-      ? body.mode
-      : undefined;
-    appDef.themeConfig = {
-      ...appDef.themeConfig,
-      ...(mode ? { mode } : {}),
-      bootstrap: {
-        ...(appDef.themeConfig.bootstrap ?? {}),
-        ...Object.fromEntries(["primary", "secondary", "success", "info", "warning", "danger"].flatMap((key) =>
-          typeof body[key] === "string" ? [[key, body[key]]] : []
-        ))
-      }
-    };
-    await store.saveConfig(config);
-    return jsonResponse({ ok: true, themeConfig: appDef.themeConfig } as unknown as JsonValue);
+    return editApp(store, selected.id, async config => {
+      const appDef = config.apps.find(app => app.id === selected.id);
+      if (!appDef) return jsonResponse({ error: "Unable to resolve current BetterPortal app" }, 404);
+      const mode = body.mode === "light" || body.mode === "dark" || body.mode === "system"
+        ? body.mode
+        : undefined;
+      appDef.themeConfig = {
+        ...appDef.themeConfig,
+        ...(mode ? { mode } : {}),
+        bootstrap: {
+          ...(appDef.themeConfig.bootstrap ?? {}),
+          ...Object.fromEntries(["primary", "secondary", "success", "info", "warning", "danger"].flatMap((key) =>
+            typeof body[key] === "string" ? [[key, body[key]]] : []
+          ))
+        }
+      };
+      return jsonResponse({ ok: true, themeConfig: appDef.themeConfig } as unknown as JsonValue);
+    }, database, event, false, ["themeConfig"]);
   });
 
   // Platform services (marketplace)
 
   app.get(`${API_BASE}/platform-services`, async () => {
-    const config = await store.loadConfig();
+    const config = database ? await readConfigCollections(database, ["platformServices"]) : await store.loadConfig({ readOnly: true });
     return jsonResponse(config.platformServices.map((s) => ({
       id: s.id, hostname: s.hostname, serviceId: s.serviceId, capabilities: s.capabilities,
       title: s.title, description: s.description, enabled: s.enabled, createdAt: s.createdAt
@@ -1597,7 +1599,7 @@ export function registerAdminApiRoutes(
   app.get(`${API_BASE}/tenants/:tenantId/services`, async (event) => {
     const tenantId = getParam(event, "tenantId");
     if (!tenantId) return jsonResponse({ error: "tenantId required" }, 400);
-    const config = await store.loadConfig();
+    const config = database ? await readTenantServices(database, tenantId) : await store.loadConfig({ readOnly: true });
     const tenant = config.tenants.find((t) => t.id === tenantId);
     if (!tenant) return jsonResponse({ error: "Tenant not found" }, 404);
 
@@ -1708,7 +1710,7 @@ export function registerAdminApiRoutes(
     const url = new URL(event.req.url ?? "", RELATIVE_URL_PARSE_BASE);
     const appId = url.searchParams.get("appId") ?? undefined;
     const sharedServiceId = url.searchParams.get("sharedServiceId") ?? undefined;
-    const config = await store.loadConfig();
+    const config = await store.loadConfig({ readOnly: true });
     const preview = previewTenantServiceSharedMigration(config, tenantId, serviceId, { appId, sharedServiceId });
 
     return jsonResponse({
@@ -1796,44 +1798,44 @@ export function registerAdminApiRoutes(
 
     const form = await readFormBody(event);
     const tenantId = form.tenantId ?? "";
-    const config = await store.loadConfig();
-    const appDef = config.apps.find((a) => a.id === id);
-    if (!appDef) return htmlResponse(`<div class="alert alert-danger">App not found</div>`, 200, "text/html; mode=fragment");
-    if (tenantId && appDef.tenantId !== tenantId) {
-      return htmlResponse(`<div class="alert alert-danger">App does not belong to tenant</div>`, 200, "text/html; mode=fragment");
-    }
-
-    const key = form.resetKey;
-    const nextThemeConfig: BetterPortalThemeConfig = {
-      ...appDef.themeConfig,
-      bootstrap: { ...appDef.themeConfig.bootstrap },
-      light: { ...appDef.themeConfig.light },
-      dark: { ...appDef.themeConfig.dark }
-    };
-
-    if (key) {
-      if (key === "brandName" || key === "mode") {
-        delete (nextThemeConfig as Record<string, unknown>)[key];
-      } else if (key in nextThemeConfig.bootstrap) {
-        delete (nextThemeConfig.bootstrap as Record<string, unknown>)[key];
+    return editApp(store, id, async config => {
+      const appDef = config.apps.find((a) => a.id === id);
+      if (!appDef) return htmlResponse(`<div class="alert alert-danger">App not found</div>`, 200, "text/html; mode=fragment");
+      if (tenantId && appDef.tenantId !== tenantId) {
+        return htmlResponse(`<div class="alert alert-danger">App does not belong to tenant</div>`, 200, "text/html; mode=fragment");
       }
-    } else {
-      if (form.brandName !== undefined) nextThemeConfig.brandName = form.brandName;
-      if (form.mode === "light" || form.mode === "dark" || form.mode === "system") nextThemeConfig.mode = form.mode;
-      for (const colorKey of ["primary", "secondary", "success", "info", "warning", "danger"] as const) {
-        const colorValue = form[colorKey];
-        if (colorValue) nextThemeConfig.bootstrap[colorKey] = colorValue;
-      }
-    }
 
-    appDef.themeConfig = nextThemeConfig;
-    await store.saveConfig(config);
-    return htmlResponse(
-      `<div id="bp-theme-save-status" class="alert alert-success py-2 mb-0">Saved</div>`,
-      200,
-      "text/html; mode=fragment",
-      { "HX-Trigger": "bp:theme-changed" }
-    );
+      const key = form.resetKey;
+      const nextThemeConfig: BetterPortalThemeConfig = {
+        ...appDef.themeConfig,
+        bootstrap: { ...appDef.themeConfig.bootstrap },
+        light: { ...appDef.themeConfig.light },
+        dark: { ...appDef.themeConfig.dark }
+      };
+
+      if (key) {
+        if (key === "brandName" || key === "mode") {
+          delete (nextThemeConfig as Record<string, unknown>)[key];
+        } else if (key in nextThemeConfig.bootstrap) {
+          delete (nextThemeConfig.bootstrap as Record<string, unknown>)[key];
+        }
+      } else {
+        if (form.brandName !== undefined) nextThemeConfig.brandName = form.brandName;
+        if (form.mode === "light" || form.mode === "dark" || form.mode === "system") nextThemeConfig.mode = form.mode;
+        for (const colorKey of ["primary", "secondary", "success", "info", "warning", "danger"] as const) {
+          const colorValue = form[colorKey];
+          if (colorValue) nextThemeConfig.bootstrap[colorKey] = colorValue;
+        }
+      }
+
+      appDef.themeConfig = nextThemeConfig;
+      return htmlResponse(
+        `<div id="bp-theme-save-status" class="alert alert-success py-2 mb-0">Saved</div>`,
+        200,
+        "text/html; mode=fragment",
+        { "HX-Trigger": "bp:theme-changed" }
+      );
+    }, database, event, false, ["themeConfig"]);
   });
   // Roles (per app.auth.roles)
 
@@ -1858,12 +1860,6 @@ export function registerAdminApiRoutes(
       })
     })
   ]);
-
-  const getAppOr404 = async (appId: string) => {
-    const config = await store.loadConfig();
-    const appDef = config.apps.find((a) => a.id === appId);
-    return { config, appDef };
-  };
 
   const requireAuthBlock = (event: BetterPortalEvent, appDef: BetterPortalApp) => {
     const auth = appDef.auth;
@@ -2013,7 +2009,7 @@ export function registerAdminApiRoutes(
   app.get(`${API_BASE}/apps/:appId/auth/roles`, async (event) => {
     const appId = getParam(event, "appId");
     if (!appId) return jsonResponse({ error: "appId required" }, 400);
-    const config = database ? await readApp(database, appId) : await store.loadConfig();
+    const config = database ? await readApp(database, appId) : await store.loadConfig({ readOnly: true });
     const appDef = config.apps.find(app => app.id === appId);
     if (!appDef) return jsonResponse({ error: "App not found" }, 404);
     const auth = effectiveUserAuth(appDef, config.tenants.find(tenant => tenant.id === appDef.tenantId));
@@ -2057,13 +2053,14 @@ export function registerAdminApiRoutes(
     const { tenantId, appId, type, mutation } = parsed.data;
 
     if (type === "theme") {
-      const { config, appDef } = await getAppOr404(appId);
-      if (!appDef || appDef.tenantId !== tenantId) return jsonResponse({ error: "App not found" }, 404);
-      const serviceError = requireServiceIdentityForAuthoritativeService(identity, config, appDef, type);
-      if (serviceError) return serviceError;
-      appDef.themeConfig = mutation.themeConfig;
-      await store.saveConfig(config);
-      return jsonResponse({ ok: true, type });
+      return editApp(store, appId, async config => {
+        const appDef = config.apps.find(app => app.id === appId);
+        if (!appDef || appDef.tenantId !== tenantId) return jsonResponse({ error: "App not found" }, 404);
+        const serviceError = requireServiceIdentityForAuthoritativeService(identity, config, appDef, type);
+        if (serviceError) return serviceError;
+        appDef.themeConfig = mutation.themeConfig;
+        return jsonResponse({ ok: true, type });
+      }, database, event, false, ["themeConfig"]);
     }
 
     return editApp(store, appId, async (config) => {
@@ -2190,7 +2187,7 @@ export function registerAdminApiRoutes(
   app.get(`${API_BASE}/apps/:appId/m2m/connections`, async (event) => {
     const appId = getParam(event, "appId");
     if (!appId) return jsonResponse({ error: "appId required" }, 400);
-    const config = await store.loadConfig();
+    const config = database ? await readAppConnections(database, appId) : await store.loadConfig({ readOnly: true });
     if (!config.apps.some((candidate) => candidate.id === appId)) return jsonResponse({ error: "App not found" }, 404);
     return jsonResponse(buildM2MConnectionModel(config, appId) as unknown as JsonValue);
   });
@@ -2261,7 +2258,7 @@ export function registerAdminApiRoutes(
   app.get(`${API_BASE}/apps/:appId/routes`, async (event) => {
     const appId = getParam(event, "appId");
     if (!appId) return jsonResponse({ error: "appId required" }, 400);
-    const config = database ? await readApp(database, appId) : await store.loadConfig();
+    const config = database ? await readApp(database, appId) : await store.loadConfig({ readOnly: true });
     const appDef = config.apps.find((a) => a.id === appId);
     if (!appDef) return jsonResponse({ error: "App not found" }, 404);
     return jsonResponse(appDef.routes as unknown as JsonValue);
@@ -2448,7 +2445,7 @@ export function registerAdminApiRoutes(
   app.get(`${API_BASE}/apps/:appId/menu`, async (event) => {
     const appId = getParam(event, "appId");
     if (!appId) return jsonResponse({ error: "appId required" }, 400);
-    const config = database ? await readApp(database, appId) : await store.loadConfig();
+    const config = database ? await readApp(database, appId) : await store.loadConfig({ readOnly: true });
     const appDef = config.apps.find((a) => a.id === appId);
     if (!appDef) return jsonResponse({ error: "App not found" }, 404);
     return jsonResponse((appDef.menu ?? []) as unknown as JsonValue);
@@ -2476,7 +2473,7 @@ export function registerAdminApiRoutes(
   // Full config (read-only)
 
   app.get(`${API_BASE}/config`, async () => {
-    const config = await store.loadConfig();
+    const config = await store.loadConfig({ readOnly: true });
     return jsonResponse(config as unknown as JsonValue);
   });
 
@@ -2719,7 +2716,7 @@ export function registerAdminApiRoutes(
     const url = new URL(event.req.url ?? "", RELATIVE_URL_PARSE_BASE);
     const tenantId = url.searchParams.get("tenantId") ?? undefined;
     const hostname = url.searchParams.get("hostname") ?? undefined;
-    const config = await store.loadConfig();
+    const config = await store.loadConfig({ readOnly: true });
     return htmlResponse(renderWizardStep1(config, undefined, { tenantId, hostname }, API_BASE), 200, "text/html; mode=fragment");
   });
 
@@ -2737,7 +2734,7 @@ export function registerAdminApiRoutes(
       return htmlResponse(`<div class="alert alert-danger">Missing hostname or tenantId</div>`, 200, "text/html; mode=fragment");
     }
 
-    const config = await store.loadConfig();
+    const config = await store.loadConfig({ readOnly: true });
     const service = findRegisteredService(config, tenantId, hostname, serviceInstanceId);
     if (!service?.serviceId) {
       return htmlResponse(`<div class="alert alert-danger">Service is not linked to a BetterPortal service id yet. Re-register or sync the service first.</div>`, 200, "text/html; mode=fragment");
