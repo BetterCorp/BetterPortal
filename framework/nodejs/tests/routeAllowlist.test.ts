@@ -1028,3 +1028,40 @@ test("BPRoute rejects user controls for required service/delegated-only operatio
     assert.match(await optionalElevated.text(), /data-bp-state="ok"/);
   }, { serviceId, router: { resolveAuth: () => ({ verifier: { verify: async () => claims }, tenantId: tenant.id, appId: app.id, platformRoot: { tenantId: tenant.id, appId: app.id } }) } });
 });
+
+test("configured non-multipart capacity applies to actual chunked Node HTTP requests", async () => {
+  const serviceId = uuidv7();
+  const app = { id: uuidv7(), tenantId: tenant.id, hostnames: ["app.local"], routes: [
+    { id: uuidv7(), path: "/bounded", serviceId, viewId: "bounded", enabled: true, operations: ["bounded"] }
+  ], slots: [], fragments: {} } as unknown as BetterPortalApp;
+  let calls = 0;
+  const registered = route("/bounded", "bounded", () => { calls++; return { ok: true }; });
+  const post = { ...registered.methodRoutes!.GET!, method: "POST" as const };
+  const postRoute: RegisteredRoute = {
+    ...registered, methods: ["POST"], handlers: { POST: post.handler }, methodRoutes: { POST: post }
+  };
+  const bound = 1024 * 1024 + 128;
+  await withServer(app, { routes: [postRoute] }, async baseUrl => {
+    for (const size of [bound, bound + 1]) {
+      const prefix = JSON.stringify({ text: "é漢", base64: "AAECAwQ=", padding: "" });
+      const bytes = new TextEncoder().encode(prefix.replace('"padding":""', `"padding":"${"x".repeat(size - Buffer.byteLength(prefix))}"`));
+      assert.equal(bytes.byteLength, size);
+      for (const streamed of [false, true]) {
+        let offset = 0;
+        const body = streamed ? new ReadableStream<Uint8Array>({
+          pull(controller) {
+            if (offset === bytes.length) { controller.close(); return; }
+            controller.enqueue(bytes.subarray(offset, offset + 8192));
+            offset = Math.min(offset + 8192, bytes.length);
+          }
+        }) : bytes;
+        const response = await fetch(`${baseUrl}/bounded`, {
+          method: "POST", headers: { "content-type": "application/json" }, body, duplex: "half"
+        } as RequestInit);
+        assert.equal(response.status, size === bound ? 200 : 413);
+        await response.arrayBuffer();
+      }
+    }
+    assert.equal(calls, 2);
+  }, { serviceId, router: { maxJsonBodyBytes: bound } });
+});

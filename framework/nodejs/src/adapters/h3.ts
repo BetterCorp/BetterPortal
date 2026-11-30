@@ -1,3 +1,4 @@
+import * as av from "anyvali";
 import { effectiveRouteAuth, hasRoutePermissions, resolvePermissionServiceId } from "../runtime/auth/routePolicy.js";
 import { createRouteResult, viewRouteResolver, type RouteAccess } from "../runtime/routeResult.js";
 import { routeMountServicePath, safeServiceBaseUrl } from "../runtime/configProvider.js";
@@ -60,7 +61,8 @@ import {
 type MethodRegistrar = (path: string, handler: (event: BetterPortalEvent) => Response | Promise<Response>) => void;
 
 const METHOD_WRITE_BODY: ReadonlySet<string> = new Set(["POST", "PUT", "PATCH"]);
-const MAX_JSON_BODY_BYTES = 1024 * 1024;
+/** Host-owned non-multipart write-body bound, measured in encoded bytes. */
+export const MaxJsonBodyBytesSchema = av.int().min(1).max(Number.MAX_SAFE_INTEGER).default(1024 * 1024);
 const MAX_BUFFERED_MULTIPART_BYTES = 25 * 1024 * 1024;
 const MAX_MULTIPART_BODY_BYTES = MAX_BUFFERED_MULTIPART_BYTES + 128 * 1024;
 const PLATFORM_ROOT_PERMISSION_ROLE_ID = "*";
@@ -110,6 +112,8 @@ type RuntimeRouteHandlerContext = RouteHandlerContext<any, any, any, any> & { re
 type RuntimeSseMapperContext = SseMapperContext & { readonly plugin?: unknown };
 
 export interface H3RouterObservabilityOptions {
+  /** Encoded-byte limit for non-multipart POST/PUT/PATCH bodies; defaults to 1 MiB. */
+  readonly maxJsonBodyBytes?: number;
   createRequestObservability?: (
     name: string,
     attributes: ObservabilityAttributes
@@ -477,12 +481,13 @@ export function createH3Router(
   app: BetterPortalH3App,
   options: H3RouterObservabilityOptions = {}
 ): void {
+  const maxJsonBodyBytes = MaxJsonBodyBytesSchema.parse(options.maxJsonBodyBytes);
   for (const route of registry.routes) {
     for (const method of route.methods) {
       const register = methodRegistrar(app, method);
       register(route.path, async (event) => {
         return withRequestObservability(event, route, method, options, (obs) =>
-          handleRouteRequest(registry.routes, registry.dependencies ?? {}, route, method, event, obs, options)
+          handleRouteRequest(registry.routes, registry.dependencies ?? {}, route, method, event, maxJsonBodyBytes, obs, options)
         );
       });
     }
@@ -1163,6 +1168,7 @@ async function handleRouteRequest(
   route: RegisteredRoute,
   method: HttpMethod,
   event: BetterPortalEvent,
+  maxJsonBodyBytes: number,
   obs?: BetterPortalObservability,
   routerOptions: H3RouterObservabilityOptions = {}
 ): Promise<Response> {
@@ -1195,7 +1201,7 @@ async function handleRouteRequest(
     const contentType = rawContentType.toLowerCase();
     const maxBodyBytes = contentType.includes("multipart/form-data")
       ? MAX_MULTIPART_BODY_BYTES
-      : MAX_JSON_BODY_BYTES;
+      : maxJsonBodyBytes;
     const bodyBytes = await readBoundedRouteBody(event, maxBodyBytes);
     if (bodyBytes instanceof Response) return bodyBytes;
     if (contentType.includes("application/x-www-form-urlencoded") || contentType.includes("multipart/form-data")) {

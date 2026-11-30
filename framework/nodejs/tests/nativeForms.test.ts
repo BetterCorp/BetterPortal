@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as av from "anyvali";
-import { createH3Router } from "../src/adapters/h3.js";
+import { createH3Router, type H3RouterObservabilityOptions } from "../src/adapters/h3.js";
 import type { RegisteredRoute } from "../src/contracts/registry.js";
 import { MultipartRequestSchema } from "../src/contracts/route.js";
 import { createNoopObservability, type ObservabilityAttributes } from "../src/contracts/observability.js";
 import { createBetterPortalApp } from "../src/runtime/h3.js";
 import { createRawHandler } from "../src/runtime/handler.js";
 
-function adapter(request?: av.BaseSchema<unknown, unknown>) {
+function adapter(request?: av.BaseSchema<unknown, unknown>, options: H3RouterObservabilityOptions = {}) {
   let calls = 0;
   const outcomes: ObservabilityAttributes[] = [];
   const app = createBetterPortalApp({
@@ -41,7 +41,7 @@ function adapter(request?: av.BaseSchema<unknown, unknown>) {
     },
     renderers: {}
   };
-  createH3Router({ routes: [route] }, app, {
+  createH3Router({ routes: [route] }, app, Object.assign(options, {
     resolveContext: () => ({
       tenant: { id: "tenant", slug: "tenant", title: "Tenant", active: true, branding: {}, services: [], activatedPlatformServices: [] },
       app: {
@@ -52,10 +52,10 @@ function adapter(request?: av.BaseSchema<unknown, unknown>) {
         menu: [], slots: [], fragments: {}, shellFragments: {}
       }
     })
-  });
+  }));
   return {
     submit: (body: BodyInit, method = "POST", headers?: HeadersInit) =>
-      app.fetch(new Request("https://forms.test/form", { method, body, headers })),
+      app.fetch(new Request("https://forms.test/form", { method, body, headers, duplex: "half" } as RequestInit)),
     calls: () => calls,
     outcomes
   };
@@ -252,4 +252,92 @@ test("JSON requests preserve structured values and literal dotted keys", async (
   const rawResponse = await raw.submit(JSON.stringify(literal), "POST", { "content-type": "application/json" });
   assert.equal(rawResponse.status, 200);
   assert.deepEqual((await rawResponse.json()).body, literal);
+});
+
+function jsonBytes(size: number): string {
+  const prefix = JSON.stringify({ data: "é漢", base64: "AAECAwQ=", padding: "" });
+  return prefix.replace('"padding":""', `"padding":"${"x".repeat(size - Buffer.byteLength(prefix))}"`);
+}
+
+test("non-multipart host limits preserve defaults and count exact UTF-8 JSON bytes for every write method", async () => {
+  for (const limit of [undefined, 128, 1024 * 1024 + 128]) {
+    const bound = limit ?? 1024 * 1024;
+    const api = adapter(undefined, { maxJsonBodyBytes: limit });
+    for (const method of ["POST", "PUT", "PATCH"]) {
+      const exact = jsonBytes(bound);
+      assert.equal(Buffer.byteLength(exact), bound);
+      assert.ok(exact.length < bound);
+      assert.equal((await api.submit(exact, method, { "content-type": "application/json" })).status, 200);
+      const calls = api.calls();
+      const refused = await api.submit(jsonBytes(bound + 1), method, { "content-type": "application/json" });
+      assert.equal(refused.status, 413);
+      assert.deepEqual(await refused.json(), { error: "Request body too large" });
+      assert.equal(api.calls(), calls);
+      assert.equal(api.outcomes.at(-1)?.["bp.http.outcome_code"], "request.body.too_large");
+    }
+    assert.equal(api.calls(), 3);
+  }
+});
+
+test("host limits are validated once and isolated from caller mutation and other routers", async () => {
+  for (const maxJsonBodyBytes of [null, true, false, "128", 0, -1, 1.5, NaN, Infinity, -Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => adapter(undefined, { maxJsonBodyBytes } as any));
+  }
+  const options = { maxJsonBodyBytes: 128 };
+  const bounded = adapter(undefined, options);
+  options.maxJsonBodyBytes = 1024 * 1024;
+  assert.equal((await bounded.submit(jsonBytes(129), "POST", { "content-type": "application/json" })).status, 413);
+  const defaults = adapter();
+  assert.equal((await defaults.submit(jsonBytes(129), "POST", { "content-type": "application/json" })).status, 200);
+  assert.equal((await defaults.submit(jsonBytes(1024 * 1024 + 1), "POST", { "content-type": "application/json" })).status, 413);
+});
+
+test("stream overflow cancels once despite absent or misleading declared length", async () => {
+  for (const declared of [undefined, "1", "129"]) {
+    const api = adapter(undefined, { maxJsonBodyBytes: 128 });
+    let pulls = 0, cancellations = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls++;
+        controller.enqueue(new Uint8Array(129));
+      },
+      cancel() { cancellations++; }
+    }, { highWaterMark: 0 });
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (declared !== undefined) headers["content-length"] = declared;
+    assert.equal((await api.submit(body, "POST", headers)).status, 413);
+    assert.equal(api.calls(), 0);
+    assert.equal(cancellations, 1);
+    assert.equal(pulls, declared === "129" ? 0 : 1);
+    assert.equal(api.outcomes.at(-1)?.["bp.http.outcome_code"], "request.body.too_large");
+  }
+});
+
+test("host non-multipart bound also covers URL-encoded writes without raising multipart limits", async () => {
+  const api = adapter(undefined, { maxJsonBodyBytes: 64 });
+  assert.equal((await api.submit(new URLSearchParams({ data: "x".repeat(59) }))).status, 200);
+  assert.equal((await api.submit(new URLSearchParams({ data: "x".repeat(60) }))).status, 413);
+  const multipart = new FormData();
+  multipart.append("data", "x".repeat(128));
+  assert.equal((await api.submit(multipart)).status, 200);
+  const large = adapter(undefined, { maxJsonBodyBytes: 64 * 1024 * 1024 });
+  const oversized = new FormData();
+  oversized.append("data", new Blob([new Uint8Array(26 * 1024 * 1024)]), "fictional.bin");
+  assert.equal((await large.submit(oversized)).status, 413);
+  assert.equal(large.calls(), 0);
+});
+
+test("host options retain inherited callbacks and their original receiver", async () => {
+  class HostOptions implements H3RouterObservabilityOptions {
+    maxJsonBodyBytes = 128;
+    #calls = 0;
+    resolveAuth() { this.#calls++; return undefined; }
+    calls() { return this.#calls; }
+  }
+  const options = new HostOptions();
+  const api = adapter(undefined, options);
+  assert.equal((await api.submit(jsonBytes(128), "POST", { "content-type": "application/json" })).status, 200);
+  assert.equal(options.calls(), 1);
+  assert.equal((await api.submit(jsonBytes(129), "POST", { "content-type": "application/json" })).status, 413);
+  assert.equal(api.calls(), 1);
 });

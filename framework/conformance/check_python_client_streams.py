@@ -7,10 +7,13 @@ import sys
 import os
 import subprocess
 import tempfile
+import json
+import base64
+from dataclasses import FrozenInstanceError
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'python'))
 import anyvali as av
 import httpx
-from betterportal.clients import ClientContract, ClientError
+from betterportal.clients import ClientContract, ClientError, ClientLimits
 from betterportal.clientgen import generate_client
 from betterportal.context import ScopedConfig
 from betterportal.contracts import export
@@ -30,13 +33,16 @@ class Wire(httpx.AsyncByteStream):
 
 
 @asynccontextmanager
-async def peer(chunks, *, raw=False, status=200, headers=None, use_generated=False):
+async def peer(chunks, *, raw=False, status=200, headers=None, use_generated=False, limits=None, json_mode=False):
     source = fixture()
-    operation = source['routes'][0]['operations'][0]
+    operation = source['routes'][0]['operations'][1 if json_mode else 0]
     if raw: operation['raw'] = True
-    else: operation['finite'] = {'itemSchema': export(av.string()), 'summarySchema': export(av.int_())}
+    elif not json_mode: operation['finite'] = {'itemSchema': export(av.string()), 'summarySchema': export(av.int_())}
+    if json_mode:
+        operation['schemas'] = {'request': export(av.object_({'text': av.string()}))}
+        source['snapshot']['apps'][0]['routes'][0]['operations'].append('check.post')
     registry = build_registry(source)
-    service = Service(registry, source['declaration'], ScopedConfig(source['snapshot']))
+    service = Service(registry, source['declaration'], ScopedConfig(source['snapshot']), client_limits=limits)
     wire = Wire(chunks)
     requests = []
     def respond(request):
@@ -49,12 +55,95 @@ async def peer(chunks, *, raw=False, status=200, headers=None, use_generated=Fal
     namespace = {}
     exec(compile(generate_client(contract, 'Peer'), '<generated-client>', 'exec'), namespace)
     generated = namespace['Peer'](context.clients, service_id=TARGET)
-    assert callable(generated.check_get if raw else generated.check_get_stream)
+    assert callable(generated.check_post if json_mode else generated.check_get if raw else generated.check_get_stream)
     try: yield generated if use_generated else client, service, wire, requests, source
     finally: await service.aclose()
 
 
+async def limit_cases():
+    defaults = ClientLimits()
+    assert defaults.max_request_bytes == defaults.max_json_response_bytes == 16 * 1024 * 1024
+    for field in ('max_request_bytes', 'max_json_response_bytes'):
+        for value in (True, False, 0, -1, 1.0, float('inf'), float('nan'), '10', None):
+            try: ClientLimits(**{field: value})
+            except ValueError: pass
+            else: raise AssertionError((field, value))
+    try: defaults.max_request_bytes = 1
+    except FrozenInstanceError: pass
+    else: raise AssertionError('Client limits were mutable')
+    values = {'params': {'key': 'item'}, 'body': {'text': 'é' + base64.b64encode(b'fictional').decode()}}
+    size = len(json.dumps(values['body'], ensure_ascii=False, separators=(',', ':')).encode())
+    response = b'"reply"'
+    for bound, accepted in ((size, True), (size - 1, False)):
+        async with peer([response], json_mode=True, headers={'content-type': 'application/json'},
+                        limits=ClientLimits(max_request_bytes=bound)) as (client, _, wire, requests, _):
+            try: result = await client.request('check.post', values)
+            except ValueError:
+                assert not accepted and not requests
+            else:
+                assert accepted and result == 'reply' and len(requests[0].content) == size and wire.closed
+    for length in (None, '1', str(len(response))):
+        for bound, accepted in ((len(response), True), (len(response) - 1, False)):
+            headers = {'content-type': 'application/json', **({'content-length': length} if length else {})}
+            async with peer([response[:2], response[2:]], json_mode=True, headers=headers,
+                            limits=ClientLimits(max_json_response_bytes=bound)) as (client, _, wire, _, _):
+                try: result = await client.request('check.post', values)
+                except ClientError as error: assert not accepted and error.status == 502
+                else: assert accepted and result == 'reply'
+                assert wire.closed
+    # Core's supported 40 MiB retained package and 50 MiB source use base64 JSON.
+    ten = base64.b64encode(b'x' * (10 * 1024 * 1024)).decode()
+    package = {'text': json.dumps({'evidence': [{'contentBase64': ten}] * 4}, separators=(',', ':'))}
+    source = base64.b64encode(b'y' * (50 * 1024 * 1024)).decode()
+    payload = json.dumps(source).encode()
+    configured = ClientLimits(max_request_bytes=64 * 1024 * 1024, max_json_response_bytes=80 * 1024 * 1024)
+    async with peer([response], json_mode=True, headers={'content-type':'application/json'},
+                    limits=configured, use_generated=True) as (client, service, wire, _, _):
+        assert await client.check_post(values) == 'reply' and wire.closed
+        assert service.client_limits is configured
+    async with peer([payload], json_mode=True, headers={'content-type': 'application/json'}, limits=configured) as (client, service, wire, requests, _):
+        assert service.client_limits is configured
+        assert await client.request('check.post', {'params': {'key': 'item'}, 'body': package}) == source
+        assert 16 * 1024 * 1024 < len(requests[0].content) < configured.max_request_bytes and wire.closed
+    async with peer([payload], json_mode=True, headers={'content-type': 'application/json'}) as (client, service, wire, requests, _):
+        assert service.client_limits == defaults
+        try: await client.request('check.post', {'params': {'key': 'item'}, 'body': package})
+        except ValueError: assert not requests
+        else: raise AssertionError('Default request bound was widened')
+        try: await client.request('check.post', values)
+        except ClientError as error: assert error.status == 502 and wire.closed
+        else: raise AssertionError('Default response bound was widened')
+    for action in ('cancel', 'retire', 'close'):
+        async with peer([], json_mode=True, limits=configured) as (client, service, _, _, snapshot):
+            entered, closed = asyncio.Event(), asyncio.Event()
+            class PendingJson(httpx.AsyncByteStream):
+                async def __aiter__(self):
+                    yield b'"' + b'x' * (17 * 1024 * 1024)
+                    entered.set()
+                    await asyncio.Event().wait()
+                async def aclose(self): closed.set()
+            async def respond(request):
+                return httpx.Response(200, headers={'content-type': 'application/json'}, stream=PendingJson())
+            await service.clients._http.aclose()
+            service.clients._http = httpx.AsyncClient(transport=httpx.MockTransport(respond))
+            task = asyncio.create_task(client.request('check.post', values))
+            try:
+                await asyncio.wait_for(entered.wait(), 3)
+                if action == 'cancel': task.cancel()
+                elif action == 'retire': await service.apply_snapshot(deepcopy(snapshot['snapshot']))
+                else: await service.aclose()
+                done, _ = await asyncio.wait([task], timeout=1)
+                assert task in done and closed.is_set() and not service.clients._pending
+                if action == 'retire':
+                    assert isinstance(task.exception(), ClientError) and task.exception().status == 503
+                else: assert task.cancelled()
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+
 async def main():
+    await limit_cases()
     values = {'params': {'key': 'item'}}
     valid = b'{"kind":"item","data":"hello"}\n{"kind":"summary","data":1}\n{"kind":"end","count":1}\n'
     for chunks in ([valid], [bytes([value]) for value in valid]):
