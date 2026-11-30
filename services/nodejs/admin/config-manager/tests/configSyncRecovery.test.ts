@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { H3 } from "h3";
 import { BetterPortalConfigSchema } from "@betterportal/framework";
 import { Plugin } from "../src/plugins/service-betterportal-config-manager/index.js";
+import { AppDataConflictError } from "../src/plugins/service-betterportal-config-manager/storage/appData.js";
 import { registerSyncEndpoint } from "../src/plugins/service-betterportal-config-manager/syncApi.js";
 
 test("BSB subscription refreshes current config and propagates cache failures to BSB", async () => {
@@ -88,4 +89,59 @@ test("new sync connections and polls read current configuration even when no bro
   origins = [];
   assert.deepEqual((await (await app.request("/.well-known/bp/sync/poll", { headers })).json()).managementOrigins, []);
   assert.equal(reads, 3);
+});
+
+test("sync retries app row conflicts from fresh metadata and revalidates credentials", async () => {
+  const app = new H3();
+  let current = BetterPortalConfigSchema.parse({});
+  let reads = 0, saves = 0, validations = 0, invalidations = 0;
+  registerSyncEndpoint(app, {
+    onChange() { return () => {}; },
+    async validateApiKey() { validations++; return { scope: "platform", serviceId: "service", service: {} }; },
+    async saveConfig(candidate: typeof current) {
+      saves++;
+      if (saves === 1) {
+        current.manifestCache.push({ ...structuredClone(candidate.manifestCache[0]), serviceId: "concurrent-service" });
+        throw new AppDataConflictError();
+      }
+      current = candidate;
+    },
+    invalidate() { invalidations++; },
+    async getScopedConfig() { return { managementOrigins: [], tenants: [], apps: [] }; }
+  } as never, {
+    async loadMetadataConfig() { reads++; return structuredClone(current); }
+  });
+  const response = await app.request("/.well-known/bp/sync/poll", {
+    method: "POST", headers: { authorization: "Bearer key", "content-type": "application/json" },
+    body: JSON.stringify({ viewIndex: {} })
+  });
+  assert.equal(response.status, 200);
+  assert.equal(reads, 2);
+  assert.equal(saves, 2);
+  assert.equal(validations, 3, "initial authentication and each reconciliation validate current credentials");
+  assert.equal(invalidations, 1);
+  assert.deepEqual(current.manifestCache.map(entry => entry.serviceId).sort(), ["concurrent-service", "service"]);
+});
+
+test("exhausted app row conflicts return a retryable sync busy response", async () => {
+  const app = new H3();
+  let reads = 0, saves = 0;
+  registerSyncEndpoint(app, {
+    onChange() { return () => {}; },
+    async validateApiKey() { return { scope: "platform", serviceId: "service", service: {} }; },
+    async saveConfig() { saves++; throw new AppDataConflictError(); },
+    invalidate() {},
+    async getScopedConfig() { throw new Error("Conflicted metadata must not be projected"); }
+  } as never, {
+    async loadMetadataConfig() { reads++; return BetterPortalConfigSchema.parse({}); }
+  });
+  const response = await app.request("/.well-known/bp/sync/poll", {
+    method: "POST", headers: { authorization: "Bearer key", "content-type": "application/json" },
+    body: JSON.stringify({ viewIndex: {} })
+  });
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get("retry-after"), "5");
+  assert.equal((await response.json()).reason, "revision_conflict_exhausted");
+  assert.equal(reads, 5);
+  assert.equal(saves, 5);
 });

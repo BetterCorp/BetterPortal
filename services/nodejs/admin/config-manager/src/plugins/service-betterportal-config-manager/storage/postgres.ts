@@ -14,6 +14,7 @@ import {
   hashApiKey,
   getAvailableServiceInstanceIdsForApp,
   getMetadataServiceInstanceIds,
+  getServicePluginId,
   migrateOfficialPluginIds,
   migrateRouteOperations,
   migrateRouteParamSyntax,
@@ -253,8 +254,24 @@ export class PostgresStorage extends BaseStorage {
       return registry.apps.filter(app => previewApps.has(app.id)
         || [...getAvailableServiceInstanceIdsForApp(registry, app)].some(id => serviceIds.has(id))).map(app => app.id);
     };
+    const selectManifests = (registry: BetterPortalConfig, appIds: string[], mountedServices: string[]) => {
+      const selected = new Set(appIds);
+      const serviceIds = getMetadataServiceInstanceIds(registry, serviceId);
+      serviceIds.add(serviceId);
+      for (const id of mountedServices) serviceIds.add(id);
+      for (const app of registry.apps) if (selected.has(app.id)) {
+        for (const id of getAvailableServiceInstanceIdsForApp(registry, app)) serviceIds.add(id);
+      }
+      for (const id of [...serviceIds]) {
+        const pluginId = getServicePluginId(registry, id);
+        if (pluginId) serviceIds.add(pluginId);
+        const activation = registry.sharedServiceActivations.find(candidate => candidate.id === id);
+        if (activation) serviceIds.add(activation.sharedServiceId);
+      }
+      return [...serviceIds];
+    };
     const snapshot = await this.transaction("begin isolation level repeatable read read only", budget,
-      client => this.readSnapshot(client, true, undefined, true, selectApps));
+      client => this.readSnapshot(client, true, undefined, true, selectApps, selectManifests));
     const config = structuredClone(snapshot.config);
     this.snapshots.set(config, snapshot);
     return config;
@@ -492,16 +509,25 @@ export class PostgresStorage extends BaseStorage {
     super.invalidate();
   }
 
-  private async readSnapshot(connection: PoolClient, relational = true, obs?: BetterPortalObservability, trackChanges = true, selectApps?: (config: BetterPortalConfig) => string[]): Promise<ConfigSnapshot> {
+  private async readSnapshot(connection: PoolClient, relational = true, obs?: BetterPortalObservability, trackChanges = true, selectApps?: (config: BetterPortalConfig) => string[],
+    selectManifests?: (config: BetterPortalConfig, appIds: string[], mountedServices: string[]) => string[]): Promise<ConfigSnapshot> {
     const querySpan = obs?.startSpan("bp.config.query");
     let data: Awaited<ReturnType<AppData["read"]>> | undefined;
     try {
       if (relational && selectApps) {
         const result = await connection.query(
-          `select kind,entity_id,value,revision from ${this.entitiesTable} where scope_id=$1 order by ordinal`, [this.rowId]);
+          `select kind,entity_id,value,revision from ${this.entitiesTable}
+           where scope_id=$1 ${selectManifests ? "and kind <> 'manifestCache'" : ""} order by ordinal`, [this.rowId]);
         const registry = assembleConfig(result.rows.map(row => ({ ...row, id: row.entity_id }))) as BetterPortalConfig;
         const appIds = selectApps(registry);
         const children = await this.appData.readChildren(connection, appIds);
+        if (selectManifests) {
+          const manifests = await connection.query(
+            `select kind,entity_id,value,revision from ${this.entitiesTable}
+             where scope_id=$1 and kind='manifestCache' and entity_id=any($2::text[]) order by ordinal`,
+            [this.rowId, selectManifests(registry, appIds, children.routes.map(row => row.service_id))]);
+          result.rows.push(...manifests.rows);
+        }
         data = { entities: result.rows, ...children };
       } else data = relational ? await this.appData.read(connection, this.entitiesTable) : undefined;
     }

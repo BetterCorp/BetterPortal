@@ -34,6 +34,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { isPageOperation, apiRoutePath, pageRoutePath } from "./routeMounts.js";
 import { getMetadataServiceInstanceIds, applyServicePublicKey, ConfigRevisionConflictError, getAvailableServiceInstanceIdsForApp, getServicePluginId, legacyOperationId, legacyOperationMethod, resolveManifestViewLabels } from "./storage/core.js";
+import { AppDataConflictError } from "./storage/appData.js";
 import { isPreviewService, PreviewEnvironmentError } from "./previewEnvironments.js";
 import { configManagerInstance } from "./credentialDiagnostics.js";
 
@@ -925,7 +926,7 @@ export function registerSyncEndpoint(
           }, signal, trace, options.loadMetadataConfig);
         } catch (error) {
           if (error instanceof SyncSubmissionError || error instanceof PreviewEnvironmentError) return jsonResponse({ error: error.message }, error.status);
-          if (error instanceof ConfigRevisionConflictError) return trace.busy("revision_conflict_exhausted");
+          if (isMetadataConflict(error)) return trace.busy("revision_conflict_exhausted");
           if (signal.aborted || (error instanceof Error && error.name === "TimeoutError")) return trace.timeout();
           throw error;
         }
@@ -1278,6 +1279,10 @@ class SyncTrace {
   timeout() { return this.busy(this.stage === "queue" ? "queue_timeout" : "processing_timeout"); }
 }
 
+function isMetadataConflict(error: unknown): boolean {
+  return error instanceof ConfigRevisionConflictError || error instanceof AppDataConflictError;
+}
+
 const metadataQueues = new WeakMap<PlatformConfigStore, Map<string, Set<() => void>>>();
 
 async function updateServiceMetadata(
@@ -1322,8 +1327,8 @@ async function updateServiceMetadata(
         if (manifest) for (const id of serviceIds) cacheManifest(id, manifest);
         return serviceIds;
       } catch (error) {
-        if (trace && error instanceof ConfigRevisionConflictError) trace.conflicts++;
-        if (!(error instanceof ConfigRevisionConflictError) || attempt >= 4) throw error;
+        if (trace && isMetadataConflict(error)) trace.conflicts++;
+        if (!isMetadataConflict(error) || attempt >= 4) throw error;
         // Other replicas/admin writes still use optimistic revision checks.
         // Back off with jitter, then re-read and revalidate credentials.
         trace?.enter("revision_retry");
