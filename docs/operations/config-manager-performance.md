@@ -10,7 +10,7 @@ Read handlers use read-only storage snapshots when a complete export or compatib
 
 Fragment settings and theme self-mutations use app transactions. Dependency locks and reference inserts in compatibility writes are batched while retaining their lock order, revision checks, validation, atomic commit and outbox notification.
 
-Sync POST loads operational app collections for the service's available apps and preview apps needed by the existing preview reconciliation callback. Unrelated ordinary app routes, roles, grants and menus are excluded. SQL writes still use the compatibility transaction for cross-entity validation. Per-service scheduling on the PostgreSQL path permits another tenant to bootstrap while a service submission waits on a lock. File storage retains the shared metadata queue.
+Sync POST loads operational app collections for the service's available apps and preview apps needed by the existing preview reconciliation callback. Unrelated ordinary app routes, roles, grants and menus are excluded. Manifest bodies are limited to these apps' available and mounted services, including concrete and legacy aliases. SQL writes still use the compatibility transaction for cross-entity validation. Per-service scheduling on the PostgreSQL path permits another tenant to bootstrap while a service submission waits on a lock. File storage retains the shared metadata queue.
 
 ## Local verification
 
@@ -126,3 +126,7 @@ The table covers explicit registrations in the Config Manager modules. Framework
 ## Remaining scale-sensitive operations
 
 The compatibility transaction still reads the full platform during cross-entity saves. Preview provisioning and topology changes can exceed the server budget as the platform grows. Metadata snapshots still read entity records and all preview app collections for the existing cross-preview callback. Large exports and inventory responses scale with their output size. These paths benefit from the shared batching and copy reduction in this change, and require production measurements before claiming the latency budget across the entire service.
+
+## Production rollout observation
+
+During the 11.0.20 rollout on 2026-11-30, sampled startup sync summaries took about 1.3–1.7 seconds. Metadata loading accounted for about 0.9–1.1 seconds in these samples. The 11.0.21 follow-up excludes unrelated manifest bodies from metadata snapshots and retries app row conflicts. Successful deployment alone does not establish the latency target; post-upgrade production measurements remain necessary.

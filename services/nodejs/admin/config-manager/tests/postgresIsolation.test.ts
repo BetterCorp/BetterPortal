@@ -1338,3 +1338,38 @@ pgTest("metadata hydration follows registration aliases across tenants", async t
   assert.equal(saved.apps[2].routes[0].enabled, false);
   assert.equal(saved.apps[2].routes.length, 1);
 });
+
+
+pgTest("metadata snapshots exclude unrelated manifest bodies and preserve concurrent manifest writes", async t => {
+  const config = fixture();
+  const source = config.apps[2];
+  const { group } = createPreviewGroup(config, { name: "Manifest selection", sourceTenantId: source.tenantId, sourceAppId: source.id, expiresInDays: 7 });
+  const { deployment } = provisionPreviewDeployment(config, group.id, { key: "manifests", hostname: "manifests.example",
+    services: [{ serviceId: "org.example.service0", url: "https://service.manifests.example" }] }, "https://config.example");
+  const sharedId = "org.example.shared-cache", sharedPlugin = "org.example.shared";
+  config.sharedServiceCatalog.push({ id: sharedId, serviceId: sharedPlugin, title: "Shared cache",
+    baseUrl: "https://shared.example", enabled: true, tags: [], apiKeyHash: "shared-test" });
+  config.sharedServiceActivations.push({ id: uuidv7(), sharedServiceId: sharedId, tenantId: config.tenants[0].id,
+    appId: config.apps[0].id, enabled: true, activatedAt: new Date().toISOString() });
+  config.manifestCache = BetterPortalConfigSchema.parse({ manifestCache: [
+    ...config.tenants.flatMap(tenant => tenant.services.map(service => ({ serviceId: service.id, manifestVersion: "1", fetchedAt: new Date().toISOString(), viewIndex: {}, configSchemas: [] }))),
+    ...[sharedId, sharedPlugin].map(serviceId => ({ serviceId, manifestVersion: "1", fetchedAt: new Date().toISOString(), viewIndex: {}, configSchemas: [] })),
+    { serviceId: config.tenants[0].services[1].serviceId, manifestVersion: "1", fetchedAt: new Date().toISOString(), viewIndex: {}, configSchemas: [] }
+  ] }).manifestCache;
+  const { makeStore } = await database(t, config);
+  const reader = makeStore(), writer = makeStore();
+  await reader.initialize();
+  const metadata = await reader.loadMetadataConfig(config.tenants[0].services[0].id);
+  assert.deepEqual(metadata.manifestCache.map(entry => entry.serviceId).sort(), [
+    ...config.tenants[0].services.map(service => service.id), config.tenants[0].services[1].serviceId,
+    ...config.tenants.find(tenant => tenant.id === deployment.tenantId)!.services.map(service => service.id), sharedId, sharedPlugin
+  ].sort());
+  const concurrent = await writer.loadConfig();
+  concurrent.manifestCache.find(entry => entry.serviceId === config.tenants[1].services[0].id)!.title = "Concurrent manifest";
+  await writer.saveConfig(concurrent);
+  metadata.tenants[0].services[0].title = "Metadata update";
+  await reader.saveConfig(metadata);
+  const persisted = await writer.loadConfig();
+  assert.equal(persisted.manifestCache.length, config.manifestCache.length);
+  assert.equal(persisted.manifestCache.find(entry => entry.serviceId === config.tenants[1].services[0].id)!.title, "Concurrent manifest");
+});
