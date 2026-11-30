@@ -30,7 +30,7 @@
   "type": "module",
   "devDependencies": {
     "@bsb/tests": "^9.7.5",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "tsx": "^4.23.12",
     "typescript": "^6.0.3"
   },
