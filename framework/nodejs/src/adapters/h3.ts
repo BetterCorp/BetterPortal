@@ -1198,13 +1198,13 @@ async function handleRouteRequest(
   let rawMultipart: MultipartRequest | undefined;
   if (METHOD_WRITE_BODY.has(method)) {
     const rawContentType = event.req.headers.get("content-type") || "";
-    const contentType = rawContentType.toLowerCase();
-    const maxBodyBytes = contentType.includes("multipart/form-data")
+    const contentType = rawContentType.split(";", 1)[0]!.trim().toLowerCase();
+    const maxBodyBytes = contentType === "multipart/form-data"
       ? MAX_MULTIPART_BODY_BYTES
       : maxJsonBodyBytes;
     const bodyBytes = await readBoundedRouteBody(event, maxBodyBytes);
     if (bodyBytes instanceof Response) return bodyBytes;
-    if (contentType.includes("application/x-www-form-urlencoded") || contentType.includes("multipart/form-data")) {
+    if (contentType === "application/x-www-form-urlencoded" || contentType === "multipart/form-data") {
       // Decode native dotted/indexed form names before schema validation (incl. plain hx-post).
       try {
         const fd = await new Response(bodyBytes.buffer as ArrayBuffer, { headers: { "content-type": rawContentType } }).formData();

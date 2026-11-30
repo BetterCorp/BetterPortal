@@ -321,9 +321,10 @@ test("host non-multipart bound also covers URL-encoded writes without raising mu
   multipart.append("data", "x".repeat(128));
   assert.equal((await api.submit(multipart)).status, 200);
   const large = adapter(undefined, { maxJsonBodyBytes: 64 * 1024 * 1024 });
-  const oversized = new FormData();
-  oversized.append("data", new Blob([new Uint8Array(26 * 1024 * 1024)]), "fictional.bin");
-  assert.equal((await large.submit(oversized)).status, 413);
+  const boundary = "bp-capacity-fixture";
+  const oversized = `--${boundary}\r\nContent-Disposition: form-data; name="data"\r\n\r\n${"x".repeat(26 * 1024 * 1024)}\r\n--${boundary}--\r\n`;
+  assert.equal((await large.submit(oversized, "POST", { "content-type": `multipart/form-data; boundary=${boundary}` })).status, 413);
+  assert.equal(large.outcomes.at(-1)?.["bp.http.outcome_code"], "request.body.too_large");
   assert.equal(large.calls(), 0);
 });
 
@@ -340,4 +341,19 @@ test("host options retain inherited callbacks and their original receiver", asyn
   assert.equal(options.calls(), 1);
   assert.equal((await api.submit(jsonBytes(129), "POST", { "content-type": "application/json" })).status, 413);
   assert.equal(api.calls(), 1);
+});
+
+test("media-type parameters cannot select multipart capacity for a non-multipart body", async () => {
+  for (const method of ["POST", "PUT", "PATCH"]) {
+    for (const contentType of [
+      'application/x-www-form-urlencoded; note="multipart/form-data"',
+      'APPLICATION/X-WWW-FORM-URLENCODED; note="multipart/form-data"'
+    ]) {
+      const api = adapter(undefined, { maxJsonBodyBytes: 128 });
+      const exact = "data=" + "x".repeat(123);
+      assert.equal((await api.submit(exact, method, { "content-type": contentType })).status, 200);
+      assert.equal((await api.submit(exact + "x", method, { "content-type": contentType })).status, 413);
+      assert.equal(api.calls(), 1);
+    }
+  }
 });
