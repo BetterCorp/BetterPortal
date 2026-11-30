@@ -317,6 +317,22 @@ export function getAvailableServiceInstanceIdsForApp(
   ]);
 }
 
+/** Concrete registrations and activations updated by a submitted service identity. */
+export function getMetadataServiceInstanceIds(config: ServiceRegistryContext, serviceId: string): Set<string> {
+  const ids = new Set([serviceId]);
+  for (const tenant of config.tenants) {
+    const service = tenant.services.find(candidate => candidate.id === serviceId || candidate.serviceId === serviceId);
+    if (service) ids.add(service.id);
+  }
+  const platform = config.platformServices.find(candidate => candidate.id === serviceId || candidate.serviceId === serviceId);
+  if (platform) ids.add(platform.id);
+  const shared = config.sharedServiceCatalog.find(candidate => candidate.id === serviceId || candidate.serviceId === serviceId);
+  if (shared) for (const activation of config.sharedServiceActivations) {
+    if (activation.enabled && activation.sharedServiceId === shared.id) ids.add(activation.id);
+  }
+  return ids;
+}
+
 export function getServicePluginId(config: ServiceRegistryContext, serviceInstanceId: string): string | undefined {
   const tenantService = config.tenants
     .flatMap((tenant) => tenant.services)

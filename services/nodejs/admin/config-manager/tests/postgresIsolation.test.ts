@@ -1316,3 +1316,25 @@ pgTest("preview page projections retain source roles and diagnostics while omitt
   assert.deepEqual(selected.apps.find(app => app.id === config.apps[2].id)!.routes, []);
   await assert.rejects(store.saveConfig(selected), /must be loaded/);
 });
+
+pgTest("metadata hydration follows registration aliases across tenants", async t => {
+  const config = fixture();
+  const sharedId = "org.example.legacy";
+  config.sharedServiceCatalog.push({ id: sharedId, serviceId: sharedId, title: "Legacy shared",
+    baseUrl: "https://legacy.example", enabled: true, tags: [], apiKeyHash: hashApiKey("legacy-alias") });
+  config.sharedServiceActivations.push({ id: uuidv7(), sharedServiceId: sharedId, tenantId: config.tenants[0].id,
+    appId: config.apps[0].id, enabled: true, activatedAt: new Date().toISOString() });
+  config.tenants[1].services[0].serviceId = sharedId;
+  const { makeStore } = await database(t, config);
+  const store = makeStore(); await store.initialize();
+  const router = new H3();
+  registerSyncEndpoint(router as never, store, { loadMetadataConfig: store.loadMetadataConfig.bind(store) });
+  const response = await router.fetch(new Request("https://config.example/.well-known/bp/sync/poll", {
+    method: "POST", headers: { authorization: "Bearer legacy-alias", "content-type": "application/json" },
+    body: JSON.stringify({ manifestVersion: "alias", viewIndex: {} })
+  }));
+  assert.equal(response.status, 200, await response.clone().text());
+  const saved = await store.loadConfig();
+  assert.equal(saved.apps[2].routes[0].enabled, false);
+  assert.equal(saved.apps[2].routes.length, 1);
+});

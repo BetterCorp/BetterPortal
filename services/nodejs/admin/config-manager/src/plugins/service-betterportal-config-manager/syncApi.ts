@@ -33,7 +33,7 @@ import { createPublicKey, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { isPageOperation, apiRoutePath, pageRoutePath } from "./routeMounts.js";
-import { applyServicePublicKey, ConfigRevisionConflictError, getAvailableServiceInstanceIdsForApp, getServicePluginId, legacyOperationId, legacyOperationMethod, resolveManifestViewLabels } from "./storage/core.js";
+import { getMetadataServiceInstanceIds, applyServicePublicKey, ConfigRevisionConflictError, getAvailableServiceInstanceIdsForApp, getServicePluginId, legacyOperationId, legacyOperationMethod, resolveManifestViewLabels } from "./storage/core.js";
 import { isPreviewService, PreviewEnvironmentError } from "./previewEnvironments.js";
 import { configManagerInstance } from "./credentialDiagnostics.js";
 
@@ -1385,27 +1385,22 @@ function applyServiceMetadata(
   });
   if (persistedIndex === -1) config.manifestCache.push(persistedManifest);
   else config.manifestCache[persistedIndex] = persistedManifest;
-  const routeServiceIds = new Set<string>([serviceInstanceId]);
+  const routeServiceIds = getMetadataServiceInstanceIds(config, serviceInstanceId);
   for (const tenant of config.tenants) {
     const service = tenant.services.find((candidate) => candidate.id === serviceInstanceId || candidate.serviceId === serviceInstanceId);
     if (!service) continue;
-    routeServiceIds.add(service.id);
     service.capabilities = manifest.capabilities;
     if (manifest.authProvider) service.authProvider = manifest.authProvider;
     if (manifest.title) service.title = manifest.title;
   }
   const platform = config.platformServices.find((candidate) => candidate.id === serviceInstanceId || candidate.serviceId === serviceInstanceId);
   if (platform) {
-    routeServiceIds.add(platform.id);
     platform.capabilities = manifest.capabilities;
     if (manifest.authProvider) platform.authProvider = manifest.authProvider;
     if (manifest.title) platform.title = manifest.title;
   }
   const shared = config.sharedServiceCatalog.find((candidate) => candidate.id === serviceInstanceId || candidate.serviceId === serviceInstanceId);
   if (shared) {
-    for (const activation of config.sharedServiceActivations.filter((candidate) => candidate.enabled && candidate.sharedServiceId === shared.id)) {
-      routeServiceIds.add(activation.id);
-    }
     shared.tags = [...new Set([...(shared.tags ?? []), ...manifest.capabilities])];
     if (manifest.authProvider) shared.authProvider = manifest.authProvider;
     if (manifest.title) shared.title = manifest.title;

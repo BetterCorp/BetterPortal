@@ -13,6 +13,7 @@ import {
   ConfigRevisionConflictError,
   hashApiKey,
   getAvailableServiceInstanceIdsForApp,
+  getMetadataServiceInstanceIds,
   migrateOfficialPluginIds,
   migrateRouteOperations,
   migrateRouteParamSyntax,
@@ -247,8 +248,7 @@ export class PostgresStorage extends BaseStorage {
   async loadMetadataConfig(serviceId: string, budget?: ConfigRequestBudget): Promise<BetterPortalConfig> {
     await this.ensureSchema();
     const selectApps = (registry: BetterPortalConfig) => {
-      const serviceIds = new Set([serviceId, ...registry.sharedServiceActivations
-        .filter(activation => activation.enabled && activation.sharedServiceId === serviceId).map(activation => activation.id)]);
+      const serviceIds = getMetadataServiceInstanceIds(registry, serviceId);
       const previewApps = new Set(registry.previewEnvironmentDeployments.map(deployment => deployment.appId));
       return registry.apps.filter(app => previewApps.has(app.id)
         || [...getAvailableServiceInstanceIdsForApp(registry, app)].some(id => serviceIds.has(id))).map(app => app.id);
