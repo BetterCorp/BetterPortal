@@ -137,9 +137,11 @@ export async function editAppRows<T>(db: AppDatabase, appId: string, obs: Better
         visit(after);
         await client.query(`delete from ${db.references} where scope_id=$1 and kind='apps' and entity_id=$2
           and target_kind in ('tenantServices','platformServices','sharedServiceCatalog','sharedServiceActivations')`, [db.scope, appId]);
-        for (const [kind, id] of refs) if (used.has(id)) await client.query(
-          `insert into ${db.references} (scope_id,kind,entity_id,target_kind,target_id) values ($1,'apps',$2,$3,$4) on conflict do nothing`,
-          [db.scope, appId, kind, id]);
+        const references = refs.filter(([, id]) => used.has(id));
+        if (references.length) await client.query(
+          `insert into ${db.references} (scope_id,kind,entity_id,target_kind,target_id)
+            select $1,'apps',$2,kind,id from unnest($3::text[],$4::text[]) as targets(kind,id) on conflict do nothing`,
+          [db.scope, appId, references.map(([kind]) => kind), references.map(([, id]) => id)]);
         await client.query(`insert into ${db.outbox} (scope_id,id,delivery,event_name,payload)
           values ($1,$2,'broadcast','platform-config.changed',jsonb_build_object('revision',nextval('${db.revisions}'),'appId',$3::text))`,
           [db.scope, randomUUID(), appId]);
