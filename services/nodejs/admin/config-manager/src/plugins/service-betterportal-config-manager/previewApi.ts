@@ -4,6 +4,7 @@ import { ConfigRevisionConflictError } from "./storage/core.js";
 import { configManagerInstance } from "./credentialDiagnostics.js";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import {
+  canonicalJson,
   jsonResponse,
   eventObservability,
   readBoundedJsonBody,
@@ -152,7 +153,7 @@ export function registerPreviewDeploymentApi(input: {
 
 function deploymentRevision(deployment: BetterPortalConfig["previewEnvironmentDeployments"][number]): string {
   const { credentialReplay: _replay, ...publicDeployment } = deployment;
-  return createHash("sha256").update(JSON.stringify(publicDeployment)).digest("base64url");
+  return createHash("sha256").update(canonicalJson(JSON.parse(JSON.stringify(publicDeployment)))).digest("base64url");
 }
 
 function logPreviewCredentials(

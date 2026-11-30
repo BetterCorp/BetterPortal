@@ -1226,10 +1226,11 @@ pgTest("preview GET reads only its persisted deployment and skips unrelated snap
   const { makeStore } = await database(t, config);
   const store = makeStore(); await store.initialize();
   const expected = (await store.loadConfig()).previewEnvironmentDeployments.find(value => value.id === deployment.id)!;
+  const loadConfig = store.loadConfig.bind(store);
   store.loadConfig = async () => { throw new Error("Unexpected platform snapshot"); };
   const handlers = new Map<string, (event: never) => Promise<Response>>();
   registerPreviewDeploymentApi({ app: { get: (path: string, fn: never) => handlers.set("get", fn),
-    post() {}, delete() {} } as never, storage: store, postgres: store, controlPlaneUrl: "https://config.example",
+    post: (_path: string, fn: never) => handlers.set("post", fn), delete() {} } as never, storage: store, postgres: store, controlPlaneUrl: "https://config.example",
     replayEncryptionKey: "test-only" });
   const response = await handlers.get("get")!({ context: { params: { groupId: group.id, key: "read" } },
     req: new Request("https://config.example/preview", { headers: { authorization: `Bearer ${apiKey}` } }) } as never);
@@ -1238,6 +1239,14 @@ pgTest("preview GET reads only its persisted deployment and skips unrelated snap
   const { credentialReplay: _replay, ...publicExpected } = expected;
   assert.equal(typeof revision, "string");
   assert.deepEqual(actual, publicExpected);
+  store.loadConfig = loadConfig;
+  const updated = await handlers.get("post")!({ context: { params: { groupId: group.id, key: "read" } },
+    req: new Request("https://config.example/preview", { method: "POST",
+      headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+      body: JSON.stringify({ hostname: "read.example", services: { "org.example.service0": "https://service.read.example" },
+        expectedRevision: revision }) }) } as never);
+  assert.equal(updated.status, 200, await updated.clone().text());
+
 });
 
 pgTest("a blocked metadata submission does not queue another tenant's bootstrap", async t => {
