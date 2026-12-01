@@ -840,13 +840,34 @@ asyncio.run(check())
 
 Destinations require HTTPS, with the same exact-loopback HTTP exceptions as sync.
 Clients reject redirects, cookie replay and caller overrides of BP routing/auth
-headers. JSON requests/responses are bounded to 16 MiB, URLs to 8,192 characters,
+headers. JSON requests/responses default to 16 MiB, URLs to 8,192 characters,
 and transport waits to 30 seconds; unsolicited compressed responses are rejected.
 Snapshot replacement invalidates captured request clients and cancels pending JSON,
 raw and streaming HTTP work, including calls waiting for response headers;
 background clients resolve policy again on each call. Cancellation and service
 shutdown stop pending HTTP work. `ClientError` exposes the upstream status with a
 generic message; upstream error bodies are never included.
+
+Hosts can raise or lower independent JSON byte bounds with an immutable
+`ClientLimits` value. The defaults remain unchanged. Counts apply to encoded
+UTF-8 JSON, including envelopes and base64; owner contracts still enforce their
+own capacity. Booleans, floats, strings and nonpositive values are rejected.
+
+```python
+from betterportal.clients import ClientLimits
+from betterportal.hosting import DeploymentConfig
+
+limits = ClientLimits(max_request_bytes=64 * 1024 * 1024,
+                      max_json_response_bytes=80 * 1024 * 1024)
+def managed_app(registry, declaration):
+    return DeploymentConfig.from_env().create_app(registry, declaration, client_limits=limits)
+```
+
+Direct hosts pass the same keyword to `Service(..., client_limits=limits)`.
+Its lazy pool and generated clients inherit those bounds. Configuration is
+host-owned and fixed for the service lifetime; incoming requests cannot select
+limits. Raw-response and stream-frame limits remain independent. Authentication,
+snapshot retirement, cancellation and shutdown retain their normal behavior.
 
 `async with client.raw(operation_id, values) as response` opens an explicitly
 raw operation. `response.status`, `response.headers` (repeated pairs) and

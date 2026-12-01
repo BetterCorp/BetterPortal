@@ -125,3 +125,17 @@ test("auth token issuance honors local default-role settings until scoped config
   service.scopedConfig.apps = [];
   assert.deepEqual(await claims(), ["editor"]);
 });
+
+test("non-multipart host capacity has a validated default, nested precedence and legacy fallback", () => {
+  assert.equal(BetterPortalConfigSchema.parse(undefined), undefined);
+  assert.equal(BetterPortalConfigSchema.parse({})?.maxJsonBodyBytes, 1024 * 1024);
+  assert.equal(BetterPortalConfigSchema.parse({ maxJsonBodyBytes: 64 * 1024 * 1024 })?.maxJsonBodyBytes, 64 * 1024 * 1024);
+  for (const value of [null, true, false, "128", 0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => BetterPortalConfigSchema.parse({ maxJsonBodyBytes: value }));
+  }
+  const service = runtime({ maxJsonBodyBytes: 128 });
+  service.config.maxJsonBodyBytes = 256;
+  assert.equal(service.bp.maxJsonBodyBytes, 128);
+  delete service.config.betterportal;
+  assert.equal(service.bp.maxJsonBodyBytes, 256);
+});
