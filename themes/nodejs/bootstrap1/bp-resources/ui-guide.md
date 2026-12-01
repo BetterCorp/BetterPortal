@@ -14,6 +14,8 @@ Use Bootstrap 5 classes and server-rendered JSX/HTMX. BetterPortal service rende
 - Use cards for grouped settings, tables for comparable records and list groups for status collections. The theme owns app navigation; do not repeat it as navigation cards, link grids or another menu inside a view. Local workflow navigation must serve a distinct need.
 - Keep primary actions on the right of desktop action rows and allow them to wrap on small screens.
 
+See [Expanding an existing management page](https://github.com/BetterCorp/BetterPortal/blob/master/docs/building/themes.md#expanding-an-existing-management-page) for a worked example of mounting separate pages, linking them in the app menu and checking them in the theme.
+
 ## Tables inside cards
 
 - Align the first column's header and row text with the card title, and the last column with the card's right content inset. Align the text, not just the table's outer border.
