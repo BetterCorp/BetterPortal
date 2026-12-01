@@ -183,6 +183,31 @@ Theme authors must state in their theme notes and published UI guide which page 
 
 View authors must check that guidance and the active layout first. When the theme supplies the page title/header, breadcrumbs or app navigation, do not add the corresponding titles, heading banners, breadcrumb rows, menus, navigation cards or link grids inside service content. Start with the actual content and actions. Retain meaningful section headings, accessible heading order and task-specific controls; add a page heading or local navigation only when the theme delegates that responsibility and it serves a distinct content/workflow need. If ownership is undocumented, inspect the rendered shell instead of automatically adding another header or navigation layer.
 
+### Expanding an existing management page
+
+Suppose `/manage` lists messages and you are adding channel management. Give each
+destination its own service view with a renderable GET operation, then mount both
+in the BetterPortal app as `kind: "page"` routes.
+
+| App path | Page title | Service `viewId` | Selected GET `operationId` |
+| --- | --- | --- | --- |
+| `/manage/messages` | Messages | `manage.messages.index` | `manage.messages.get` |
+| `/manage/channels` | Channels | `manage.channels.index` | `manage.channels.get` |
+
+Add a `type: "link"` entry under `apps[].menu` for each page. Set its `routeId` to
+the matching app route's `id`. Keep search and filters in query parameters, for
+example `/manage/messages?q=welcome&status=draft`.
+
+Start the Messages renderer with search, filters and the message list. Start the
+Channels renderer with the channel list and its actions. The Bootstrap1 shell
+supplies the page title, breadcrumbs and app navigation. Let the content fill the
+available width and use `.container-fluid` when a Bootstrap wrapper is needed.
+
+Before shipping, open both mounted URLs in the app's configured BetterPortal
+theme at desktop and mobile widths. Follow each menu link and check that the shell
+shows the correct title and any configured breadcrumbs, and that the content uses
+the available width.
+
 ### Initialization must not submit
 
 A view can be inserted on initial load, an HTMX swap, history navigation or a prefetched navigation. Initialization and draft restoration must not submit a form or replay a mutation. Keep recalculation and final submission as explicit handler intents with appropriate server validation. User changes may trigger recalculation; loading the same markup must not simulate user changes. Do not leave action flags behind after failed validation or cancellation.

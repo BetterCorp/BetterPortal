@@ -70,6 +70,9 @@ test("theme LLM documents provide concise task-specific discovery", () => {
   assert.match(ui, /dependency alias\/key/);
   assert.match(ui, /Component\/fragment props select embedding/);
   assert.match(ui, /ctx\.route/);
+  assert.match(ui, /Expanding an existing page/);
+  assert.ok(ui.includes('`/manage/messages` and `/manage/channels` separate `kind: "page"` mounts'));
+  assert.match(ui, /in the configured theme at desktop and mobile widths/);
   assert.doesNotMatch(ui, /Route tokens must occupy|\{archive\.call\}/);
 });
 
