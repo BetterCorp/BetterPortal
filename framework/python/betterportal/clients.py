@@ -40,6 +40,18 @@ class ClientError(Exception):
 
 
 @dataclass(frozen=True)
+class ClientLimits:
+    """Host-owned byte bounds; JSON, raw responses and stream frames stay separate."""
+    max_request_bytes: int = 16 * 1024 * 1024
+    max_json_response_bytes: int = 16 * 1024 * 1024
+
+    def __post_init__(self):
+        for value in (self.max_request_bytes, self.max_json_response_bytes):
+            if type(value) is not int or value <= 0:
+                raise ValueError("Client byte limits require positive integers")
+
+
+@dataclass(frozen=True)
 class ClientOperationSchemas:
     inputs: dict[str, dict[str, Any]]
     required_inputs: frozenset[str]
@@ -122,7 +134,10 @@ class ClientContract:
 
 class ServiceClients:
     """One lazy connection pool per service; shutdown cancels its pending calls."""
-    def __init__(self, service: Service):
+    def __init__(self, service: Service, *, limits: ClientLimits | None = None):
+        if limits is not None and not isinstance(limits, ClientLimits):
+            raise ValueError("Client limits require ClientLimits")
+        self._limits = limits if limits is not None else ClientLimits()
         self._service = service
         self._http: httpx.AsyncClient | None = None
         self._pending: dict[asyncio.Task[Any], int] = {}
@@ -163,7 +178,7 @@ class ServiceClients:
         if mode in ("sse", "subscribe"): path = path.rstrip("/") + "/__sse"
         address = origin + path + ("?" + urlencode(pairs) if pairs else "")
         data = json.dumps(parsed["body"], ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode() if "body" in parsed else None
-        if len(address) > 8192 or data is not None and len(data) > 16 * 1024 * 1024:
+        if len(address) > 8192 or data is not None and len(data) > self._limits.max_request_bytes:
             raise ValueError("Dependency request exceeds its size limit")
         if data is not None and operation["method"] in ("GET", "HEAD"):
             raise ValueError("Dependency GET/HEAD requests cannot carry a body")
@@ -190,7 +205,7 @@ class ServiceClients:
                         raise ClientError(502, "Dependency returned unsupported content encoding")
                     body = bytearray()
                     async for chunk in response.aiter_bytes(chunk_size=8192):
-                        if len(body) + len(chunk) > 16 * 1024 * 1024: raise ClientError(502, "Dependency response exceeds its size limit")
+                        if len(body) + len(chunk) > self._limits.max_json_response_bytes: raise ClientError(502, "Dependency response exceeds its size limit")
                         body.extend(chunk)
                     client._context._current(expected=state)
                     return output.parse(None if response.status_code in (204, 205) and not body else loads(body.decode("utf-8")))

@@ -25,7 +25,7 @@ from .generated_types import ViewRenderError
 from .storage import StateStore
 from .urls import Urls
 if TYPE_CHECKING:
-    from .clients import ServiceClients
+    from .clients import ClientLimits, ServiceClients
     from .webhooks import Webhooks
 
 
@@ -68,7 +68,12 @@ class _Snapshot:
 class Service:
     def __init__(self, registry: Registry, declaration: ManifestDeclarationInput, snapshot: ScopedConfig | None = None,
                  *, state_store: StateStore | None = None, managed: bool = False, preview_key: str | None = None, config_api: ConfigApi | None = None,
-                 signing_key: KeyPair | None = None, status_renderers: Iterable[Renderer[ViewRenderError]] = ()):
+                 signing_key: KeyPair | None = None, status_renderers: Iterable[Renderer[ViewRenderError]] = (),
+                 client_limits: ClientLimits | None = None):
+        from .clients import ClientLimits
+        if client_limits is not None and not isinstance(client_limits, ClientLimits):
+            raise ValueError("Client limits require ClientLimits")
+        self._client_limits = client_limits if client_limits is not None else ClientLimits()
         self.status_renderers = unique_renderers(status_renderers)
         if any(renderer.identity[3] < 400 for renderer in self.status_renderers): raise ValueError("Global status renderers require an error status")
         self._webhooks: Webhooks | None = None
@@ -91,9 +96,13 @@ class Service:
         self._clients: ServiceClients | None = None
 
     @property
+    def client_limits(self) -> ClientLimits:
+        return self._client_limits
+
+    @property
     def clients(self) -> ServiceClients:
         from .clients import ServiceClients
-        if self._clients is None: self._clients = ServiceClients(self)
+        if self._clients is None: self._clients = ServiceClients(self, limits=self.client_limits)
         return self._clients
 
     def _build(self, snapshot: ScopedConfig) -> _Snapshot:

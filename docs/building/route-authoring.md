@@ -394,3 +394,21 @@ Statically known spread arguments are expanded before call/apply/bind parameter 
 Rejection provenance passes through `then` calls without rejection handlers and through `finally`, stopping when a rejection handler recovers.
 
 Rest parameters retain the remaining argument array. Explicit rethrows and rejections retain their reason until recovery; native promise operations ignore extra callback arguments.
+
+## Node host body capacity
+
+Hosts using `createH3Router` from `@betterportal/framework/lib/adapters/h3.js` can
+set `maxJsonBodyBytes` in its options. The default is 1 MiB; overrides must be
+positive safe integers. The adapter validates and captures the value at route
+registration. The existing bounded reader checks declared and actual streamed
+bytes, refuses oversized bodies with 413 and cancels further reads.
+
+```ts
+createH3Router(registry, app, { maxJsonBodyBytes: 64 * 1024 * 1024 });
+```
+
+This host-owned bound covers non-multipart POST/PUT/PATCH bodies, including JSON
+and URL-encoded forms. Count serialized UTF-8 bytes and envelopes. Multipart and
+independently registered configuration/protocol endpoints keep their separate
+limits. It does not raise client response limits or ingress capacity. BSB hosts
+configure the same option through `betterportal.maxJsonBodyBytes`.

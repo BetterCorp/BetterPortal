@@ -12,6 +12,7 @@ from .installation import ServiceInstallation
 from .keys import secure_endpoint
 from .environment import deployment_environment
 from .storage import FileStateStore
+from .clients import ClientLimits
 
 
 @dataclass(frozen=True)
@@ -37,11 +38,11 @@ class DeploymentConfig:
         return cls(env.get('BP_CP_URL') or None, env['BP_PUBLIC_ORIGIN'], Path(env.get('BP_STATE_DIRECTORY', '.bp-state')),
                    env['BP_BOOTSTRAP_MASTER_KEY'], tuple(value.strip() for value in env.get('BP_TRUSTED_PROXIES', '').split(',') if value.strip()))
 
-    def create_app(self, registry, declaration, **options):
+    def create_app(self, registry, declaration, *, client_limits: ClientLimits | None = None, **options):
         """One process per state directory; the ASGI lifespan owns all resources."""
         from .asgi import create_app
         from .service import Service
-        service = Service(registry, declaration, managed=True,
+        service = Service(registry, declaration, managed=True, client_limits=client_limits,
                           state_store=FileStateStore(self.state_directory / 'snapshot.json'))
         installation = ServiceInstallation(service,
             BootstrapStateStore(FileStateStore(self.state_directory / 'bootstrap.json'), self.bootstrap_master_key),

@@ -81,7 +81,7 @@ import {
   formatTraceParent,
   toHtmlString
 } from "@betterportal/framework";
-import { createH3Router, isBpManagementAuthPath, isBpManagementAuthRoute, type H3AuthContext } from "@betterportal/framework/lib/adapters/h3.js";
+import { createH3Router, MaxJsonBodyBytesSchema, isBpManagementAuthPath, isBpManagementAuthRoute, type H3AuthContext } from "@betterportal/framework/lib/adapters/h3.js";
 import { BootstrapStateStore } from "./bootstrapState.js";
 import { ScopedConfigCache } from "./scopedConfigCache.js";
 import { ProtocolEndpointRegistry, type BetterPortalProtocolEndpoint } from "./protocolEndpoints.js";
@@ -128,6 +128,7 @@ function coreJsonResponse(
 }
 
 export interface BPServiceConfig {
+  maxJsonBodyBytes?: number;
   host: string;
   port: number;
   betterportal?: BetterPortalConfig;
@@ -146,6 +147,8 @@ export interface BPServiceConfig {
 type BPServicePluginConfig = BSBPluginConfig<av.BaseSchema<unknown, BPServiceConfig>>;
 
 export interface BetterPortalConfig {
+  /** Host-owned encoded non-multipart write-body limit; defaults to 1 MiB. */
+  maxJsonBodyBytes?: number;
   bpConfigPath?: string;
   configApiToken?: string;
   allowDevConfigToken?: boolean;
@@ -172,6 +175,7 @@ export const BetterPortalPreviewOverridePaths = [
 ] as const;
 
 export const BetterPortalConfigSchema = av.optional(av.object({
+  maxJsonBodyBytes: MaxJsonBodyBytesSchema,
   bpConfigPath: av.optional(av.string().minLength(1)),
   // Optional dev-only shared secret for the static config-token fallback. NOT
   // set by default - production verifies CP-signed tickets via the CP JWKS and
@@ -273,6 +277,7 @@ export abstract class BPService<
     }
 
     return {
+      maxJsonBodyBytes: cfg.maxJsonBodyBytes,
       bpConfigPath: cfg.bpConfigPath,
       configApiToken: cfg.configApiToken,
       allowDevConfigToken: cfg.allowDevConfigToken,
@@ -1065,6 +1070,7 @@ export abstract class BPService<
     this.registerHostnameChangeEndpoint(obs);
 
     createH3Router(registry, this.app, {
+      maxJsonBodyBytes: this.bp.maxJsonBodyBytes,
       serviceId: def.manifest.pluginId,
       resolveRouteServiceId: () => this.scopedConfig?.serviceIdentity?.id,
       resolveAuth: (event, route) => this.resolveAuthForRequest(event, route),

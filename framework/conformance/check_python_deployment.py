@@ -4,6 +4,7 @@ from copy import deepcopy
 from pathlib import Path
 import sys
 import tempfile
+from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'python'))
 import httpx
 from betterportal.asgi import create_app
@@ -12,6 +13,7 @@ from betterportal.context import ScopedConfig
 from betterportal.hosting import DeploymentConfig, TrustedProxyMiddleware
 from betterportal.environment import read_environment
 from betterportal.service import Service
+from betterportal.clients import ClientLimits
 from hosting_cases import fixture
 from python_registry import build_registry
 from security_cases import TARGET
@@ -22,6 +24,17 @@ async def main():
     assert key not in repr(config)
     unpaired = DeploymentConfig.from_env({'BP_PUBLIC_ORIGIN': 'https://service.test', 'BP_BOOTSTRAP_MASTER_KEY': key})
     assert unpaired.cp_url is None
+    source = fixture()
+    limits = ClientLimits(max_request_bytes=64 * 1024 * 1024, max_json_response_bytes=80 * 1024 * 1024)
+    with tempfile.TemporaryDirectory() as state:
+        managed = DeploymentConfig(None, 'https://service.test', Path(state), key)
+        with patch('betterportal.asgi.create_app', wraps=create_app) as factory:
+            managed.create_app(build_registry(source), source['declaration'], client_limits=limits, max_body_bytes=12345)
+        instance = factory.call_args.args[0]
+        assert instance.client_limits is limits
+        assert factory.call_args.kwargs['max_body_bytes'] == 12345
+        assert 'client_limits' not in factory.call_args.kwargs
+        await instance.aclose()
     assert DeploymentConfig.from_env({'BP_CP_URL': '', 'BP_PUBLIC_ORIGIN': 'https://service.test',
         'BP_BOOTSTRAP_MASTER_KEY': key, 'BP_BOOTSTRAP_MASTER_KEY_FILE': ''}).cp_url is None
     with tempfile.TemporaryDirectory() as key_directory:
