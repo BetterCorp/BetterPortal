@@ -63,6 +63,52 @@ When an added BP plugin exists in the source app, its newly available shell, slo
 
 On first creation, apply the returned credentials to the matching service through its BSB configuration: map `BP_CONTROL_PLANE_URL` to `betterportal.controlPlaneUrl` and `BP_SERVICE_API_KEY` to `betterportal.serviceApiKey`. These response field names are deployment metadata; BSB services do not read them from the environment. `DELETE` on the same URL removes the preview immediately and is safe to repeat. Expired previews are deleted automatically.
 
+### Deployment metadata for creation-time overrides
+
+The authenticated `GET` on the same deployment URL retains the deployment's generated
+`tenantId`, `appId`, `hostname`, service `instanceId`/URL bindings and opaque `revision`.
+It also returns an explicitly projected `provisioningRoutes` array:
+
+```json
+{
+  "mountId": "<actual preview mount UUID>",
+  "serviceId": "org.example.orders",
+  "instanceId": "<actual preview service UUID>",
+  "viewId": "orders.connect",
+  "operationId": "orders.connect.read",
+  "method": "GET",
+  "apiUrl": "https://orders-pr.example.com/connect",
+  "uiUrl": "https://pr.example.com/custom-connect",
+  "enabled": false,
+  "manifestSource": "source"
+}
+```
+
+Each entry identifies an actual configured mount and an operation in its accepted
+manifest. `apiUrl` uses the service's declared path and deployment URL; `uiUrl` uses
+the actual configured portal alias and is `null` for non-page operations. Only static
+routes without fixed parameters or queries are included. Entries never contain
+configuration values, keys, credential replay data or unresolved path parameters.
+Consumers select by exact plugin ID, concrete instance, view, operation and method;
+missing or ambiguous required destinations must fail closed.
+
+Fresh previews can use the clone source installation's accepted manifest before
+the new service first syncs (`manifestSource: "source"`). Once a preview manifest
+is accepted it is authoritative (`"preview"`); removed operations cannot fall back
+to the older source declaration. Configured mounts may remain disabled while
+awaiting that sync, as reported by `enabled`. This metadata enables the normal
+creation-time BSB override handoff; it is **not** a readiness assertion, route grant
+or permission to execute an operation. Reading it never changes configuration.
+No source/preview declaration means no projected destination; deploy the matching
+owner contract through the normal bootstrap instead of manufacturing a path.
+
+The group API key/OIDC authorization and no-store policy are unchanged. PostgreSQL
+projects only the requested deployment and its clone source on one coherent SQL
+snapshot. Added route metadata does not alter the existing deployment revision
+hash or credential replay semantics. The POST/action `preview-json` remains its
+existing compact lifecycle result; the normal provisioning flow's deployment GET
+supplies these override bindings without a separate discovery endpoint.
+
 ## GitHub Actions
 
 BetterPortal includes a reusable JavaScript action at `.github/actions/preview-environment`. It does not build or deploy services. The caller deploys its own resources, passes their public URLs to the action, then applies any newly issued BetterPortal credentials to those resources.

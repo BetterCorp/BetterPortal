@@ -2,6 +2,7 @@ import type { PostgresStorage } from "./storage/postgres.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { ConfigRevisionConflictError } from "./storage/core.js";
 import { configManagerInstance } from "./credentialDiagnostics.js";
+import { buildPreviewProvisioningRoutes } from "./previewDiagnostics.js";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import {
   canonicalJson,
@@ -38,11 +39,21 @@ export function registerPreviewDeploymentApi(input: {
   input.app.get(route, async (event) => withPreviewApiErrors(event, input.storage, async () => {
     if (input.postgres) {
       const db = input.postgres.database;
-      const result = await db.pool.query(`select
-        (select value from ${db.entities} where scope_id=$1 and kind='previewEnvironmentGroups' and entity_id=$2) as template,
-        (select d.value || jsonb_build_object('effectiveConfig',c.value - 'id') from ${db.entities} d
+      const result = await db.pool.query(`with
+        template as (select value from ${db.entities} where scope_id=$1 and kind='previewEnvironmentGroups' and entity_id=$2),
+        target as (select d.value || jsonb_build_object('effectiveConfig',c.value - 'id') as value from ${db.entities} d
           join ${db.entities} c on c.scope_id=d.scope_id and c.kind='previewConfigs' and c.entity_id=d.entity_id
-          where d.scope_id=$1 and d.kind='previewEnvironmentDeployments' and d.value->>'groupId'=$2 and d.value->>'key'=$3) as deployment,
+          where d.scope_id=$1 and d.kind='previewEnvironmentDeployments' and d.value->>'groupId'=$2 and d.value->>'key'=$3),
+        registrations as (select value from ${db.entities} where scope_id=$1 and kind='tenantServices'
+          and value->>'tenantId' in (select value->>'tenantId' from target union select value->>'sourceTenantId' from template)),
+        apps as (select value from ${db.entities} where scope_id=$1 and kind='apps'
+          and entity_id in (select value->>'appId' from target union select value->>'sourceAppId' from template))
+      select (select value from template) as template, (select value from target) as deployment,
+        coalesce((select json_agg(value) from apps),'[]'::json) as apps,
+        coalesce((select json_agg(r) from ${db.appData.routes} r where scope_id=$1 and app_id in (select value->>'id' from apps)),'[]'::json) as routes,
+        coalesce((select json_agg(value) from registrations),'[]'::json) as registrations,
+        coalesce((select json_agg(value) from ${db.entities} where scope_id=$1 and kind='manifestCache'
+          and entity_id in (select value->>'id' from registrations)),'[]'::json) as manifests,
         exists(select from ${db.entities} where scope_id=$1 and kind='previewEnvironmentDeployments'
           and (value->>'expiresAt')::timestamptz <= now()) as expired`,
         [db.scope, event.context.params?.groupId, event.context.params?.key]);
@@ -51,8 +62,14 @@ export function registerPreviewDeploymentApi(input: {
       await authenticatePreviewGroup(template, event.req.headers.get("authorization"));
       if (!expired) {
         if (!deployment) throw new PreviewEnvironmentError("Preview deployment was not found", 404);
+        const { apps, routes, registrations, manifests } = result.rows[0];
+        db.appData.hydrate(apps, { routes, roles: [], grants: [], menus: [] });
+        const config = { apps, manifestCache: manifests, tenants: [deployment.tenantId, template.sourceTenantId].map(id => ({
+          id, services: registrations.filter((service: { tenantId: string }) => service.tenantId === id)
+        })) };
         const { credentialReplay: _replay, ...publicDeployment } = deployment;
-        return jsonResponse({ ...publicDeployment, revision: deploymentRevision(deployment) } as JsonValue, 200, NO_STORE);
+        return jsonResponse({ ...publicDeployment, revision: deploymentRevision(deployment),
+          provisioningRoutes: deploymentProvisioningRoutes(config, template, deployment) } as JsonValue, 200, NO_STORE);
       }
     }
     const config = await input.storage.loadConfig();
@@ -66,7 +83,8 @@ export function registerPreviewDeploymentApi(input: {
     );
     if (!deployment) throw new PreviewEnvironmentError("Preview deployment was not found", 404);
     const { credentialReplay: _replay, ...publicDeployment } = deployment;
-    return jsonResponse({ ...publicDeployment, revision: deploymentRevision(deployment) } as unknown as JsonValue, 200, NO_STORE);
+    return jsonResponse({ ...publicDeployment, revision: deploymentRevision(deployment),
+      provisioningRoutes: deploymentProvisioningRoutes(config, group, deployment) } as unknown as JsonValue, 200, NO_STORE);
   }));
 
   input.app.post(route, async (event) => {
@@ -149,6 +167,22 @@ export function registerPreviewDeploymentApi(input: {
     }
     return new Response(null, { status: 204, headers: NO_STORE });
   }));
+}
+
+/** Same allowlisted metadata projection for file and scoped PostgreSQL snapshots. */
+function deploymentProvisioningRoutes(
+  config: Pick<BetterPortalConfig, "apps" | "manifestCache"> & {
+    tenants: Array<Pick<BetterPortalConfig["tenants"][number], "id" | "services">>
+  },
+  group: BetterPortalConfig["previewEnvironmentGroups"][number],
+  deployment: BetterPortalConfig["previewEnvironmentDeployments"][number]
+) {
+  const app = config.apps.find(candidate => candidate.id === deployment.appId && candidate.tenantId === deployment.tenantId);
+  const sourceApp = config.apps.find(candidate => candidate.id === group.sourceAppId && candidate.tenantId === group.sourceTenantId);
+  const sourceTenant = config.tenants.find(candidate => candidate.id === group.sourceTenantId);
+  return buildPreviewProvisioningRoutes(deployment, app, config.manifestCache,
+    config.tenants.find(candidate => candidate.id === deployment.tenantId)?.services ?? [],
+    sourceApp && sourceTenant ? { app: sourceApp, registrations: sourceTenant.services } : undefined);
 }
 
 function deploymentRevision(deployment: BetterPortalConfig["previewEnvironmentDeployments"][number]): string {
