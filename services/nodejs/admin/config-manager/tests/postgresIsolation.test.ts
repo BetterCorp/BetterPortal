@@ -1220,6 +1220,11 @@ pgTest("preview GET reads only its persisted deployment and skips unrelated snap
   const { registerPreviewDeploymentApi } = await import("../src/plugins/service-betterportal-config-manager/previewApi.js");
   const config = fixture();
   const app = config.apps[0];
+  app.routes[0].targetPath = "/home";
+  config.manifestCache.push({ serviceId: app.routes[0].serviceId, manifestVersion: "1", fetchedAt: new Date().toISOString(), viewIndex: {
+    home: { viewId: "home", path: "/home", pathVariants: [], operations: [{ operationId: "home.view", method: "GET", title: "Home", description: "Home", authRequired: true,
+      renderable: true, renderModes: ["page"], robots: [] }] }
+  } } as never);
   const { group, apiKey } = createPreviewGroup(config, { name: "Read", sourceTenantId: app.tenantId, sourceAppId: app.id, expiresInDays: 7 });
   const { deployment } = provisionPreviewDeployment(config, group.id, { key: "read", hostname: "read.example",
     services: [{ serviceId: "org.example.service0", url: "https://service.read.example" }] }, "https://config.example");
@@ -1235,10 +1240,17 @@ pgTest("preview GET reads only its persisted deployment and skips unrelated snap
   const response = await handlers.get("get")!({ context: { params: { groupId: group.id, key: "read" } },
     req: new Request("https://config.example/preview", { headers: { authorization: `Bearer ${apiKey}` } }) } as never);
   assert.equal(response.status, 200, await response.clone().text());
-  const { revision, ...actual } = await response.json() as Record<string, unknown>;
+  const { revision, provisioningRoutes, ...actual } = await response.json() as Record<string, unknown>;
   const { credentialReplay: _replay, ...publicExpected } = expected;
   assert.equal(typeof revision, "string");
   assert.deepEqual(actual, publicExpected);
+  assert.deepEqual(provisioningRoutes, [{ mountId: (await loadConfig()).apps.find(value => value.id === deployment.appId)!.routes[0].id,
+    serviceId: "org.example.service0", instanceId: deployment.services[0].instanceId, viewId: "home", operationId: "home.view", method: "GET",
+    apiUrl: "https://service.read.example/home", uiUrl: "https://read.example/", enabled: false, manifestSource: "source" }]);
+  const unauthorized = await handlers.get("get")!({ context: { params: { groupId: group.id, key: "read" } },
+    req: new Request("https://config.example/preview", { headers: { authorization: "Bearer wrong-group-key" } }) } as never);
+  assert.equal(unauthorized.status, 401);
+  assert.equal((await unauthorized.text()).includes("provisioningRoutes"), false);
   store.loadConfig = loadConfig;
   const updated = await handlers.get("post")!({ context: { params: { groupId: group.id, key: "read" } },
     req: new Request("https://config.example/preview", { method: "POST",

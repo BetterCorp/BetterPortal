@@ -852,8 +852,9 @@ function requireUnambiguousSourceServices(
   }
 }
 
-function sourceServiceForPreview(
-  tenant: BetterPortalConfig["tenants"][number],
+/** Select the same source installation used when cloning a preview service. */
+export function sourceServiceForPreview(
+  tenant: Pick<BetterPortalConfig["tenants"][number], "services">,
   app: BetterPortalApp,
   serviceId: string
 ): BetterPortalConfig["tenants"][number]["services"][number] | undefined {

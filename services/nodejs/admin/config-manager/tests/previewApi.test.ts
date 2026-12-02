@@ -71,16 +71,16 @@ function fixture() {
     ])) as never,
     storage, controlPlaneUrl: "https://config.example", replayEncryptionKey: "test-key"
   });
-  const call = (method = "post", services = { "org.example.service": "https://service-pr.example" }, expectedRevision?: string | null) => handlers.get(method)!({
+  const call = (method = "post", services = { "org.example.service": "https://service-pr.example" }, expectedRevision?: string | null, credential = apiKey, groupId = group.id) => handlers.get(method)!({
     __bpObservedEvent: { currentObservability: { logger: {
       info(message: string, fields: Record<string, unknown>) { logs.push({ message, fields }); }
     } } },
     req: new Request("https://config.example/preview", {
-      method: method.toUpperCase(), headers: { authorization: `Bearer ${apiKey}` },
+      method: method.toUpperCase(), headers: { authorization: `Bearer ${credential}` },
       ...(method === "post" ? { body: JSON.stringify({ hostname: "pr.example", services,
         ...(expectedRevision !== undefined ? { expectedRevision } : {}) }) } : {})
     }),
-    context: { params: { groupId: group.id, key: "123" } }
+    context: { params: { groupId, key: "123" } }
   } as never);
   return { storage, call, logs, apiKey, group };
 }
@@ -317,4 +317,106 @@ test("deployment POST refresh migrates legacy API operation mounts without 409 a
   assert.equal((await call()).status, 200);
   assert.deepEqual(storage.current.apps.find(app => app.id === deployment.appId)!.routes, routes);
   assert.deepEqual(storage.current.apps[0].routes, source.routes, "source mounts must remain untouched");
+});
+
+
+function provisioningFixture() {
+  const fixtureValue = fixture();
+  const { storage } = fixtureValue;
+  const app = storage.current.apps[0];
+  const sourceId = app.routes[0].serviceId;
+  const views = [
+    { viewId: "apps.connect", path: "/connect", method: "GET", operationId: "apps.connect.read", renderable: true, renderModes: ["page"] },
+    { viewId: "apps.commands", path: "/commands", method: "POST", operationId: "apps.commands.execute", renderable: false, renderModes: [] }
+  ];
+  app.routes = views.map(view => ({ id: uuidv7(), kind: view.method === "GET" ? "page" as const : "api" as const,
+    path: view.method === "GET" ? "/custom-consent" : "/custom-commands", targetPath: view.path,
+    serviceId: sourceId, viewId: view.viewId, enabled: true, operations: [view.operationId] }));
+  storage.current.manifestCache.push({ serviceId: sourceId, manifestVersion: "1", fetchedAt: new Date().toISOString(), viewIndex:
+    Object.fromEntries(views.map(view => [view.viewId, { viewId: view.viewId, path: view.path, pathVariants: [],
+      operations: [{ ...view, title: view.operationId, description: view.operationId, authRequired: true, robots: [] }] }]))
+  } as never);
+  return { ...fixtureValue, views, sourceId };
+}
+
+test("fresh preview GET exposes configured operation URLs before first preview manifest without changing readiness", async () => {
+  const { storage, call, sourceId } = provisioningFixture();
+  assert.equal((await call()).status, 201);
+  const deployment = storage.current.previewEnvironmentDeployments[0];
+  const preview = storage.current.apps.find(app => app.id === deployment.appId)!;
+  assert.ok(preview.routes.every(route => !route.enabled), "creation must retain disabled mounts pending manifest acceptance");
+  assert.ok(!storage.current.manifestCache.some(manifest => manifest.serviceId === deployment.services[0].instanceId));
+  const before = structuredClone(storage.current);
+  const response = await call("get");
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  const body = await response.json();
+  assert.equal(body.tenantId, deployment.tenantId);
+  assert.equal(body.appId, deployment.appId);
+  assert.equal(body.provisioningRoutes.length, 2);
+  const consent = body.provisioningRoutes.find((route: { method: string }) => route.method === "GET");
+  assert.deepEqual(consent, { mountId: preview.routes[0].id, serviceId: "org.example.service", instanceId: deployment.services[0].instanceId,
+    viewId: "apps.connect", operationId: "apps.connect.read", method: "GET", apiUrl: "https://service-pr.example/connect",
+    uiUrl: "https://pr.example/custom-consent", enabled: false, manifestSource: "source" });
+  const commands = body.provisioningRoutes.find((route: { method: string }) => route.method === "POST");
+  assert.equal(commands.apiUrl, "https://service-pr.example/commands");
+  assert.equal(commands.uiUrl, null);
+  assert.deepEqual(storage.current, before, "metadata reads cannot enable mounts, grant access or mutate config");
+  assert.ok(storage.current.manifestCache.some(manifest => manifest.serviceId === sourceId));
+});
+
+test("preview provisioning metadata uses accepted preview declarations and omits unpublished and unrelated destinations", async () => {
+  const { storage, call, sourceId } = provisioningFixture();
+  await call();
+  const deployment = storage.current.previewEnvironmentDeployments[0];
+  const instanceId = deployment.services[0].instanceId;
+  const preview = storage.current.apps.find(app => app.id === deployment.appId)!;
+  preview.routes.forEach(route => { route.enabled = true; });
+  const manifest = structuredClone(storage.current.manifestCache.find(entry => entry.serviceId === sourceId)!);
+  manifest.serviceId = instanceId;
+  delete manifest.viewIndex["apps.commands"];
+  storage.current.manifestCache.push(manifest);
+  preview.routes.push({ ...preview.routes[0], id: uuidv7(), serviceId: sourceId, path: "/unrelated-source-instance" });
+  storage.invalidate();
+  const body = await (await call("get")).json();
+  assert.equal(body.provisioningRoutes.length, 1);
+  assert.equal(body.provisioningRoutes[0].manifestSource, "preview");
+  assert.equal(body.provisioningRoutes[0].enabled, true);
+  assert.equal(body.provisioningRoutes[0].instanceId, instanceId);
+  const revision = body.revision;
+  preview.routes[0].path = "/new-consent-alias";
+  storage.invalidate();
+  const updated = await (await call("get")).json();
+  assert.equal(updated.provisioningRoutes[0].uiUrl, "https://pr.example/new-consent-alias");
+  assert.equal(updated.revision, revision, "new metadata must preserve existing deployment revision semantics");
+});
+
+test("preview provisioning metadata does not expose secrets, queries, fixed parameters or unresolved routes", async () => {
+  const { storage, call } = provisioningFixture();
+  await call();
+  const deployment = storage.current.previewEnvironmentDeployments[0];
+  const preview = storage.current.apps.find(app => app.id === deployment.appId)!;
+  preview.routes[0].query = "secret=route-query-secret";
+  preview.routes[1].fixedParams = { secret: "route-fixed-secret" };
+  storage.invalidate();
+  let body = await (await call("get")).json();
+  assert.deepEqual(body.provisioningRoutes, []);
+  preview.routes[0].query = undefined;
+  preview.routes[0].path = "/consent/:id";
+  preview.routes[1].fixedParams = undefined;
+  preview.routes[1].targetPath = "/unpublished-service-path";
+  storage.invalidate();
+  body = await (await call("get")).json();
+  assert.deepEqual(body.provisioningRoutes, []);
+  assert.doesNotMatch(JSON.stringify(body.provisioningRoutes), /source-hash|route-query-secret|route-fixed-secret|bp_sk_|apiKeyHash|credentialReplay/);
+});
+
+test("group authorization scopes provisioning metadata to the requested preview", async () => {
+  const { storage, call } = provisioningFixture();
+  await call();
+  assert.equal((await call("get", undefined, undefined, "")).status, 401);
+  const source = storage.current.apps[0];
+  const other = createPreviewGroup(storage.current, { name: "Other", sourceTenantId: source.tenantId, sourceAppId: source.id, expiresInDays: 7 });
+  storage.invalidate();
+  assert.equal((await call("get", undefined, undefined, other.apiKey)).status, 401);
+  assert.equal((await call("get", undefined, undefined, other.apiKey, other.group.id)).status, 404);
 });
