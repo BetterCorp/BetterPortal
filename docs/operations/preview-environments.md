@@ -98,9 +98,13 @@ is accepted it is authoritative (`"preview"`); removed operations cannot fall ba
 to the older source declaration. Configured mounts may remain disabled while
 awaiting that sync, as reported by `enabled`. This metadata enables the normal
 creation-time BSB override handoff; it is **not** a readiness assertion, route grant
-or permission to execute an operation. Reading it never changes configuration.
+or permission to execute an operation. Building the projection leaves configuration
+unchanged; the deployment GET retains its existing cleanup of expired previews.
 No source/preview declaration means no projected destination; deploy the matching
 owner contract through the normal bootstrap instead of manufacturing a path.
+An omitted destination can also indicate a missing binding, a mismatched service
+path, or an excluded dynamic/query/fixed-parameter mount. Inspect the existing PVE
+Debug sidebar and the accepted owner declaration to distinguish these causes.
 
 The group API key/OIDC authorization and no-store policy are unchanged. PostgreSQL
 projects only the requested deployment and its clone source on one coherent SQL
