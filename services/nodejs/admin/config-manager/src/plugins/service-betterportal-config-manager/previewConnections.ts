@@ -1,6 +1,8 @@
 import * as av from "anyvali";
+import type { CachedManifest } from "./syncApi.js";
+import { apiRoutePath } from "./routeMounts.js";
 import { getConfigManagerRouteContext } from "./routeContext.js";
-import { createHandler, UuidV7Schema, type BetterPortalConfig, type CacheHints } from "@betterportal/framework";
+import { createHandler, UuidV7Schema, uuidv7, type BetterPortalConfig, type CacheHints } from "@betterportal/framework";
 import { approveM2MConnections, buildM2MConnectionModel, M2MConnectionError, M2MConnectionSchema, revokeM2MConnection } from "./m2mConnections.js";
 
 export const PreviewConnectionsSchema = av.object({
@@ -35,9 +37,9 @@ export type ResponseData = av.Infer<typeof ResponseSchema>;
 export const QuerySchema = av.object({ deploymentId: UuidV7Schema });
 export const RequestSchema = av.object({
   deploymentId: UuidV7Schema,
-  sourceServiceId: UuidV7Schema,
+  sourceServiceId: av.string().minLength(1),
   requestId: av.string().minLength(1),
-  targetServiceId: av.optional(UuidV7Schema),
+  targetServiceId: av.optional(av.string().minLength(1)),
   targetViewId: av.optional(av.string().minLength(1))
 });
 export const DeleteQuerySchema = av.object({ deploymentId: UuidV7Schema, bindingId: UuidV7Schema });
@@ -88,5 +90,31 @@ async function mutate(deploymentId: string, action: (config: BetterPortalConfig)
   } catch (error) {
     if (!(error instanceof M2MConnectionError)) throw error;
     return response(config, deploymentId, { error: error.message });
+  }
+}
+
+/** Mount this owner's preview controls without deriving any additional role grants. */
+export function reconcilePreviewConnectionRoutes(config: BetterPortalConfig, serviceIds: readonly string[], manifest: CachedManifest): void {
+  if (manifest.serviceId !== "org.betterportal.config-manager") return;
+  const app = config.apps.find(candidate => candidate.id === config.configManagement.managementAppId
+    && candidate.tenantId === config.configManagement.adminTenantId);
+  if (!app) return;
+  for (const serviceId of serviceIds) {
+    const enabled = app.routes.some(route => route.serviceId === serviceId && route.enabled
+      && route.operations.includes("admin.preview-environments.view"));
+    for (const operationId of ["admin.preview-connections.view", "admin.preview-connections.approve", "admin.preview-connections.revoke"]) {
+      const matches = Object.values(manifest.viewIndex).flatMap(view => view.operations
+        .filter(operation => operation.operationId === operationId).map(operation => ({ view, operation })));
+      if (matches.length !== 1) continue;
+      const { view, operation } = matches[0];
+      const routes = app.routes.filter(route => route.serviceId === serviceId && route.operations.includes(operationId));
+      if (routes.length) {
+        for (const route of routes) if (route.kind === "api" && route.enablement === "auto") route.enabled = enabled;
+      } else if (enabled) {
+        app.routes.push({ id: uuidv7(), kind: "api", path: apiRoutePath(manifest.serviceId, view.path),
+          serviceId, viewId: view.viewId, targetPath: view.path, title: operation.title,
+          enabled: true, enablement: "auto", operations: [operationId] });
+      }
+    }
   }
 }

@@ -470,10 +470,9 @@ export function render(data: ResponseData, ctx: ViewRenderContext): HtmlRenderab
     if (!target) throw new Error("Preview action route is unavailable");
     return target;
   };
-  const connectionDestination = (deploymentId: string): string => {
-    const target = ctx.route({ path: "/preview-connections", method: "GET", query: { deploymentId } })?.absoluteViewPath;
-    if (!target) throw new Error("Preview connections route is unavailable");
-    return target;
+  const connectionDestination = (deploymentId: string): string | undefined => {
+    const target = ctx.route({ path: "/preview-connections", method: "GET", component: "panel", query: { deploymentId } })?.absoluteViewPath;
+    return target ?? undefined;
   };
   return (
     <div class="container-fluid px-0">
@@ -605,8 +604,8 @@ export function render(data: ResponseData, ctx: ViewRenderContext): HtmlRenderab
                         <div class="small text-secondary mt-1">{deployment.expiresAt ? new Date(deployment.expiresAt).toLocaleString() : "Never expires"}</div>
                       </td>
                       <td>
-                        <button type="button" class="btn btn-sm btn-outline-secondary me-2" data-bs-toggle="offcanvas" data-bs-target="#bp-preview-connections"
-                          hx-get={connectionDestination(deployment.id)} hx-target="#bp-preview-connections-body" hx-swap="innerHTML">Connections</button>
+                        {connectionDestination(deployment.id) ? <button type="button" class="btn btn-sm btn-outline-secondary me-2" data-bs-toggle="offcanvas" data-bs-target="#bp-preview-connections"
+                          hx-get={connectionDestination(deployment.id)} hx-target="#bp-preview-connections-body" hx-sync="#bp-preview-connections-body:replace" hx-swap="innerHTML">Connections</button> : null}
                         <button type="button" class="btn btn-sm btn-outline-secondary me-2" data-bs-toggle="offcanvas" data-bs-target="#bp-preview-debug"
                           hx-get={destination("GET", { deploymentId: deployment.id }, "debug")} hx-target="#bp-preview-debug-body" hx-swap="innerHTML">Debug</button>
                         <button class="btn btn-sm btn-outline-danger" hx-delete={destination("DELETE", { entity: "deployment", id: deployment.id })} hx-confirm={`Delete preview ${deployment.name}?`} hx-target="#bp-main" hx-swap="innerHTML">Delete</button>

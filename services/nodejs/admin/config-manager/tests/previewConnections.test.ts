@@ -6,16 +6,19 @@ import { chromium } from "@playwright/test";
 import { buildBetterPortalShellRuntimeAsset } from "@betterportal/theme-runtime";
 import { BetterPortalConfigSchema, createBetterPortalApp, uuidv7 } from "@betterportal/framework";
 import { createPreviewGroup, provisionPreviewDeployment } from "../src/plugins/service-betterportal-config-manager/previewEnvironments.js";
-import { buildPreviewConnections, PreviewConnectionsSchema } from "../src/plugins/service-betterportal-config-manager/previewConnections.js";
+import { buildPreviewConnections, PreviewConnectionsSchema, reconcilePreviewConnectionRoutes } from "../src/plugins/service-betterportal-config-manager/previewConnections.js";
 import { handleGet, handlePost, handleDelete } from "../src/plugins/service-betterportal-config-manager/previewConnections.js";
 import { handleGet as handleList } from "../src/plugins/service-betterportal-config-manager/previewEnvironmentManagement.js";
 import { registerAdminApiRoutes } from "../src/plugins/service-betterportal-config-manager/adminApi.js";
+import { registry } from "../src/plugins/service-betterportal-config-manager/.bp-generated/registry.js";
+import * as readRoute from "../src/plugins/service-betterportal-config-manager/bp-routes/preview-connections/GET.js";
+import { deriveRolePermissions, type CachedManifest } from "../src/plugins/service-betterportal-config-manager/syncApi.js";
 import { auth as readAuth } from "../src/plugins/service-betterportal-config-manager/bp-routes/preview-connections/GET.js";
 import { auth as approveAuth } from "../src/plugins/service-betterportal-config-manager/bp-routes/preview-connections/POST.js";
 import { auth as revokeAuth } from "../src/plugins/service-betterportal-config-manager/bp-routes/preview-connections/DELETE.js";
 import { setConfigManagerRouteContext } from "../src/plugins/service-betterportal-config-manager/routeContext.js";
 import { approveM2MConnections } from "../src/plugins/service-betterportal-config-manager/m2mConnections.js";
-import { render } from "../src/plugins/service-betterportal-config-manager/bp-routes/preview-connections/_renderer.bootstrap5/GET.js";
+import { render } from "../src/plugins/service-betterportal-config-manager/bp-routes/preview-connections/_renderer.bootstrap5/panel.GET.js";
 import { render as renderList } from "../src/plugins/service-betterportal-config-manager/bp-routes/preview-environments/_renderer.bootstrap5/GET.js";
 const renderContext = { route: (input: { path?: string; query?: Record<string, string>; component?: string }) => {
   const target = new URL(input.path ?? '/', 'https://config.test');
@@ -72,7 +75,8 @@ test('preview connections select only that deployment and never approve access o
   assert.deepEqual(connection.candidates.map(c => c.targetServiceId),
     [deployments[0].services.find(s => s.serviceId.endsWith('auth'))!.instanceId]);
   const html = String(render({ connections: selected } as never, renderContext));
-  assert.ok(html.includes("https://config.test/preview-connections"));
+  const actionUrls = [...html.matchAll(/hx-post="([^"]+)"/g)].map(match => new URL(match[1]));
+  assert.deepEqual(actionUrls.map(url => [url.origin, url.pathname]), [['https://config.test', '/preview-connections']]);
   assert.ok(!html.includes("/.well-known/bp/admin/apps/"));
   assert.doesNotMatch(html + JSON.stringify(selected), /DO-NOT-EXPOSE|apiKeyHash|credentialReplay/);
   assert.ok(!html.includes(deployments[1].appId));
@@ -115,7 +119,7 @@ test('connections view loads the selected clone instead of the default admin pag
   assert.equal(missing.groups, undefined);
 });
 
-test('Connections opens its deployment drawer and approves through the existing scoped action', async (t) => {
+test('Connections opens its deployment drawer and approves through the existing scoped action', { timeout: 30000 }, async (t) => {
   const { config, deployments } = fixture();
   setConfigManagerRouteContext({ storage: { loadConfig: async () => config, saveConfig: async () => {} }, serviceBaseUrl: 'https://config.test' } as never);
   const api = createBetterPortalApp();
@@ -132,7 +136,11 @@ test('Connections opens its deployment drawer and approves through the existing 
   const cors = { 'access-control-allow-origin': 'https://app.test',
     'access-control-allow-credentials': 'true', 'access-control-allow-methods': 'GET,POST,OPTIONS',
     'access-control-allow-headers': '*' };
-  let reads = 0, approvals = 0;
+  let reads = 0, approvals = 0, delayFirst = false;
+  let releaseFirst!: () => void, markFirstQueued!: () => void, markFirstDone!: () => void;
+  const firstReleased = new Promise<void>(resolve => { releaseFirst = resolve; });
+  const firstQueued = new Promise<void>(resolve => { markFirstQueued = resolve; });
+  const firstDone = new Promise<void>(resolve => { markFirstDone = resolve; });
   await page.route(/https:\/\/(config|app)\.test\//, async route => {
     const request = route.request(), url = new URL(request.url());
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
@@ -149,9 +157,14 @@ test('Connections opens its deployment drawer and approves through the existing 
         body: String(render(result, renderContext)) });
     }
     if (url.pathname === '/preview-connections') {
-      assert.equal(url.searchParams.get('deploymentId'), deployments[0].id);
+      assert.ok(deployments.some(deployment => deployment.id === url.searchParams.get('deploymentId')));
       reads++;
       const selected = await (await api.fetch(new Request('https://config.test/preview-connections' + url.search))).json();
+      if (delayFirst && url.searchParams.get('deploymentId') === deployments[0].id) {
+        markFirstQueued(); await firstReleased;
+        await route.fulfill({ contentType: 'text/html', headers: cors, body: String(render(selected, renderContext)) });
+        markFirstDone(); return;
+      }
       return route.fulfill({ contentType: 'text/html', headers: cors, body: String(render(selected, renderContext)) });
     }
     return route.fulfill({ contentType: 'text/html', body: `<!doctype html><html><head>
@@ -174,6 +187,18 @@ test('Connections opens its deployment drawer and approves through the existing 
   assert.equal(page.url(), 'https://app.test/preview-environments');
   assert.equal(await page.getByRole('button', { name: 'Connections', exact: true }).count(), 2);
   assert.equal(buildPreviewConnections(config, deployments[1].id)!.connections[0].status, 'pending');
+  await page.locator('#bp-preview-connections .btn-close').click();
+  await page.waitForSelector('#bp-preview-connections.show', { state: 'hidden' });
+  delayFirst = true;
+  await page.getByRole('row').filter({ hasText: 'staging.example' }).getByRole('button', { name: 'Connections', exact: true }).click();
+  await firstQueued;
+  await page.locator('#bp-preview-connections .btn-close').click();
+  await page.waitForSelector('#bp-preview-connections.show', { state: 'hidden' });
+  await page.getByRole('row').filter({ hasText: 'other.example' }).getByRole('button', { name: 'Connections', exact: true }).click();
+  await page.waitForSelector(`[data-bp-preview-deployment="${deployments[1].id}"]`);
+  releaseFirst(); await firstDone;
+  await page.waitForLoadState('networkidle');
+  assert.equal(await page.locator('#bp-preview-connections-body [data-bp-preview-deployment]').getAttribute('data-bp-preview-deployment'), deployments[1].id);
   assert.deepEqual(errors, []);
 });
 
@@ -228,4 +253,54 @@ test('ordinary admin API continues to reject preview apps for every connection m
     assert.match((await response.json()).error, /Preview resources are managed through Preview Environments/);
   }
   assert.equal(saves, 0);
+});
+
+
+test('owner sync mounts preview controls without elevating readers or auto-approving requests', () => {
+  const { config, sourceAppId, deployments } = fixture();
+  const app = config.apps.find(candidate => candidate.id === sourceAppId)!;
+  config.configManagement = { ...config.configManagement, adminTenantId: app.tenantId, managementAppId: app.id };
+  const instance = uuidv7();
+  app.routes.push({ id: uuidv7(), kind: 'page', path: '/previews', serviceId: instance,
+    viewId: 'preview-environments.index', enabled: true, operations: ['admin.preview-environments.view'] });
+  const methods = ['GET', 'POST', 'DELETE'] as const;
+  const ids = ['view', 'approve', 'revoke'];
+  const policies = [readAuth, approveAuth, revokeAuth];
+  const manifest = { serviceId: 'org.betterportal.config-manager', viewIndex: {
+    'preview-connections.index': { viewId: 'preview-connections.index', path: '/preview-connections', pathVariants: [],
+      operations: methods.map((method, index) => ({ method, operationId: 'admin.preview-connections.' + ids[index],
+        title: ids[index], auth: policies[index], authRequired: true, permissions: policies[index].permissions,
+        dependencies: index === 0 ? ('dependencies' in readRoute ? readRoute.dependencies : []) : [], renderModes: ['component'] })) }
+  } } as CachedManifest;
+  const roleAuth = { serviceId: instance, expectedIssuer: 'https://auth.example', expectedAudience: 'app', jwksUri: 'https://auth.example/jwks', roles: [{ id: 'reader', title: 'Reader', permissions: [
+    { serviceId: instance, viewId: 'preview-connections.index', permissions: ['read' as const] },
+    { serviceId: instance, viewId: 'preview-environments.index', permissions: ['read' as const] },
+    { serviceId: instance, viewId: 'services.index', permissions: ['read' as const] }
+  ] }] };
+  const before = structuredClone(roleAuth);
+  reconcilePreviewConnectionRoutes(config, [instance], manifest);
+  assert.equal(app.routes.filter(route => route.operations[0].startsWith('admin.preview-connections.') && route.enabled).length, 3);
+  assert.deepEqual(deriveRolePermissions(roleAuth, app.routes, () => manifest).auth, before);
+  assert.equal(config.m2m.bindings.length, 0);
+  assert.equal(buildPreviewConnections(config, deployments[0].id)!.connections[0].status, 'pending');
+  assert.equal(config.apps.find(candidate => candidate.id === deployments[0].appId)!.routes.some(route => route.operations.includes('admin.preview-connections.view')), false);
+  const revoke = app.routes.find(route => route.operations.includes('admin.preview-connections.revoke'))!;
+  revoke.enabled = false; revoke.enablement = 'manual';
+  reconcilePreviewConnectionRoutes(config, [instance], manifest);
+  assert.equal(revoke.enabled, false, 'Explicit operator disable remains authoritative');
+  app.routes[0].enabled = false;
+  reconcilePreviewConnectionRoutes(config, [instance], manifest);
+  assert.equal(app.routes.filter(route => route.operations[0].startsWith('admin.preview-connections.') && route.enabled).length, 0);
+});
+
+
+test('generated native registry publishes the owner actions and panel renderer', () => {
+  const route = registry.routes.find(candidate => candidate.viewId === 'preview-connections.index');
+  assert.ok(route, 'New owner routes must be included by codegen');
+  assert.deepEqual([...route.methods].sort(), ['DELETE', 'GET', 'POST']);
+  assert.equal(route.methodRoutes.GET!.operationId, 'admin.preview-connections.view');
+  assert.equal(route.methodRoutes.POST!.operationId, 'admin.preview-connections.approve');
+  assert.equal(route.methodRoutes.DELETE!.operationId, 'admin.preview-connections.revoke');
+  assert.ok(route.renderers.bootstrap5.components.some(renderer => renderer.rendererId === 'panel' && renderer.method === 'GET'));
+  assert.equal(route.renderers.bootstrap5.pages.some(renderer => renderer.method === 'GET'), false, 'Drawer GET remains an API mount across later metadata syncs');
 });

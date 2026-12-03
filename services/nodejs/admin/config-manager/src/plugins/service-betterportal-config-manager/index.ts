@@ -26,8 +26,9 @@ import { readAppPage, readCacheData, readDirectory, readRequestConfig, type Cach
 import { registerMenuEditorRoutes } from "./menuEditor.js";
 import { registerFragmentsEditorRoutes } from "./fragmentsEditor.js";
 import { registerWebhookRoutes } from "./webhooks.js";
+import { reconcilePreviewConnectionRoutes } from "./previewConnections.js";
 import { analyzeOperationDependencies, deriveRolePermissions, getCachedManifestForService, getManifestCache, hydrateManifestCache, reconcileServiceRegistry, registerSyncEndpoint } from "./syncApi.js";
-import { approveM2MConnections, buildM2MConnectionModel } from "./m2mConnections.js";
+import { buildM2MConnectionModel } from "./m2mConnections.js";
 import { registerPreviewDeploymentApi } from "./previewApi.js";
 import { registerRawManagementAccessControl } from "./accessControl.js";
 import {
@@ -479,19 +480,7 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
       loadMetadataConfig: this.postgresStorage?.loadMetadataConfig.bind(this.postgresStorage),
       onManifestUpdated: (config, serviceIds, manifest) => {
         for (const serviceId of serviceIds) reconcilePreviewService(config, serviceId, manifest);
-        for (const deployment of config.previewEnvironmentDeployments) {
-          const selections = buildM2MConnectionModel(config, deployment.appId)
-            .filter((row) => row.status === "pending" && row.candidates.length === 1)
-            .map((row) => ({
-              sourceServiceId: row.sourceServiceId,
-              requestId: row.requestId,
-              targetServiceId: row.candidates[0].targetServiceId,
-              targetViewId: row.candidates[0].targetViewId
-            }));
-          if (selections.length > 0) {
-            approveM2MConnections(config, deployment.appId, selections);
-          }
-        }
+        reconcilePreviewConnectionRoutes(config, serviceIds, manifest);
       }
     });
 

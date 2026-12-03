@@ -1,1 +1,1 @@
-export { render } from "./GET.js";
+export { render } from "./panel.GET.js";

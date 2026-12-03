@@ -39,6 +39,7 @@ export function renderServiceConnection(connection: M2MConnectionView, appId: st
               class="btn btn-sm btn-outline-danger"
               hx-delete={actions ? actions.revoke(connection.bindingId) : `${endpoint}/${encodeURIComponent(connection.bindingId)}`}
               hx-target={actions?.target ?? "closest .bp-service-connection"}
+              hx-sync={actions ? `${actions.target}:replace` : undefined}
               hx-swap={actions?.swap ?? "outerHTML"}
               hx-confirm="Revoke this service connection? Existing service tokens will stop working."
             >Revoke</button>
@@ -49,6 +50,7 @@ export function renderServiceConnection(connection: M2MConnectionView, appId: st
               hx-post={actions?.approve ?? endpoint}
               hx-vals={JSON.stringify({ ...actions?.values, sourceServiceId: connection.sourceServiceId, requestId: connection.requestId, targetServiceId: candidate.targetServiceId, targetViewId: candidate.targetViewId })}
               hx-target={actions?.target ?? "closest .bp-service-connection"}
+              hx-sync={actions ? `${actions.target}:replace` : undefined}
               hx-swap={actions?.swap ?? "outerHTML"}
             >
               Connect {candidate.targetServiceTitle} / {candidate.targetServiceType}

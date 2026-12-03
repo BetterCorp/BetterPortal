@@ -10,9 +10,6 @@ export const auth: ApiAuthRequirement = {
     { serviceId: "org.betterportal.config-manager", viewId: "services.index", permissions: ["read"] }
   ]
 };
-export const dependencies = [
-  { operationId: "admin.preview-connections.approve", method: "POST" },
-  { operationId: "admin.preview-connections.revoke", method: "DELETE" }
-] as const;
+export const menu = false;
 export { cacheHints, ResponseSchema, QuerySchema } from "../../previewConnections.js";
 export { handleGet as default } from "../../previewConnections.js";
