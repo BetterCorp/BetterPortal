@@ -3,7 +3,15 @@
 import type { HtmlRenderable } from "@betterportal/framework";
 import type { M2MConnectionView } from "./m2mConnections.js";
 
-export function renderServiceConnection(connection: M2MConnectionView, appId: string, adminApiBase: string): HtmlRenderable {
+export interface ServiceConnectionActions {
+  approve: string;
+  revoke: (bindingId: string) => string;
+  values?: Record<string, string>;
+  target: string;
+  swap: "innerHTML" | "outerHTML";
+}
+
+export function renderServiceConnection(connection: M2MConnectionView, appId: string, adminApiBase: string, actions?: ServiceConnectionActions): HtmlRenderable {
   const endpoint = `${adminApiBase}/apps/${encodeURIComponent(appId)}/m2m/connections`;
   return (
     <div class="list-group-item px-0 py-3 bp-service-connection" data-bp-mutation-scope="">
@@ -29,19 +37,19 @@ export function renderServiceConnection(connection: M2MConnectionView, appId: st
             <button
               type="button"
               class="btn btn-sm btn-outline-danger"
-              hx-delete={`${endpoint}/${encodeURIComponent(connection.bindingId)}`}
-              hx-target="closest .bp-service-connection"
-              hx-swap="outerHTML"
+              hx-delete={actions ? actions.revoke(connection.bindingId) : `${endpoint}/${encodeURIComponent(connection.bindingId)}`}
+              hx-target={actions?.target ?? "closest .bp-service-connection"}
+              hx-swap={actions?.swap ?? "outerHTML"}
               hx-confirm="Revoke this service connection? Existing service tokens will stop working."
             >Revoke</button>
           ) : connection.candidates.map((candidate) => (
             <button
               type="button"
               class="btn btn-sm btn-outline-primary text-start"
-              hx-post={endpoint}
-              hx-vals={JSON.stringify({ sourceServiceId: connection.sourceServiceId, requestId: connection.requestId, targetServiceId: candidate.targetServiceId, targetViewId: candidate.targetViewId })}
-              hx-target="closest .bp-service-connection"
-              hx-swap="outerHTML"
+              hx-post={actions?.approve ?? endpoint}
+              hx-vals={JSON.stringify({ ...actions?.values, sourceServiceId: connection.sourceServiceId, requestId: connection.requestId, targetServiceId: candidate.targetServiceId, targetViewId: candidate.targetViewId })}
+              hx-target={actions?.target ?? "closest .bp-service-connection"}
+              hx-swap={actions?.swap ?? "outerHTML"}
             >
               Connect {candidate.targetServiceTitle} / {candidate.targetServiceType}
               <span class="d-block small font-monospace">{candidate.targetServiceId}</span>
@@ -53,7 +61,7 @@ export function renderServiceConnection(connection: M2MConnectionView, appId: st
   );
 }
 
-export function renderServiceConnections(connections: M2MConnectionView[], appId: string, adminApiBase: string): HtmlRenderable {
+export function renderServiceConnections(connections: M2MConnectionView[], appId: string, adminApiBase: string, actions?: ServiceConnectionActions): HtmlRenderable {
   if (!connections.length) return <div class="alert alert-secondary mb-0">No service connection requests for this app.</div>;
-  return <div class="list-group list-group-flush">{connections.map(connection => renderServiceConnection(connection, appId, adminApiBase))}</div>;
+  return <div class="list-group list-group-flush">{connections.map(connection => renderServiceConnection(connection, appId, adminApiBase, actions))}</div>;
 }

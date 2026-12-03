@@ -470,6 +470,11 @@ export function render(data: ResponseData, ctx: ViewRenderContext): HtmlRenderab
     if (!target) throw new Error("Preview action route is unavailable");
     return target;
   };
+  const connectionDestination = (deploymentId: string): string => {
+    const target = ctx.route({ path: "/preview-connections", method: "GET", query: { deploymentId } })?.absoluteViewPath;
+    if (!target) throw new Error("Preview connections route is unavailable");
+    return target;
+  };
   return (
     <div class="container-fluid px-0">
       <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
@@ -600,6 +605,8 @@ export function render(data: ResponseData, ctx: ViewRenderContext): HtmlRenderab
                         <div class="small text-secondary mt-1">{deployment.expiresAt ? new Date(deployment.expiresAt).toLocaleString() : "Never expires"}</div>
                       </td>
                       <td>
+                        <button type="button" class="btn btn-sm btn-outline-secondary me-2" data-bs-toggle="offcanvas" data-bs-target="#bp-preview-connections"
+                          hx-get={connectionDestination(deployment.id)} hx-target="#bp-preview-connections-body" hx-swap="innerHTML">Connections</button>
                         <button type="button" class="btn btn-sm btn-outline-secondary me-2" data-bs-toggle="offcanvas" data-bs-target="#bp-preview-debug"
                           hx-get={destination("GET", { deploymentId: deployment.id }, "debug")} hx-target="#bp-preview-debug-body" hx-swap="innerHTML">Debug</button>
                         <button class="btn btn-sm btn-outline-danger" hx-delete={destination("DELETE", { entity: "deployment", id: deployment.id })} hx-confirm={`Delete preview ${deployment.name}?`} hx-target="#bp-main" hx-swap="innerHTML">Delete</button>
@@ -613,6 +620,10 @@ export function render(data: ResponseData, ctx: ViewRenderContext): HtmlRenderab
         </section>
       ))}
 
+      <aside class="offcanvas offcanvas-end" tabindex={-1} id="bp-preview-connections" aria-labelledby="bp-preview-connections-title" style="width:min(95vw,52rem)">
+        <div class="offcanvas-header"><h3 class="offcanvas-title h5" id="bp-preview-connections-title">Service connections</h3><button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button></div>
+        <div class="offcanvas-body" id="bp-preview-connections-body" aria-live="polite">Select a deployment to load service connections.</div>
+      </aside>
       <aside class="offcanvas offcanvas-end" tabindex={-1} id="bp-preview-debug" aria-labelledby="bp-preview-debug-title" style="width:min(95vw,52rem)">
         <div class="offcanvas-header"><h3 class="offcanvas-title h5" id="bp-preview-debug-title">Preview diagnostics</h3><button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button></div>
         <div class="offcanvas-body" id="bp-preview-debug-body" aria-live="polite">Select a deployment to load diagnostics.</div>
