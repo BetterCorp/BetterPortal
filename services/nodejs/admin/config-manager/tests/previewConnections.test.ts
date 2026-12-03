@@ -315,3 +315,21 @@ test('generated native registry publishes the owner actions and panel renderer',
   assert.ok(route.renderers.bootstrap5.components.some(renderer => renderer.rendererId === 'panel' && renderer.method === 'GET'));
   assert.equal(route.renderers.bootstrap5.pages.some(renderer => renderer.method === 'GET'), false, 'Drawer GET remains an API mount across later metadata syncs');
 });
+
+
+test('readable panels retain details when mutation routes are missing and resolve actions lazily', () => {
+  const { config, deployments } = fixture();
+  const selected = buildPreviewConnections(config, deployments[0].id)!;
+  const unavailable = { route: () => null } as never;
+  const pending = String(render({ title: 'Connections', connections: selected, notice: 'Read only' } as never, unavailable));
+  assert.match(pending, /staging.example/);
+  assert.match(pending, /Read only/);
+  assert.match(pending, /pending/);
+  assert.doesNotMatch(pending, /hx-post|hx-delete/);
+  const connection = selected.connections[0];
+  approveM2MConnections(config, selected.appId, [{ sourceServiceId: connection.sourceServiceId, requestId: connection.requestId }]);
+  const connected = String(render({ connections: buildPreviewConnections(config, deployments[0].id) } as never, unavailable));
+  assert.match(connected, /connected/);
+  assert.doesNotMatch(connected, /hx-post|hx-delete/);
+  assert.doesNotThrow(() => render({ connections: { ...selected, connections: [] } } as never, { route: () => { throw new Error('No action should resolve'); } } as never));
+});

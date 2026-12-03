@@ -4,8 +4,8 @@ import type { HtmlRenderable } from "@betterportal/framework";
 import type { M2MConnectionView } from "./m2mConnections.js";
 
 export interface ServiceConnectionActions {
-  approve: string;
-  revoke: (bindingId: string) => string;
+  approve: () => string | undefined;
+  revoke: (bindingId: string) => string | undefined;
   values?: Record<string, string>;
   target: string;
   swap: "innerHTML" | "outerHTML";
@@ -13,6 +13,8 @@ export interface ServiceConnectionActions {
 
 export function renderServiceConnection(connection: M2MConnectionView, appId: string, adminApiBase: string, actions?: ServiceConnectionActions): HtmlRenderable {
   const endpoint = `${adminApiBase}/apps/${encodeURIComponent(appId)}/m2m/connections`;
+  const approve = !connection.bindingId && connection.candidates.length > 0 ? (actions ? actions.approve() : endpoint) : undefined;
+  const revoke = connection.bindingId ? (actions ? actions.revoke(connection.bindingId) : `${endpoint}/${encodeURIComponent(connection.bindingId)}`) : undefined;
   return (
     <div class="list-group-item px-0 py-3 bp-service-connection" data-bp-mutation-scope="">
       <div data-bp-mutation-error="" role="alert" hidden></div>
@@ -33,21 +35,21 @@ export function renderServiceConnection(connection: M2MConnectionView, appId: st
           {connection.permissions.length > 0 ? <div class="small"><strong>Permissions:</strong> {connection.permissions.join(", ")}</div> : ""}
         </div>
         <div class="d-flex flex-column gap-2 align-items-end">
-          {connection.bindingId ? (
+          {connection.bindingId ? (revoke ?
             <button
               type="button"
               class="btn btn-sm btn-outline-danger"
-              hx-delete={actions ? actions.revoke(connection.bindingId) : `${endpoint}/${encodeURIComponent(connection.bindingId)}`}
+              hx-delete={revoke}
               hx-target={actions?.target ?? "closest .bp-service-connection"}
               hx-sync={actions ? `${actions.target}:replace` : undefined}
               hx-swap={actions?.swap ?? "outerHTML"}
               hx-confirm="Revoke this service connection? Existing service tokens will stop working."
-            >Revoke</button>
-          ) : connection.candidates.map((candidate) => (
+            >Revoke</button> : null
+          ) : approve ? connection.candidates.map((candidate) => (
             <button
               type="button"
               class="btn btn-sm btn-outline-primary text-start"
-              hx-post={actions?.approve ?? endpoint}
+              hx-post={approve}
               hx-vals={JSON.stringify({ ...actions?.values, sourceServiceId: connection.sourceServiceId, requestId: connection.requestId, targetServiceId: candidate.targetServiceId, targetViewId: candidate.targetViewId })}
               hx-target={actions?.target ?? "closest .bp-service-connection"}
               hx-sync={actions ? `${actions.target}:replace` : undefined}
@@ -56,7 +58,7 @@ export function renderServiceConnection(connection: M2MConnectionView, appId: st
               Connect {candidate.targetServiceTitle} / {candidate.targetServiceType}
               <span class="d-block small font-monospace">{candidate.targetServiceId}</span>
             </button>
-          ))}
+          )) : null}
         </div>
       </div>
     </div>
