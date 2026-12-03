@@ -1,3 +1,4 @@
+import * as av from "anyvali";
 import type { ServiceRegistryContext } from "./storage/core.js";
 import {
   ApiContractDescriptorSchema,
@@ -11,6 +12,32 @@ import {
 import { getAvailableServiceInstanceIdsForApp } from "./storage/core.js";
 import { getCachedManifestForService, getManifestCache, type CachedManifest } from "./syncApi.js";
 
+const M2MConnectionCandidateSchema = av.object({
+  targetServiceId: av.string().minLength(1),
+  targetServiceTitle: av.string().minLength(1),
+  targetServiceType: av.string().minLength(1),
+  targetViewId: av.string().minLength(1)
+});
+
+export const M2MConnectionSchema = av.object({
+  sourceServiceId: av.string().minLength(1),
+  sourceServiceTitle: av.string().minLength(1),
+  sourceServiceType: av.string().minLength(1),
+  requestId: av.string().minLength(1),
+  title: av.string().minLength(1),
+  contractId: av.string().minLength(1),
+  version: av.optional(av.string().minLength(1)),
+  mode: av.enum_(["service", "delegated"] as const),
+  methods: av.array(av.string()).default([]),
+  permissions: av.array(av.string()).default([]),
+  optional: av.bool().default(false),
+  status: av.enum_(["connected", "pending", "choice", "unavailable", "stale"] as const),
+  message: av.string().minLength(1),
+  bindingId: av.optional(av.string().minLength(1)),
+  targetServiceId: av.optional(av.string().minLength(1)),
+  targetViewId: av.optional(av.string().minLength(1)),
+  candidates: av.array(M2MConnectionCandidateSchema).default([])
+});
 export type M2MConnectionStatus = "connected" | "pending" | "choice" | "unavailable" | "stale";
 
 export interface M2MConnectionCandidate {

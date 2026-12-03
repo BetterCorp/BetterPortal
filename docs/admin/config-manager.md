@@ -105,6 +105,20 @@ Approval creates one UUIDv7 app-scoped binding and one least-privilege grant. It
 
 The admin API is `GET|POST /.well-known/bp/admin/apps/{appId}/m2m/connections` and `DELETE /.well-known/bp/admin/apps/{appId}/m2m/connections/{bindingId}`. Manifest sync and service identity provisioning never auto-approve a connection.
 
+Preview Environments exposes **Connections** on each deployment. The drawer reads
+that deployment's concrete app and reuses Service Registry's approval model through
+native PVE-scoped actions. Reading requires both preview and service read permissions;
+approving or revoking also requires preview update and service create/delete permission.
+The ordinary admin API continues to reject preview resources. Config Manager's owner
+sync mounts these controls only in its configured management app while Preview
+Environments is enabled, preserves explicit manual disables, and derives no role
+grants from the drawer. Preview manifest sync no longer auto-approves M2M requests;
+existing approved connections are retained. It does not add preview tenants to the
+ordinary tenant/app selectors, edit the source app, or approve connections on read.
+New or recreated previews need explicit approval for their own installed service
+instances. Missing deployments show an unavailable panel rather than selecting a
+different app.
+
 ## Roles and permissions
 
 Role ids are explicit and should match the values emitted by the selected auth provider. For Authress, configure the Authress role claim so it contains BP role ids such as `admin`, `finance.viewer`, or `tenant-manager`; BP does not map Authress display names to BP role ids.

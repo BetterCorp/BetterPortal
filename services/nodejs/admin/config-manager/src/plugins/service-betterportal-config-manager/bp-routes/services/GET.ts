@@ -1,3 +1,4 @@
+import { M2MConnectionSchema } from "../../m2mConnections.js";
 export const operationId = "admin.services.view";
 import * as av from "anyvali";
 import type { Infer } from "anyvali";
@@ -68,32 +69,6 @@ const SharedServiceActivationSchema = av.object({
   enabled: av.bool().default(true)
 });
 
-const M2MConnectionCandidateSchema = av.object({
-  targetServiceId: av.string().minLength(1),
-  targetServiceTitle: av.string().minLength(1),
-  targetServiceType: av.string().minLength(1),
-  targetViewId: av.string().minLength(1)
-});
-
-const M2MConnectionSchema = av.object({
-  sourceServiceId: av.string().minLength(1),
-  sourceServiceTitle: av.string().minLength(1),
-  sourceServiceType: av.string().minLength(1),
-  requestId: av.string().minLength(1),
-  title: av.string().minLength(1),
-  contractId: av.string().minLength(1),
-  version: av.optional(av.string().minLength(1)),
-  mode: av.enum_(["service", "delegated"] as const),
-  methods: av.array(av.string()).default([]),
-  permissions: av.array(av.string()).default([]),
-  optional: av.bool().default(false),
-  status: av.enum_(["connected", "pending", "choice", "unavailable", "stale"] as const),
-  message: av.string().minLength(1),
-  bindingId: av.optional(av.string().minLength(1)),
-  targetServiceId: av.optional(av.string().minLength(1)),
-  targetViewId: av.optional(av.string().minLength(1)),
-  candidates: av.array(M2MConnectionCandidateSchema).default([])
-});
 export const ResponseSchema = av.object({
   title: av.string().minLength(1).describe("View title for the service registry."),
   services: av.array(RegisteredServiceItemSchema).describe("Registered service instances visible to the admin view."),

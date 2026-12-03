@@ -1,3 +1,4 @@
+import { reconcilePreviewConnectionRoutes } from "./previewConnectionRoutes.js";
 import { effectiveRouteAuth, ApiAuthRequirementSchema } from "@betterportal/framework";
 import type { ServiceRegistryContext } from "./storage/core.js";
 import { createEventStream } from "h3";
@@ -1246,6 +1247,8 @@ function reconcileDependencyRoutes(config: BetterPortalConfig, app: BetterPortal
     }
     if (!passChanged) break;
   }
+  // Native owner controls need mounts, while their explicit role grants stay independent.
+  reconcilePreviewConnectionRoutes(config, app, serviceId => getCachedManifestForService(config, serviceId));
   return app.routes.length !== previous.size || app.routes.some((route) =>
     previous.get(route.id) !== `${route.enabled}:${route.enablement ?? ""}`
   );
