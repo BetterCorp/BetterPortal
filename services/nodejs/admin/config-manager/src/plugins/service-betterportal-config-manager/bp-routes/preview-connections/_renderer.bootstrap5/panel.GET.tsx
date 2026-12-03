@@ -17,8 +17,8 @@ export function render(data: ResponseData, ctx: ViewRenderContext): HtmlRenderab
     {data.notice ? <div class="alert alert-success" role="status">{data.notice}</div> : null}
     {data.error ? <div class="alert alert-danger" role="alert">{data.error}</div> : null}
     {renderServiceConnections(selected.connections, selected.appId, "", {
-      approve: () => destination("POST"),
-      revoke: bindingId => destination("DELETE", { deploymentId: selected.deploymentId, bindingId }),
+      approve: () => data.actions?.approve ? destination("POST") : undefined,
+      revoke: bindingId => data.actions?.revoke ? destination("DELETE", { deploymentId: selected.deploymentId, bindingId }) : undefined,
       values: { deploymentId: selected.deploymentId },
       target: "#bp-preview-connections-body", swap: "innerHTML"
     })}

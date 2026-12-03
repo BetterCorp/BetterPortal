@@ -6,7 +6,7 @@ import { chromium } from "@playwright/test";
 import { buildBetterPortalShellRuntimeAsset } from "@betterportal/theme-runtime";
 import { BetterPortalConfigSchema, createBetterPortalApp, uuidv7 } from "@betterportal/framework";
 import { createPreviewGroup, provisionPreviewDeployment } from "../src/plugins/service-betterportal-config-manager/previewEnvironments.js";
-import { buildPreviewConnections, PreviewConnectionsSchema } from "../src/plugins/service-betterportal-config-manager/previewConnections.js";
+import { buildPreviewConnections, PreviewConnectionsSchema, connectionActions } from "../src/plugins/service-betterportal-config-manager/previewConnections.js";
 import { handleGet, handlePost, handleDelete } from "../src/plugins/service-betterportal-config-manager/previewConnections.js";
 import { handleGet as handleList } from "../src/plugins/service-betterportal-config-manager/previewEnvironmentManagement.js";
 import { registerAdminApiRoutes } from "../src/plugins/service-betterportal-config-manager/adminApi.js";
@@ -75,7 +75,7 @@ test('preview connections select only that deployment and never approve access o
   assert.equal(connection.sourceServiceId, deployments[0].services.find(s => s.serviceId.endsWith('workbench'))!.instanceId);
   assert.deepEqual(connection.candidates.map(c => c.targetServiceId),
     [deployments[0].services.find(s => s.serviceId.endsWith('auth'))!.instanceId]);
-  const html = String(render({ connections: selected } as never, renderContext));
+  const html = String(render({ connections: selected, actions: { approve: true, revoke: true } } as never, renderContext));
   const actionUrls = [...html.matchAll(/hx-post="([^"]+)"/g)].map(match => new URL(match[1]));
   assert.deepEqual(actionUrls.map(url => [url.origin, url.pathname]), [['https://config.test', '/preview-connections']]);
   assert.ok(!html.includes("/.well-known/bp/admin/apps/"));
@@ -121,11 +121,22 @@ test('connections view loads the selected clone instead of the default admin pag
 });
 
 test('Connections opens its deployment drawer and approves through the existing scoped action', { timeout: 30000 }, async (t) => {
-  const { config, deployments } = fixture();
+  const { config, deployments, sourceAppId } = fixture();
   setConfigManagerRouteContext({ storage: { loadConfig: async () => config, saveConfig: async () => {} }, serviceBaseUrl: 'https://config.test' } as never);
+  const owner = uuidv7(), management = config.apps.find(app => app.id === sourceAppId)!;
+  config.configManagement = { ...config.configManagement, adminTenantId: management.tenantId, managementAppId: management.id };
+  const actionContext = {
+    serviceId: owner,
+    user: { tenantId: management.tenantId, appId: management.id, roles: ['*'] },
+    tenant: { services: [{ id: owner, serviceId: 'org.betterportal.config-manager', enabled: true }] },
+    app: { ...management, routes: ['view', 'approve', 'revoke'].map((action, index) => ({ enabled: true, serviceId: owner,
+      viewId: 'preview-connections.index', operations: ['admin.preview-connections.' + action],
+      resolvedAuth: [{ method: ['GET', 'POST', 'DELETE'][index], operationId: 'admin.preview-connections.' + action,
+        auth: [readAuth, approveAuth, revokeAuth][index] }] })) }
+  };
   const api = createBetterPortalApp();
   api.get('/preview', event => handleList({ rawEvent: event, query: Object.fromEntries(event.url.searchParams) } as never));
-  api.get('/preview-connections', event => handleGet({ rawEvent: event, query: Object.fromEntries(event.url.searchParams) } as never));
+  api.get('/preview-connections', event => handleGet({ ...actionContext, rawEvent: event, query: Object.fromEntries(event.url.searchParams) } as never));
   const data = await (await api.fetch(new Request('https://config.test/preview'))).json();
   const runtime = await buildBetterPortalShellRuntimeAsset({});
   const require = createRequire(import.meta.url);
@@ -152,7 +163,7 @@ test('Connections opens its deployment drawer and approves through the existing 
       assert.equal(values.sourceServiceId, pending.sourceServiceId);
       assert.equal(values.targetServiceId, pending.candidates[0].targetServiceId);
       assert.equal(values.deploymentId, deployments[0].id);
-      const result = await handlePost({ request: values } as never);
+      const result = await handlePost({ ...actionContext, request: values } as never);
       approvals++;
       return route.fulfill({ contentType: 'text/html', headers: cors,
         body: String(render(result, renderContext)) });
@@ -334,4 +345,35 @@ test('readable panels retain details when mutation routes are missing and resolv
   assert.match(connected, /connected/);
   assert.doesNotMatch(connected, /hx-post|hx-delete/);
   assert.doesNotThrow(() => render({ connections: { ...selected, connections: [] } } as never, { route: () => { throw new Error('No action should resolve'); } } as never));
+});
+
+
+test('connection actions require enabled concrete-owner mounts and native caller permissions even when URLs resolve', () => {
+  const owner = uuidv7(), other = uuidv7(), tenantId = uuidv7(), appId = uuidv7();
+  const config = BetterPortalConfigSchema.parse({ configManagement: { adminTenantId: tenantId, managementAppId: appId } });
+  const context = { serviceId: owner,
+    user: { tenantId, appId, roles: ['*'] },
+    tenant: { services: [{ id: owner, serviceId: 'org.betterportal.config-manager', enabled: true }] },
+    app: { id: appId, tenantId, routes: ['approve', 'revoke'].map((action, index) => ({ enabled: true, serviceId: owner,
+      viewId: 'preview-connections.index', operations: ['admin.preview-connections.' + action],
+      resolvedAuth: [{ method: ['POST', 'DELETE'][index], operationId: 'admin.preview-connections.' + action, auth: [approveAuth, revokeAuth][index] }] })) } };
+  assert.deepEqual(connectionActions(context as never, config), { approve: true, revoke: true });
+  context.user.roles = ['reader'];
+  assert.deepEqual(connectionActions(context as never, config), { approve: false, revoke: false }, 'Read-only callers do not receive mutation controls');
+  context.user.roles = ['*'];
+  context.app.routes[0].enabled = false;
+  assert.deepEqual(connectionActions(context as never, config), { approve: false, revoke: true });
+  context.app.routes[1].serviceId = other;
+  const actions = connectionActions(context as never, config);
+  assert.deepEqual(actions, { approve: false, revoke: false });
+  const fixtureData = fixture();
+  const selected = buildPreviewConnections(fixtureData.config, fixtureData.deployments[0].id)!;
+  const html = String(render({ connections: selected, actions } as never, renderContext));
+  assert.match(html, /staging.example/);
+  assert.doesNotMatch(html, /hx-post|hx-delete/);
+  context.app.routes = [];
+  assert.deepEqual(connectionActions(context as never, config), { approve: false, revoke: false });
+  context.serviceId = 'org.betterportal.config-manager';
+  context.tenant.services.push({ id: other, serviceId: context.serviceId, enabled: true });
+  assert.deepEqual(connectionActions(context as never, config), { approve: false, revoke: false }, 'Ambiguous owner instances fail closed');
 });
