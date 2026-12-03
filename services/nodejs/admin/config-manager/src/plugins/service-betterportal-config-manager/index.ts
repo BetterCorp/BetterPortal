@@ -26,7 +26,6 @@ import { readAppPage, readCacheData, readDirectory, readRequestConfig, type Cach
 import { registerMenuEditorRoutes } from "./menuEditor.js";
 import { registerFragmentsEditorRoutes } from "./fragmentsEditor.js";
 import { registerWebhookRoutes } from "./webhooks.js";
-import { reconcilePreviewConnectionRoutes } from "./previewConnections.js";
 import { analyzeOperationDependencies, deriveRolePermissions, getCachedManifestForService, getManifestCache, hydrateManifestCache, reconcileServiceRegistry, registerSyncEndpoint } from "./syncApi.js";
 import { buildM2MConnectionModel } from "./m2mConnections.js";
 import { registerPreviewDeploymentApi } from "./previewApi.js";
@@ -480,7 +479,6 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
       loadMetadataConfig: this.postgresStorage?.loadMetadataConfig.bind(this.postgresStorage),
       onManifestUpdated: (config, serviceIds, manifest) => {
         for (const serviceId of serviceIds) reconcilePreviewService(config, serviceId, manifest);
-        reconcilePreviewConnectionRoutes(config, serviceIds, manifest);
       }
     });
 

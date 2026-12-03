@@ -6,13 +6,14 @@ import { chromium } from "@playwright/test";
 import { buildBetterPortalShellRuntimeAsset } from "@betterportal/theme-runtime";
 import { BetterPortalConfigSchema, createBetterPortalApp, uuidv7 } from "@betterportal/framework";
 import { createPreviewGroup, provisionPreviewDeployment } from "../src/plugins/service-betterportal-config-manager/previewEnvironments.js";
-import { buildPreviewConnections, PreviewConnectionsSchema, reconcilePreviewConnectionRoutes } from "../src/plugins/service-betterportal-config-manager/previewConnections.js";
+import { buildPreviewConnections, PreviewConnectionsSchema } from "../src/plugins/service-betterportal-config-manager/previewConnections.js";
 import { handleGet, handlePost, handleDelete } from "../src/plugins/service-betterportal-config-manager/previewConnections.js";
 import { handleGet as handleList } from "../src/plugins/service-betterportal-config-manager/previewEnvironmentManagement.js";
 import { registerAdminApiRoutes } from "../src/plugins/service-betterportal-config-manager/adminApi.js";
 import { registry } from "../src/plugins/service-betterportal-config-manager/.bp-generated/registry.js";
 import * as readRoute from "../src/plugins/service-betterportal-config-manager/bp-routes/preview-connections/GET.js";
-import { deriveRolePermissions, type CachedManifest } from "../src/plugins/service-betterportal-config-manager/syncApi.js";
+import { reconcilePreviewConnectionRoutes } from "../src/plugins/service-betterportal-config-manager/previewConnectionRoutes.js";
+import { reconcileCachedServiceRoutes, getManifestCache, deriveRolePermissions, type CachedManifest } from "../src/plugins/service-betterportal-config-manager/syncApi.js";
 import { auth as readAuth } from "../src/plugins/service-betterportal-config-manager/bp-routes/preview-connections/GET.js";
 import { auth as approveAuth } from "../src/plugins/service-betterportal-config-manager/bp-routes/preview-connections/POST.js";
 import { auth as revokeAuth } from "../src/plugins/service-betterportal-config-manager/bp-routes/preview-connections/DELETE.js";
@@ -278,18 +279,28 @@ test('owner sync mounts preview controls without elevating readers or auto-appro
     { serviceId: instance, viewId: 'services.index', permissions: ['read' as const] }
   ] }] };
   const before = structuredClone(roleAuth);
-  reconcilePreviewConnectionRoutes(config, [instance], manifest);
+  reconcilePreviewConnectionRoutes(config, app, () => manifest);
   assert.equal(app.routes.filter(route => route.operations[0].startsWith('admin.preview-connections.') && route.enabled).length, 3);
   assert.deepEqual(deriveRolePermissions(roleAuth, app.routes, () => manifest).auth, before);
+  const cache = getManifestCache();
+  const foreignId = config.tenants.find(tenant => tenant.id === app.tenantId)!.services[0].id;
+  cache.set(instance, manifest);
+  cache.set(foreignId, { serviceId: 'org.example.auth', viewIndex: {} } as CachedManifest);
+  try {
+    reconcileCachedServiceRoutes(config, [foreignId]);
+    assert.equal(app.routes.filter(route => route.operations[0].startsWith('admin.preview-connections.') && route.enabled).length, 3,
+      'An unrelated service reconciliation must preserve owner control mounts');
+    assert.deepEqual(deriveRolePermissions(roleAuth, app.routes, id => cache.get(id)).auth, before);
+  } finally { cache.delete(instance); cache.delete(foreignId); }
   assert.equal(config.m2m.bindings.length, 0);
   assert.equal(buildPreviewConnections(config, deployments[0].id)!.connections[0].status, 'pending');
   assert.equal(config.apps.find(candidate => candidate.id === deployments[0].appId)!.routes.some(route => route.operations.includes('admin.preview-connections.view')), false);
   const revoke = app.routes.find(route => route.operations.includes('admin.preview-connections.revoke'))!;
   revoke.enabled = false; revoke.enablement = 'manual';
-  reconcilePreviewConnectionRoutes(config, [instance], manifest);
+  reconcilePreviewConnectionRoutes(config, app, () => manifest);
   assert.equal(revoke.enabled, false, 'Explicit operator disable remains authoritative');
   app.routes[0].enabled = false;
-  reconcilePreviewConnectionRoutes(config, [instance], manifest);
+  reconcilePreviewConnectionRoutes(config, app, () => manifest);
   assert.equal(app.routes.filter(route => route.operations[0].startsWith('admin.preview-connections.') && route.enabled).length, 0);
 });
 
