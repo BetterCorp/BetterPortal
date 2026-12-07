@@ -25,7 +25,7 @@
   ],
   "dependencies": {
     "@betterportal/framework": "11.0.24",
-    "@bsb/base": "^9.7.5",
+    "@bsb/base": "^9.7.7",
     "anyvali": "^1.1.7"
   },
   "devDependencies": {
