@@ -30,7 +30,7 @@
   },
   "devDependencies": {
     "@bsb/config-vault": "^9.7.7",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "h3": "2.0.8",
     "tsx": "^4.23.12",
     "typescript": "^6.0.3"
