@@ -74,7 +74,7 @@ test("published schemas reject any and unknown at every nesting level", () => {
       }),
       "example POST RequestSchema"
     ),
-    /example POST RequestSchema contains unconstrained wire values.*root\.properties\.values\.items\.values\.inner.*root\.properties\.fallback/
+    /example POST RequestSchema contains unconstrained wire values.*root\.properties\.values\.items\.values\.schema.*root\.properties\.fallback/
   );
   assert.doesNotThrow(() => toPublishedJsonSchemaDocument(
     av.object({ payload: JsonValueSchema }),
