@@ -54,7 +54,7 @@ declaration("ManifestDeclarationSchema", "PluginManifestSchema",
 // The renderer's serializable data follows ViewRenderContext in contracts/registry.ts.
 // Project presentation fields from platform contracts so auth/config never reaches it.
 function unwrap(node) {
-  while (node.kind === "optional" || node.kind === "nullable") node = node.inner;
+  while (node && (node.kind === "optional" || node.kind === "nullable")) node = node.schema ?? node.inner;
   return node;
 }
 function pick(node, fields) {
