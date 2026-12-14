@@ -48,7 +48,7 @@ test("JSON contracts export a portable recursive definition without any or unkno
       payload: { kind: "ref", ref: "#/definitions/BetterPortalJsonValue" },
       metadata: {
         kind: "record",
-        valueSchema: { kind: "ref", ref: "#/definitions/BetterPortalJsonValue" }
+        values: { kind: "ref", ref: "#/definitions/BetterPortalJsonValue" }
       }
     },
     required: ["payload", "metadata"],
@@ -74,7 +74,7 @@ test("published schemas reject any and unknown at every nesting level", () => {
       }),
       "example POST RequestSchema"
     ),
-    /example POST RequestSchema contains unconstrained wire values.*root\.properties\.values\.items\.valueSchema\.inner.*root\.properties\.fallback/
+    /example POST RequestSchema contains unconstrained wire values.*root\.properties\.values\.items\.values\.inner.*root\.properties\.fallback/
   );
   assert.doesNotThrow(() => toPublishedJsonSchemaDocument(
     av.object({ payload: JsonValueSchema }),
