@@ -40,7 +40,7 @@
     "@betterportal/framework": "11.0.24",
     "@betterportal/plugin-bsb": "11.0.24",
     "@bsb/base": "^9.7.5",
-    "@simplewebauthn/browser": "^14.0.0",
+    "@simplewebauthn/browser": "^14.2.0",
     "@simplewebauthn/server": "^14.2.0",
     "anyvali": "^1.1.7",
     "argon2": "^0.45.2",
