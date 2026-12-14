@@ -56,8 +56,10 @@ function referencesJsonValue(node: SchemaNode): boolean {
       return (node.items ?? []).some(referencesJsonValue);
     case "object":
       return Object.values(node.properties ?? {}).some(referencesJsonValue);
-    case "record":
-      return node.valueSchema ? referencesJsonValue(node.valueSchema) : false;
+    case "record": {
+      const values = node.values ?? node.valueSchema;
+      return values ? referencesJsonValue(values) : false;
+    }
     case "union":
       return (node.variants ?? []).some(referencesJsonValue);
     case "intersection":
@@ -96,9 +98,11 @@ function looseSchemaNodes(document: AnyValiDocument): LooseSchemaNode[] {
           visit(property, `${path}.properties.${name}`);
         }
         break;
-      case "record":
-        if (node.valueSchema) visit(node.valueSchema, `${path}.valueSchema`);
+      case "record": {
+        const values = node.values ?? node.valueSchema;
+        if (values) visit(values, `${path}.${node.values ? "values" : "valueSchema"}`);
         break;
+      }
       case "union":
         (node.variants ?? []).forEach((variant, index) => visit(variant, `${path}.variants[${index}]`));
         break;
