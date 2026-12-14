@@ -205,7 +205,7 @@ function nodeType(
     case "tuple": return Array.isArray(node.items)
       ? `[${node.items.map((item) => nodeType(item, definitions, resolving)).join(", ")}]`
       : "unknown";
-    case "record": return `Record<string, ${nodeType(node.valueSchema, definitions, resolving)}>`;
+    case "record": return `Record<string, ${nodeType(node.values ?? node.valueSchema, definitions, resolving)}>`;
     case "optional": return `${nodeType(node.inner, definitions, resolving)} | undefined`;
     case "nullable": return `${nodeType(node.inner, definitions, resolving)} | null`;
     case "union": return Array.isArray(node.variants)
