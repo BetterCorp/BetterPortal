@@ -65,8 +65,10 @@ function referencesJsonValue(node: SchemaNode): boolean {
     case "intersection":
       return (node.allOf ?? []).some(referencesJsonValue);
     case "optional":
-    case "nullable":
-      return node.inner ? referencesJsonValue(node.inner) : false;
+    case "nullable": {
+      const inner = node.schema ?? node.inner;
+      return inner ? referencesJsonValue(inner) : false;
+    }
     default:
       return false;
   }
@@ -110,9 +112,11 @@ function looseSchemaNodes(document: AnyValiDocument): LooseSchemaNode[] {
         (node.allOf ?? []).forEach((schema, index) => visit(schema, `${path}.allOf[${index}]`));
         break;
       case "optional":
-      case "nullable":
-        if (node.inner) visit(node.inner, `${path}.inner`);
+      case "nullable": {
+        const inner = node.schema ?? node.inner;
+        if (inner) visit(inner, `${path}.${node.schema ? "schema" : "inner"}`);
         break;
+      }
     }
   }
 
