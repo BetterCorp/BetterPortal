@@ -51,20 +51,20 @@ function referencesJsonValue(node: SchemaNode): boolean {
     case "ref":
       return node.ref === JSON_VALUE_REF;
     case "array":
-      return referencesJsonValue(node.items);
+      return node.items ? referencesJsonValue(node.items) : false;
     case "tuple":
-      return node.items.some(referencesJsonValue);
+      return (node.items ?? []).some(referencesJsonValue);
     case "object":
-      return Object.values(node.properties).some(referencesJsonValue);
+      return Object.values(node.properties ?? {}).some(referencesJsonValue);
     case "record":
-      return referencesJsonValue(node.valueSchema);
+      return node.valueSchema ? referencesJsonValue(node.valueSchema) : false;
     case "union":
-      return node.variants.some(referencesJsonValue);
+      return (node.variants ?? []).some(referencesJsonValue);
     case "intersection":
-      return node.allOf.some(referencesJsonValue);
+      return (node.allOf ?? []).some(referencesJsonValue);
     case "optional":
     case "nullable":
-      return referencesJsonValue(node.inner);
+      return node.inner ? referencesJsonValue(node.inner) : false;
     default:
       return false;
   }
@@ -85,29 +85,29 @@ function looseSchemaNodes(document: AnyValiDocument): LooseSchemaNode[] {
     }
     switch (node.kind) {
       case "array":
-        visit(node.items, `${path}.items`);
+        if (node.items) visit(node.items, `${path}.items`);
         break;
       case "tuple":
-        node.items.forEach((item, index) => visit(item, `${path}.items[${index}]`));
+        (node.items ?? []).forEach((item, index) => visit(item, `${path}.items[${index}]`));
         break;
       case "object":
         if (node.unknownKeys === "allow") found.push({ kind: "unknownKeys.allow", path });
-        for (const [name, property] of Object.entries(node.properties)) {
+        for (const [name, property] of Object.entries(node.properties ?? {})) {
           visit(property, `${path}.properties.${name}`);
         }
         break;
       case "record":
-        visit(node.valueSchema, `${path}.valueSchema`);
+        if (node.valueSchema) visit(node.valueSchema, `${path}.valueSchema`);
         break;
       case "union":
-        node.variants.forEach((variant, index) => visit(variant, `${path}.variants[${index}]`));
+        (node.variants ?? []).forEach((variant, index) => visit(variant, `${path}.variants[${index}]`));
         break;
       case "intersection":
-        node.allOf.forEach((schema, index) => visit(schema, `${path}.allOf[${index}]`));
+        (node.allOf ?? []).forEach((schema, index) => visit(schema, `${path}.allOf[${index}]`));
         break;
       case "optional":
       case "nullable":
-        visit(node.inner, `${path}.inner`);
+        if (node.inner) visit(node.inner, `${path}.inner`);
         break;
     }
   }
