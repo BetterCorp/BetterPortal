@@ -4,6 +4,36 @@ Thin Node.js integration package that connects BetterPortal core contracts to BS
 
 Control-plane URLs must use HTTPS. HTTP is allowed only for `localhost`, `127.0.0.1`, or `[::1]`; userinfo, query strings, and fragments are rejected. Credential-bearing control-plane requests do not follow redirects, so configure the final URL directly.
 
+## BSB source extraction
+
+The package build and `npm pack` generate `@betterportal/plugin-bsb/bsb/config-schemas.json`
+from the public `BetterPortalConfigSchema.export("extended")` and
+`BetterPortalPreviewOverridePaths` bindings. Keep the existing named imports in
+service code. A compatible BSB extractor reads only the JSON file.
+
+For a paired check from the repository root, install the workspace dependencies
+with `npm ci` and set `BSB_BASE_TGZ` to the local candidate `@bsb/base` tarball.
+
+```sh
+npm run build -w @betterportal/framework
+node --test plugins/nodejs/betterportal-bsb/tests/configSchemas.test.ts
+node plugins/nodejs/betterportal-bsb/tests/helloView.mjs "$BSB_BASE_TGZ"
+```
+
+The first test compares two clean packs against the exported schema and paths.
+The paired check packs the framework and plugin, installs all three tarballs
+directly into a fresh hello-view copy under `.tmp-run`, and checks npm's
+recorded tarball integrity. It writes the printed `bsb.schemaPackages` array
+only in that copy, then runs `npm run build` with the original hooks. Inspect
+the printed directory for the generated BSB metadata and BetterPortal contract.
+Check the nested `betterportal` defaults, sensitive/write-only field metadata
+and exact preview paths against the packed document.
+
+For a consumer, review and pin the direct dependency's stable numeric version
+and lowercase SHA-256 of the installed JSON bytes, including the final LF.
+Use `@betterportal/plugin-bsb` as `package` and `["BetterPortalConfigSchema"]`
+as `schemas`. Refresh the pin explicitly when adopting a new artifact.
+
 ## Non-multipart request capacity
 
 `betterportal.maxJsonBodyBytes` sets the host's encoded-byte bound for registered
