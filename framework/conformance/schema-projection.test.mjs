@@ -73,11 +73,45 @@ test("installed SDK and built auth/app schemas match the checked contracts", asy
     t.skip("AnyVali dependency is not installed");
     return;
   }
-  for (const [file, name] of [["route", "ApiAuthRequirementSchema"], ["binding", "AppSchema"]]) {
+  for (const [file, name] of [["route", "ApiAuthRequirementSchema"], ["binding", "AppSchema"], ["platformConfig", "BetterPortalAppSchema"]]) {
     const module = await import(`../nodejs/lib/contracts/${file}.js`);
     const expected = readFileSync(new URL(`contracts/${name}.json`, import.meta.url), "utf8");
     assert.equal(JSON.stringify(stableContractDocument(sdk.exportSchema(module[name], "portable")), null, 2) + "\n", expected, name);
   }
+});
+
+test("record/default ordering normalizes exactly to checked app contracts", () => {
+  for (const name of ["AppSchema", "BetterPortalAppSchema"]) {
+    const expected = readFileSync(new URL(`contracts/${name}.json`, import.meta.url), "utf8");
+    const canonical = JSON.parse(expected);
+    for (const field of ["fragments", "shellFragments"]) {
+      const node = canonical.root.properties[field];
+      if (!node) continue;
+      const { kind, valueSchema, ...rest } = node;
+      canonical.root.properties[field] = { ...rest, values: valueSchema, kind };
+    }
+    for (const field of ["defaultRoute", "themeConfig"]) {
+      const node = canonical.root.properties[field];
+      if (!node) continue;
+      const { default: value, ...rest } = node;
+      canonical.root.properties[field] = { default: value, ...rest };
+    }
+    assert.notEqual(JSON.stringify(canonical, null, 2) + "\n", expected);
+    const normalized = stableContractDocument(canonical);
+    assert.equal(JSON.stringify(normalized, null, 2) + "\n", expected, name);
+    assert.equal(JSON.stringify(normalized.root.properties.fragments.default),
+      JSON.stringify(canonical.root.properties.fragments.default));
+  }
+});
+
+test("schema defaults trail constraints without reordering schema-shaped default data", () => {
+  const data = { default: "payload default", kind: "record", values: { schema: "payload schema", inner: "payload inner" } };
+  const source = { root: { default: data, kind: "string", metadata: data, minLength: 4 } };
+  const normalized = stableContractDocument(source);
+  assert.deepEqual(Object.keys(normalized.root), ["kind", "metadata", "minLength", "default"]);
+  assert.equal(JSON.stringify(normalized.root.default), JSON.stringify(data));
+  assert.equal(JSON.stringify(normalized.root.metadata), JSON.stringify(data));
+  assert.equal(JSON.stringify(source.root.default), JSON.stringify(data));
 });
 
 test("app records with explicit unconstrained string keys retain the checked portable representation", () => {
