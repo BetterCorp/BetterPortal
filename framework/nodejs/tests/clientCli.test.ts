@@ -102,6 +102,59 @@ test("client install prefers an explicit local contract and syncs changed types"
   }
 });
 
+test("local discovery selects the requested version when identities match", async () => {
+  const root = mkdtempSync(join(tmpdir(), "bp-client-version-"));
+  const consumer = join(root, "consumer");
+  const producer = join(root, "producer");
+  const previousCwd = process.cwd();
+  try {
+    mkdirSync(join(producer, "lib", "bp-contracts"), { recursive: true });
+    mkdirSync(consumer, { recursive: true });
+    writeFileSync(join(consumer, "package.json"), JSON.stringify({ name: "consumer", version: "1.0.0" }));
+    writeFileSync(join(consumer, "betterportal.json"), JSON.stringify({ defaultNamespace: "betterportal", dependencies: {} }));
+    writeFileSync(join(producer, "betterportal.json"), JSON.stringify({ registryRef: "betterportal/config" }));
+    const first = contract();
+    first.manifest.version = "1.0.0";
+    const second = contract();
+    second.manifest.version = "2.0.0";
+    writeFileSync(join(producer, "lib", "bp-contracts", "first.json"), JSON.stringify(first));
+    writeFileSync(join(producer, "lib", "bp-contracts", "second.json"), JSON.stringify(second));
+
+    process.chdir(consumer);
+    const installed = await installClient("config@2.0.0", { path: "../producer" });
+    assert.equal(installed.version, "2.0.0");
+  } finally {
+    process.chdir(previousCwd);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("local discovery skips invalid unrelated project configurations", async () => {
+  const root = mkdtempSync(join(tmpdir(), "bp-client-invalid-sibling-"));
+  const consumer = join(root, "consumer");
+  const invalid = join(root, "invalid");
+  const producer = join(root, "producer");
+  const previousCwd = process.cwd();
+  try {
+    mkdirSync(consumer, { recursive: true });
+    mkdirSync(join(invalid, "lib", "bp-contracts"), { recursive: true });
+    mkdirSync(join(producer, "lib", "bp-contracts"), { recursive: true });
+    writeFileSync(join(consumer, "package.json"), JSON.stringify({ name: "consumer", version: "1.0.0" }));
+    writeFileSync(join(consumer, "betterportal.json"), JSON.stringify({ dependencies: {} }));
+    writeFileSync(join(invalid, "betterportal.json"), JSON.stringify({ dependencies: { broken: 42 } }));
+    writeFileSync(join(invalid, "lib", "bp-contracts", "invalid.json"), JSON.stringify(contract()));
+    writeFileSync(join(producer, "betterportal.json"), JSON.stringify({ registryRef: "betterportal/config" }));
+    writeFileSync(join(producer, "lib", "bp-contracts", "config.json"), JSON.stringify(contract()));
+
+    process.chdir(consumer);
+    const installed = await installClient("config@1.2.3");
+    assert.equal(installed.pluginId, "org.betterportal.config");
+  } finally {
+    process.chdir(previousCwd);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("generated clients accept runtime S2S headers", () => {
   const output = emitTypeScriptClient("reports", contract());
   assert.match(output, /runtimeHeaders/);
