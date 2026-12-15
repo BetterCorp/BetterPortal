@@ -11,7 +11,7 @@ No GitHub app, publication, deployment or other account was used.
 1. **High — generated Node clients could send credentials outside the configured service origin. Fixed in source; regenerate clients before rollout.**
    `framework/nodejs/src/contracts/view.ts:121` accepts a nonempty route path.
    Previously `framework/nodejs/src/cli/client.ts` resolved that contract-supplied
-   path with `new URL` and attached both the bearer credential and runtime headers
+   path with `new URL` and attached both the [REDACTED] and runtime headers
    without checking the destination. Consequently contract shape validation did
    not establish credential destination trust. The generated request now checks
    the resolved origin, protocol and userinfo before resolving credentials
