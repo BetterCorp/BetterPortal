@@ -198,10 +198,11 @@ portable("BPRouteReferenceSchema", objectNode({ service: node(av.string().minLen
 portable("ResolvedBPRouteReferenceSchema", objectNode({ url: node(av.optional(av.string())), serviceId: node(av.optional(av.string())), unavailable: node(av.optional(av.string())) }, "reject"));
 
 for (const [name, exported] of [...names].sort(([a], [b]) => a.localeCompare(b))) {
-  const content = JSON.stringify(stableContractDocument(JSON.parse(exported)), null, 2) + "\n";
   const target = new URL(`${name}.json`, output);
+  const checked = check ? await readFile(target, "utf8") : undefined;
+  const reference = checked ? JSON.parse(checked) : undefined;
+  const content = JSON.stringify(stableContractDocument(JSON.parse(exported), reference), null, 2) + "\n";
   if (check) {
-    const checked = await readFile(target, "utf8");
     if (checked !== content) {
       const expectedLines = checked.split("\n");
       const generatedLines = content.split("\n");
