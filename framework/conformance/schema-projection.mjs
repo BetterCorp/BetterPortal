@@ -119,9 +119,20 @@ export function stableContractDocument(document) {
         break;
       case "array": if (output.items) output.items = visit(output.items); break;
       case "tuple": output.items = output.items.map(visit); break;
-      case "object":
-        output.properties = Object.fromEntries(Object.entries(output.properties).map(([name, child]) => [name, visit(child)]));
+      case "object": {
+        const required = new Set(output.required ?? []);
+        output.properties = Object.fromEntries(Object.entries(output.properties).map(([name, child]) => {
+          let normalized = visit(child);
+          // Older object exports wrapped an already-optional non-required field
+          // once more. Restore only that semantically redundant portable layer.
+          if (!required.has(name) && normalized.kind === "optional"
+              && normalized.inner?.kind !== "optional") {
+            normalized = { kind: "optional", inner: normalized };
+          }
+          return [name, normalized];
+        }));
         break;
+      }
       case "union": output.variants = output.variants.map(visit); break;
       case "intersection": output.allOf = output.allOf.map(visit); break;
     }
