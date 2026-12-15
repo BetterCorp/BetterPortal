@@ -15,7 +15,7 @@
       "Microsoft.Bcl.Cryptography": {
         "type": "Transitive",
         "resolved": "10.0.16",
-        "contentHash": "UGN1n/AIGO/UMYJrdDU/WAiJMRjSUGAtJ+a3blms/PkwbPLCn3IfJisIGnUb5otPmQTIvfmTSDPpJFtU0KNaig=="
+        "contentHash": "RwBTKBhOWE9vu8iX9RQPoEooRSaBwGdQMK+fRRjzan21cmjstnitC5d31xmxzdtXnpxXSFVhw1GZFOIo7NTHkA=="
       },
       "Microsoft.IdentityModel.Abstractions": {
         "type": "Transitive",
@@ -52,7 +52,8 @@
         "dependencies": {
           "AnyVali": "[1.1.7, 1.1.7]",
           "BouncyCastle.Cryptography": "[2.7.0, 2.7.0]",
-          "Microsoft.IdentityModel.JsonWebTokens": "[8.23.0, 8.23.0]"
+          "Microsoft.IdentityModel.JsonWebTokens": "[8.23.0, 8.23.0]",
+          "Microsoft.Bcl.Cryptography": "[10.0.16, 10.0.16]"
         }
       },
       "betterportal.aspnetcore": {
