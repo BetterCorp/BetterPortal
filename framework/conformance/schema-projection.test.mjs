@@ -23,7 +23,7 @@ test("projection follows a wrapper's sole schema child and preserves its constra
   const value = {
     kind: "optional", metadata: { kind: "any" }, default: { kind: "unknown" },
     schema: { kind: "nullable", schema: {
-      kind: "object", properties: { title: { kind: "string", minLength: 1 }, secret: [REDACTED]
+      kind: "object", properties: { title: { kind: "string", minLength: 1 }, secret: { kind: "string" } },
       required: ["title", "secret"], unknownKeys: "reject"
     } }
   };
