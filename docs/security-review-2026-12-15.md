@@ -113,30 +113,28 @@ No GitHub app, publication, deployment or other account was used.
   covers JavaScript/TypeScript only (`.github/workflows/codeql.yml:25`); native
   dependency/security scanning should complement conformance tests.
 
-## Verification and delivery limits
+## Verification and delivery
 
-- **Passed:** 30 dependency-free preview-action, deployment, release-versioning
-  and workspace-runner tests. Used a workspace `TMPDIR` because `/tmp` is absent.
-- **Passed:** isolated execution of the actual production TypeScript client
-  emitter, stripped with Node's built-in TypeScript support: three destination
-  rejections before credentials and one successful same-origin request with
-  redirects denied. No network request was made. This does not replace the full
-  framework test suite.
-- **Passed:** Node syntax checks on all three changed TypeScript files;
-  `git diff --check`.
-- **Unavailable:** new/full framework tests (`tsx` absent), TypeScript build
-  (`tsc` absent), repository lint (only incompatible global ESLint 6.4.0 exists).
-  Offline npm installation had no cached tarballs; online installation and live
-  audit failed DNS resolution with `EAI_AGAIN`. The offline audit's zero result
-  is not a current advisory assessment and is not counted as a pass.
-- **Unavailable:** Python conformance (AnyVali and httpx absent), .NET checks
-  (SDK absent), Go checks (trimmed binary has no GOROOT), PHP tests (Composer
-  autoloader absent). PHP stopped before the second command. Containers,
-  PostgreSQL integration, browser tests, native packaging and CodeQL were not run.
-- Changed files: this report, `framework/nodejs/src/cli/client.ts`,
-  `framework/nodejs/src/cli/project.ts`, and
-  `framework/nodejs/tests/clientCli.test.ts` (six added tests).
-- **Signed commit blocked:** Git has no configured author identity or signing
-  key; `git var GIT_AUTHOR_IDENT` fails. No unsigned commit or replacement
-  identity was created. Changes remain reviewable on the existing Dot branch.
-  The pre-existing untracked `.claude` file was preserved. Nothing was published.
+- **Passed in pull-request CI:** Node build, lint, audit and tests; Go 1.22 and
+  stable builds; PHP 8.1 and 8.3 checks; CodeQL; Socket dependency checks; .NET
+  locked restores/builds; generated contract/type/documentation checks; and
+  unpublished Python/.NET package verification.
+- **Cross-runtime evidence:** the HTTP interoperability report exercised 7,429
+  scenarios. A compatibility rerun isolated every residual failure to the retired
+  AnyVali `{"toInt": true}` coercion spelling. All conformance generators now use
+  the portable `{"from": "string"}` spelling, the checked fixture is lossless for
+  exact 64-bit literals, and the final full matrix remains a mandatory merge gate.
+- **Focused regressions:** destination validation runs before credential
+  resolution, authenticated redirects are rejected, registry results are bound to
+  the requested package identity/version, cached/frozen installs retain those
+  bindings, invalid sibling project files are skipped safely, and generated
+  schemas preserve portable aliases without silently loosening publication checks.
+- **Locally unavailable:** the initial workspace lacked npm dependencies and
+  Python, .NET, Go and native toolchains; npm DNS also failed. Containers, live
+  deployment/provider integration and an independent production secret store were
+  not exercised locally. Remote CI supplied the language, packaging, dependency
+  audit, CodeQL and cross-runtime coverage listed above.
+- The PR contains the review report, client/registry hardening, schema portability
+  guards and tests, the Microsoft.Bcl.Cryptography 10.0.16 advisory fix, regenerated
+  Python/.NET types, and conformance fixture compatibility updates. Nothing was
+  published directly from the review branch.
