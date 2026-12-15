@@ -347,6 +347,20 @@ export class PostgresStorage extends BaseStorage {
           }
         }
       }
+      // PVE approvals are decisions over both concrete manifests. Fence those
+      // reads without persisting foreign keys: credential rotation may evict a
+      // cache while retaining an existing binding.
+      for (const key of changed) {
+        const entity = proposed.get(key);
+        if (entity?.kind !== "bindings" || !entity.value.enabled) continue;
+        if (!parsed.previewEnvironmentDeployments.some(deployment =>
+          deployment.appId === entity.value.appId && deployment.tenantId === entity.value.tenantId)) continue;
+        for (const serviceId of [entity.value.sourceServiceId, entity.value.targetServiceId]) {
+          const ref = JSON.stringify(["manifestCache", serviceId]);
+          dependencies.add(ref);
+          if (!locks.has(ref)) locks.set(ref, false);
+        }
+      }
       for (const appId of appChanges) {
         locks.set(JSON.stringify(["apps", appId]), true);
         for (const app of [oldApps.get(appId), nextApps.get(appId)]) if (app) {

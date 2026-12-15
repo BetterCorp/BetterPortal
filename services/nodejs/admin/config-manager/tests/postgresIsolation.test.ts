@@ -48,7 +48,7 @@ async function database(t: TestContext, config = fixture()) {
   const makeStore = () => { const store = new PostgresStorage({ backend: "postgres", connectionString: scopedUrl }); stores.push(store); return store; };
   return { pool, makeStore, config };
 }
-pgTest("concurrent automatic preview connections retry on a fresh policy revision and preserve revocation", async t => {
+function previewConnectionFixture() {
   const config = fixture(), sourceTenant = config.tenants[0], sourceApp = config.apps[0];
   sourceApp.routes.push({ id: uuidv7(), path: '/owner', serviceId: sourceTenant.services[1].id,
     viewId: 'home', operations: ['home.view'], enabled: true });
@@ -66,6 +66,10 @@ pgTest("concurrent automatic preview connections retry on a fresh policy revisio
     apiContracts: service === target ? [{ id: 'example.read', title: 'Read example', version: '1', viewId: 'owner.read',
       methods: ['POST'], permissions: ['read'], capabilities: [], modes: ['delegated'] }] : []
   } as never);
+  return { config, deployment, source, target };
+}
+pgTest("concurrent automatic preview connections retry on a fresh policy revision and preserve revocation", async t => {
+  const { config, deployment, source, target } = previewConnectionFixture();
   const { makeStore } = await database(t, config);
   const a = makeStore(), b = makeStore(); await Promise.all([a.initialize(), b.initialize()]);
   const first = await a.loadMetadataConfig(source.instanceId), stale = await b.loadMetadataConfig(target.instanceId);
@@ -86,6 +90,41 @@ pgTest("concurrent automatic preview connections retry on a fresh policy revisio
   assert.equal(reconcilePreviewConnections(restored, deployment.id), false);
   assert.equal(restored.m2m.grants.length, 0);
 });
+
+for (const removed of ["source request", "target contract"] as const) {
+  pgTest(`automatic preview approval retries when its ${removed} changes before save`, async t => {
+    const { config, deployment, source, target } = previewConnectionFixture();
+    const { makeStore } = await database(t, config);
+    const a = makeStore(), b = makeStore();
+    const stale = await a.loadMetadataConfig(source.instanceId);
+    const update = await b.loadMetadataConfig(target.instanceId);
+    assert.equal(reconcilePreviewConnections(stale, deployment.id), true);
+    const serviceId = removed === "source request" ? source.instanceId : target.instanceId;
+    const manifest = update.manifestCache.find(row => row.serviceId === serviceId)!;
+    if (removed === "source request") manifest.m2mRequests = [];
+    else manifest.apiContracts = [];
+    await b.saveConfig(update);
+    await assert.rejects(a.saveConfig(stale), ConfigRevisionConflictError,
+      'An approval must fence both concrete manifests used to validate it');
+    const fresh = await a.loadMetadataConfig(source.instanceId);
+    assert.equal(reconcilePreviewConnections(fresh, deployment.id), false);
+    assert.equal(fresh.m2m.bindings.filter(row => row.enabled).length, 0);
+
+    // Read dependencies must not become persistent foreign keys: cache eviction
+    // during credential rotation remains valid after a successful approval.
+    const restored = await b.loadMetadataConfig(target.instanceId);
+    const original = config.manifestCache.find(row => row.serviceId === serviceId)!;
+    Object.assign(restored.manifestCache.find(row => row.serviceId === serviceId)!, structuredClone(original));
+    await b.saveConfig(restored);
+    const approved = await a.loadMetadataConfig(source.instanceId);
+    assert.equal(reconcilePreviewConnections(approved, deployment.id), true);
+    await a.saveConfig(approved);
+    const evicted = await b.loadMetadataConfig(target.instanceId);
+    evicted.manifestCache = evicted.manifestCache.filter(row => row.serviceId !== serviceId);
+    await b.saveConfig(evicted);
+    assert.equal((await a.loadMetadataConfig(source.instanceId)).m2m.bindings.filter(row => row.enabled).length, 1);
+  });
+}
 
 pgTest("migration preserves independent records, fences legacy writers and resumes without reimporting", async t => {
   const { pool, makeStore, config } = await database(t);
