@@ -176,7 +176,7 @@ def run_clients(urls, labels):
             case("invalid-body", lambda item: body_schema(item, {"kind": "string"}, {"body": []}), expected=400, count=0)
             case("body-default", lambda item: body_schema(item, {"kind": "string", "default": "fallback"}, {}), count=1,
                  validate=lambda values: expect(values[0]["output"]["body"], '"fallback"'))
-            case("body-coercion", lambda item: body_schema(item, {"kind": "int", "coerce": {"toInt": True}}, {"body": "12"}), count=1,
+            case("body-coercion", lambda item: body_schema(item, {"kind": "int", "coerce": {"from": "string"}}, {"body": "12"}), count=1,
                  validate=lambda values: expect(json.loads(values[0]["output"]["body"]), 12))
             case("get-body-denied", lambda item: item.update(steps=[{"values": {"params": {"key": "item"}, "body": {}}}]), expected=400, count=0)
             case("request-size", lambda item: write(item, {"body": {"value": "x" * (16 * 1024 * 1024)}}), expected=400, count=0)
@@ -186,7 +186,7 @@ def run_clients(urls, labels):
                 case("header-" + name, lambda item, value=value: item.update(steps=[{"values": {"params": {"key": "item"}, "headers": {"x-test": value}}}]), expected=400, count=0)
             def header_coercion(item):
                 operation(item)["headersSchema"] = {"anyvaliVersion": "1.0", "schemaVersion": "1.1", "root": {"kind": "object", "properties": {
-                    "x-count": {"kind": "int", "coerce": {"toInt": True}}}, "required": ["x-count"], "unknownKeys": "reject"}}
+                    "x-count": {"kind": "int", "coerce": {"from": "string"}}}, "required": ["x-count"], "unknownKeys": "reject"}}
                 item["steps"] = [{"values": {"params": {"key": "item"}, "headers": {"x-count": "12"}}}]
             case("header-coercion", header_coercion, count=1, validate=lambda values: expect(values[0]["output"]["headers"]["x-count"], "12"))
             for number in (9007199254740993, 9223372036854775807, -9223372036854775808):
