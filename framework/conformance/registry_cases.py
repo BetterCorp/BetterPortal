@@ -49,7 +49,7 @@ def run_registry(urls, labels):
     case("demo-null-denied", lambda body: demo(body, None, {"kind": "string"}), 400)
     def demo_object(body, unknown):
         demo(body, {"count": "12", "extra": True}, {"kind": "object", "properties": {
-            "count": {"kind": "int", "coerce": {"toInt": True}}, "name": {"kind": "string", "default": "Example"}},
+            "count": {"kind": "int", "coerce": {"from": "string"}}, "name": {"kind": "string", "default": "Example"}},
             "required": ["count", "name"], "unknownKeys": unknown})
     case("demo-normalized", lambda body: demo_object(body, "strip"))
     case("demo-unknown-denied", lambda body: demo_object(body, "reject"), 400)
