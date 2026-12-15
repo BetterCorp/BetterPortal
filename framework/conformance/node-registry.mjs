@@ -79,5 +79,7 @@ export function registryRequest(body) {
     const declaration = manifestSchema.parse(body.declaration);
     const manifest = PluginManifestSchema.parse(buildManifestFromRegistry(registry, { version: declaration.version }, declaration));
     return { status: 200, schema: BpSchemaOutputSchema.parse(buildBpSchema(registry, manifest)) };
-  } catch { return { status: 400 }; }
+  } catch (error) {
+    return { status: 400, error: error instanceof Error ? error.message : String(error) };
+  }
 }
