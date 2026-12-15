@@ -21,7 +21,18 @@ import {
   type PostgresStorageOptions
 } from "./core.js";
 
-import { assembleConfig, changedEntityKeys, entityClaims, entityReferences, keyOf, splitConfig, type ConfigEntity, type ConfigEntityRow } from "./entities.js";
+import { assembleConfig, changedEntityKeys, entityClaims, entityKey, entityReferences, keyOf, splitConfig, type ConfigEntity, type ConfigEntityRow } from "./entities.js";
+
+function manifestKeys(registry: BetterPortalConfig, ids: Set<string>): Set<string> {
+  const keys = new Set(ids);
+  for (const id of ids) {
+    const pluginId = getServicePluginId(registry, id);
+    if (pluginId) keys.add(pluginId);
+    const activation = registry.sharedServiceActivations.find(candidate => candidate.id === id);
+    if (activation) keys.add(activation.sharedServiceId);
+  }
+  return keys;
+}
 
 interface ConfigSnapshot {
   config: BetterPortalConfig;
@@ -262,13 +273,7 @@ export class PostgresStorage extends BaseStorage {
       for (const app of registry.apps) if (selected.has(app.id)) {
         for (const id of getAvailableServiceInstanceIdsForApp(registry, app)) serviceIds.add(id);
       }
-      for (const id of [...serviceIds]) {
-        const pluginId = getServicePluginId(registry, id);
-        if (pluginId) serviceIds.add(pluginId);
-        const activation = registry.sharedServiceActivations.find(candidate => candidate.id === id);
-        if (activation) serviceIds.add(activation.sharedServiceId);
-      }
-      return [...serviceIds];
+      return [...manifestKeys(registry, serviceIds)];
     };
     const snapshot = await this.transaction("begin isolation level repeatable read read only", budget,
       client => this.readSnapshot(client, true, undefined, true, selectApps, selectManifests));
@@ -347,20 +352,36 @@ export class PostgresStorage extends BaseStorage {
           }
         }
       }
-      // PVE approvals are decisions over both concrete manifests. Fence those
-      // reads without persisting foreign keys: credential rotation may evict a
-      // cache while retaining an existing binding.
+      // Candidate uniqueness depends on every available provider, including
+      // absent cache entries and the fallback keys used by metadata reads.
+      // Keep these dependencies transaction-local so rotation can evict caches.
+      const approvals = new Map<string, BetterPortalConfig["previewEnvironmentDeployments"][number]>();
       for (const key of changed) {
         const entity = proposed.get(key);
         if (entity?.kind !== "bindings" || !entity.value.enabled) continue;
-        if (!parsed.previewEnvironmentDeployments.some(deployment =>
-          deployment.appId === entity.value.appId && deployment.tenantId === entity.value.tenantId)) continue;
-        for (const serviceId of [entity.value.sourceServiceId, entity.value.targetServiceId]) {
-          const ref = JSON.stringify(["manifestCache", serviceId]);
-          dependencies.add(ref);
-          if (!locks.has(ref)) locks.set(ref, false);
+        const deployment = parsed.previewEnvironmentDeployments.find(candidate =>
+          candidate.appId === entity.value.appId && candidate.tenantId === entity.value.tenantId);
+        if (!deployment) continue;
+        dependencies.add(entityKey("manifestCache", entity.value.sourceServiceId));
+        dependencies.add(entityKey("manifestCache", entity.value.targetServiceId));
+        if (approvals.has(deployment.id)) continue;
+        approvals.set(deployment.id, deployment);
+        const { tenantId, appId } = deployment;
+        // Registration writers already take a shared tenant lock. Serialize
+        // membership changes with this decision, including new registrations.
+        locks.set(entityKey("tenants", tenantId), true);
+        dependencies.add(entityKey("previewEnvironmentDeployments", deployment.id));
+        const tenant = parsed.tenants.find(candidate => candidate.id === tenantId);
+        for (const id of tenant?.activatedPlatformServices ?? []) dependencies.add(entityKey("platformServices", id));
+        for (const activation of parsed.sharedServiceActivations) {
+          if (activation.tenantId === tenantId && (!activation.appId || activation.appId === appId)) {
+            dependencies.add(entityKey("sharedServiceCatalog", activation.sharedServiceId));
+          }
         }
+        const available = getAvailableServiceInstanceIdsForApp(parsed, { id: appId, tenantId });
+        for (const id of manifestKeys(parsed, available)) dependencies.add(entityKey("manifestCache", id));
       }
+      for (const ref of dependencies) if (!locks.has(ref)) locks.set(ref, false);
       for (const appId of appChanges) {
         locks.set(JSON.stringify(["apps", appId]), true);
         for (const app of [oldApps.get(appId), nextApps.get(appId)]) if (app) {
@@ -379,6 +400,17 @@ export class PostgresStorage extends BaseStorage {
           ordered.map(([, exclusive]) => exclusive)]);
       }
       const current = await this.readSnapshot(client);
+      // Include registrations first seen after the original snapshot. The
+      // tenant lock prevents further inserts while revisions are compared.
+      for (const deployment of approvals.values()) {
+        for (const entities of [baseline.entities, current.entities]) {
+          for (const [key, entity] of entities) {
+            if (entity.value.tenantId !== deployment.tenantId) continue;
+            if (entity.kind === "tenantServices" || (entity.kind === "sharedServiceActivations"
+              && (!entity.value.appId || entity.value.appId === deployment.appId))) dependencies.add(key);
+          }
+        }
+      }
       for (const key of new Set([...changed, ...dependencies])) {
         const expected = baseline.revisions.get(key) ?? 0;
         const actual = current.revisions.get(key) ?? 0;

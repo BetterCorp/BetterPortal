@@ -24,7 +24,7 @@ function projectionNode(node, reference) {
     && (Object.hasOwn(value, "inner") !== Object.hasOwn(value, "schema"));
   // The checked shape chooses only redundant wrapper depth. Never copy its
   // constraints/defaults or discard decorated wrappers from the source schema.
-  if (reference.kind === "optional") {
+  if (node.kind === "optional" && reference.kind === "optional") {
     const wanted = depth(reference);
     while (depth(node) > wanted && bareOptional(node) && bareOptional(child(node))) node = child(node);
     while (depth(node) < wanted) node = { kind: "optional", inner: node };
