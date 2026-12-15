@@ -200,11 +200,11 @@ for (const [name, exported] of [...names].sort(([a], [b]) => a.localeCompare(b))
   if (check) {
     const checked = await readFile(target, "utf8");
     if (checked !== content) {
-      const expectedLines = checked.split("\\n");
-      const generatedLines = content.split("\\n");
+      const expectedLines = checked.split("\n");
+      const generatedLines = content.split("\n");
       const line = Math.max(0, expectedLines.findIndex((value, index) => value !== generatedLines[index]));
-      throw new Error(`Stale contract: ${fileURLToPath(target)} at line ${line + 1}\\n`
-        + `checked:   ${expectedLines[line]}\\ngenerated: ${generatedLines[line]}`);
+      throw new Error(`Stale contract: ${fileURLToPath(target)} at line ${line + 1}\n`
+        + `checked:   ${expectedLines[line]}\ngenerated: ${generatedLines[line]}`);
     }
   } else await writeFile(target, content);
 }
