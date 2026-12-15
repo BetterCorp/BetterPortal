@@ -1,5 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import * as av from "anyvali";
+import { stableContractDocument } from "./schema-projection.mjs";
 
 const file = new URL("schema-cases.json", import.meta.url);
 // Keep native integer fixtures exact when Node rewrites the shared corpus.
@@ -20,7 +21,7 @@ const fixtures = {
 for (const scenario of cases) {
   const schema = fixtures[scenario.id];
   if (!schema) continue;
-  scenario.document = av.exportSchema(schema);
+  scenario.document = stableContractDocument(av.exportSchema(schema), scenario.document);
   // Independently prove the intended semantics using native schema authoring.
   const action = scenario.action;
   const input = JSON.parse(JSON.stringify(scenario.input));
