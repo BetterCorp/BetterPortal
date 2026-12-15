@@ -295,13 +295,88 @@ test("registry installation accepts a matching plugin and exact version", async 
   }
 });
 
-test("frozen legacy locks reject a cached contract with a different pinned version", async () => {
+test("exact-version short-name resolution retains catalog plugin identity without a reference header", async (t) => {
+  for (const pluginId of ["org.example.other", "org.example.settings"]) {
+    const root = mkdtempSync(join(tmpdir(), "bp-client-catalog-"));
+    const previousCwd = process.cwd();
+    let restore: (() => void) | undefined;
+    try {
+      writeFileSync(join(root, "package.json"), JSON.stringify({ name: "consumer", version: "1.0.0" }));
+      const catalog = contract();
+      catalog.manifest.pluginId = "org.example.settings";
+      catalog.manifest.version = "1.2.4";
+      const exact = contract();
+      exact.manifest.pluginId = pluginId;
+      const urls: string[] = [];
+      const mock = t.mock.method(globalThis, "fetch", async url => {
+        urls.push(String(url));
+        return urls.length === 1
+          ? Response.json([{ registryRef: "betterportal/config", contract: catalog, versions: ["1.2.3", "1.2.4"] }])
+          : Response.json(exact); // No BP-Registry-Ref: identity must come from the catalog.
+      });
+      restore = () => mock.mock.restore();
+      process.chdir(root);
+      if (pluginId === catalog.manifest.pluginId) {
+        const installed = await installClient("config@1.2.3", { registryUrl: "https://chosen-registry.test" });
+        assert.equal(installed.pluginId, pluginId);
+      } else {
+        await assert.rejects(installClient("config@1.2.3", { registryUrl: "https://chosen-registry.test" }), /identity or version changed/);
+        for (const file of ["betterportal.json", "betterportal.lock.json", ".betterportal", "src"]) {
+          assert.equal(existsSync(join(root, file)), false);
+        }
+      }
+      assert.deepEqual(urls, ["https://chosen-registry.test/v1/packages?name=config",
+        "https://chosen-registry.test/v1/packages/betterportal/config/1.2.3/schema.json"]);
+    } finally {
+      restore?.();
+      process.chdir(previousCwd);
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+});
+
+test("legacy frozen and non-frozen caches apply native short-name identity rules", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => { throw new Error("Cached sync must not fetch"); });
+  for (const frozen of [false, true]) {
+    for (const [registryRef, pluginId, lockedPluginId, valid] of [
+      ["betterportal/reports", "org.example.reports", "org.example.reports", false],
+      ["betterportal/config", "org.example.reports", "org.example.reports", true],
+      ["betterportal/reports", "org.example.config", "org.example.config", true],
+      ["betterportal/config", "org.example.other", "org.example.config", false]
+    ] as const) {
+      const root = mkdtempSync(join(tmpdir(), "bp-client-cache-identity-"));
+      const previousCwd = process.cwd();
+      try {
+        writeFileSync(join(root, "package.json"), JSON.stringify({ name: "consumer", version: "1.0.0" }));
+        writeFileSync(join(root, "betterportal.json"), JSON.stringify({ dependencies: { config: "config" } }));
+        const value = contract();
+        value.manifest.pluginId = pluginId;
+        writeFileSync(join(root, "betterportal.lock.json"), JSON.stringify({ dependencies: { config: {
+          registryRef, pluginId: lockedPluginId, version: value.manifest.version, digest: contractDigest(value)
+        } } }));
+        const cache = join(root, ".betterportal", "contracts", lockedPluginId);
+        mkdirSync(cache, { recursive: true });
+        writeFileSync(join(cache, `${value.manifest.version}.json`), JSON.stringify(value));
+        process.chdir(root);
+        if (valid) assert.equal((await syncClients({ frozen, registryOnly: true })).length, 1);
+        else await assert.rejects(syncClients({ frozen, registryOnly: true }), /identity or version changed/);
+        assert.equal(existsSync(join(root, "src", ".bp-generated", "clients", "config.ts")), valid);
+      } finally {
+        process.chdir(previousCwd);
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  }
+});
+
+test("frozen legacy locks enforce the configured pin even when cache and lock agree", async () => {
   const root = mkdtempSync(join(tmpdir(), "bp-client-frozen-"));
   const previousCwd = process.cwd();
   try {
     writeFileSync(join(root, "package.json"), JSON.stringify({ name: "consumer", version: "1.0.0" }));
     writeFileSync(join(root, "betterportal.json"), JSON.stringify({ dependencies: { config: "betterportal/config@1.2.3" } }));
     const value = contract();
+    value.manifest.version = "1.2.4";
     writeFileSync(join(root, "betterportal.lock.json"), JSON.stringify({ dependencies: { config: {
       registryRef: "betterportal/config", pluginId: value.manifest.pluginId, version: "1.2.4", digest: contractDigest(value)
     } } }));
@@ -311,6 +386,9 @@ test("frozen legacy locks reject a cached contract with a different pinned versi
     process.chdir(root);
     await assert.rejects(syncClients({ frozen: true, registryOnly: true }), /identity or version changed/);
     assert.equal(existsSync(join(root, "src")), false);
+    writeFileSync(join(root, "betterportal.json"), JSON.stringify({ dependencies: { config: "betterportal/config@1.2.4" } }));
+    assert.equal((await syncClients({ frozen: true, registryOnly: true })).length, 1,
+      "the same cache and lock must succeed when the configured pin agrees");
   } finally {
     process.chdir(previousCwd);
     rmSync(root, { recursive: true, force: true });

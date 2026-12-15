@@ -46,7 +46,19 @@ export function stableContractDocument(document) {
     const output = Object.fromEntries(Object.entries(node).map(([key, value]) => [Object.hasOwn(aliases, key) ? aliases[key] : key, value]));
     switch (output.kind) {
       case "optional": case "nullable": output.inner = visit(output.inner); break;
-      case "record": output.valueSchema = visit(output.valueSchema); break;
+      case "record":
+        output.valueSchema = visit(output.valueSchema);
+        if (Object.hasOwn(output, "keys") && Object.hasOwn(output, "keySchema")) {
+          throw new Error("Ambiguous record schema fields: keys, keySchema");
+        }
+        // JSON object keys are strings already. Preserve constrained key schemas;
+        // only an explicit, otherwise empty string schema equals the old default.
+        for (const key of ["keys", "keySchema"]) {
+          if (!Object.hasOwn(output, key)) continue;
+          output[key] = visit(output[key]);
+          if (output[key].kind === "string" && Object.keys(output[key]).length === 1) delete output[key];
+        }
+        break;
       case "array": if (output.items) output.items = visit(output.items); break;
       case "tuple": output.items = output.items.map(visit); break;
       case "object":

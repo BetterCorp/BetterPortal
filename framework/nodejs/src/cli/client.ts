@@ -105,7 +105,7 @@ function nestedPackageRoots(root: string): string[] {
   return result;
 }
 
-function matches(candidate: ContractCandidate, selector: DependencySelector): boolean {
+function matches(candidate: Pick<ContractCandidate, "registryRef" | "contract">, selector: DependencySelector): boolean {
   if (selector.pluginId && candidate.contract.manifest.pluginId !== selector.pluginId) return false;
   if (selector.registryRef && candidate.registryRef !== selector.registryRef) return false;
   if (selector.shortName) {
@@ -151,7 +151,7 @@ async function fetchRegistry(selector: DependencySelector, registryUrl?: string)
       throw new Error(`Registry returned a different package reference for ${selector.raw}`);
     }
     if (selector.version && selector.version !== "latest") {
-      return fetchRegistry({ ...selector, registryRef: resolved.registryRef }, registryUrl);
+      return fetchRegistry({ ...selector, registryRef: resolved.registryRef, pluginId: resolved.contract.manifest.pluginId }, registryUrl);
     }
     assertDependencyIdentity(resolved.contract, selector);
     return { registryRef: resolved.registryRef, contract: resolved.contract };
@@ -170,7 +170,7 @@ async function fetchRegistry(selector: DependencySelector, registryUrl?: string)
 function assertDependencyIdentity(contract: BpSchemaOutput, selector: DependencySelector, locked?: LockedDependency): void {
   if ((selector.pluginId && contract.manifest.pluginId !== selector.pluginId)
     || (selector.version && selector.version !== "latest" && contract.manifest.version !== selector.version)
-    || (locked && selector.registryRef && locked.registryRef !== selector.registryRef)
+    || (locked && !matches({ registryRef: locked.registryRef, contract }, selector))
     || (locked && (contract.manifest.pluginId !== locked.pluginId || contract.manifest.version !== locked.version))) {
     throw new Error(`Dependency identity or version changed: ${selector.raw}`);
   }
@@ -430,7 +430,7 @@ export async function syncClients(options: { registryOnly?: boolean; frozen?: bo
       if (`sha256:${createHash("sha256").update(data).digest("hex")}` !== locked.digest) throw new Error(`Frozen dependency changed: ${alias}`);
       const contract = readContract(cached);
       if (contract.manifest.pluginId !== locked.pluginId || contract.manifest.version !== locked.version
-        || !matches({ root: packageDir, registryRef: locked.registryRef, file: cached, contract }, selector)
+        || !matches({ registryRef: locked.registryRef, contract }, selector)
         || selector.version && selector.version !== "latest" && selector.version !== locked.version) {
         throw new Error(`Frozen dependency identity or version changed: ${alias}`);
       }
@@ -447,8 +447,10 @@ export async function syncClients(options: { registryOnly?: boolean; frozen?: bo
     else {
       const locked = lock.dependencies[alias];
       const cached = locked && path.join(packageDir, ".betterportal", "contracts", locked.pluginId, `${locked.version}.json`);
-      if (cached && fs.existsSync(cached)) contract = readContract(cached);
-      else {
+      if (cached && fs.existsSync(cached)) {
+        contract = readContract(cached);
+        assertDependencyIdentity(contract, selector, locked);
+      } else {
         if (options.frozen) throw new Error(`Frozen dependency is not cached: ${alias}`);
         contract = (await fetchRegistry(selector, options.registryUrl)).contract;
         cacheContract(packageDir, contract);

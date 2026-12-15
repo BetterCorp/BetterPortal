@@ -65,7 +65,7 @@ test("canonical auth wrapper exports serialize exactly as the checked auth contr
   assert.ok(canonical.root.properties.elevation.schema, "normalization must not mutate SDK exports");
 });
 
-test("installed SDK and built auth schema match the checked contract", async t => {
+test("installed SDK and built auth/app schemas match the checked contracts", async t => {
   let sdk;
   try { sdk = await import("anyvali"); }
   catch (error) {
@@ -73,9 +73,47 @@ test("installed SDK and built auth schema match the checked contract", async t =
     t.skip("AnyVali dependency is not installed");
     return;
   }
-  const { ApiAuthRequirementSchema } = await import("../nodejs/lib/contracts/route.js");
-  const expected = readFileSync(new URL("contracts/ApiAuthRequirementSchema.json", import.meta.url), "utf8");
-  assert.equal(JSON.stringify(stableContractDocument(sdk.exportSchema(ApiAuthRequirementSchema, "portable")), null, 2) + "\n", expected);
+  for (const [file, name] of [["route", "ApiAuthRequirementSchema"], ["binding", "AppSchema"]]) {
+    const module = await import(`../nodejs/lib/contracts/${file}.js`);
+    const expected = readFileSync(new URL(`contracts/${name}.json`, import.meta.url), "utf8");
+    assert.equal(JSON.stringify(stableContractDocument(sdk.exportSchema(module[name], "portable")), null, 2) + "\n", expected, name);
+  }
+});
+
+test("app records with explicit unconstrained string keys retain the checked portable representation", () => {
+  const expected = readFileSync(new URL("contracts/AppSchema.json", import.meta.url), "utf8");
+  for (const key of ["keys", "keySchema"]) {
+    const canonical = JSON.parse(expected);
+    const fragments = canonical.root.properties.fragments;
+    canonical.root.properties.fragments = {
+      kind: fragments.kind, [key]: { kind: "string" }, values: fragments.valueSchema, default: fragments.default
+    };
+    assert.equal(JSON.stringify(stableContractDocument(canonical), null, 2) + "\n", expected);
+    assert.deepEqual(canonical.root.properties.fragments[key], { kind: "string" });
+  }
+});
+
+test("record key constraints and schema-shaped payloads survive normalization", () => {
+  assert.throws(() => stableContractDocument({ root: {
+    kind: "record", keys: { kind: "string" }, keySchema: { kind: "string", minLength: 1 }, values: { kind: "string" }
+  } }), /Ambiguous record schema fields/);
+  for (const key of ["keys", "keySchema"]) {
+    for (const keys of [
+      { kind: "string", pattern: "^[a-z]+$" },
+      { kind: "string", minLength: 1 },
+      { kind: "string", metadata: { sensitive: true } },
+      { kind: "enum", values: ["read", "update"] }
+    ]) {
+      const data = { kind: "record", [key]: { kind: "string" }, values: { kind: "string" } };
+      const root = { kind: "record", [key]: keys, values: { kind: "string" }, default: data, metadata: data };
+      const normalized = stableContractDocument({ root });
+      assert.deepEqual(normalized.root[key], keys);
+      assert.deepEqual(normalized.root.default, data);
+      assert.deepEqual(normalized.root.metadata, data);
+    }
+    const root = { kind: "object", properties: { [key]: { kind: "string" } }, required: [key], unknownKeys: "reject" };
+    assert.deepEqual(stableContractDocument({ root }).root, root);
+  }
 });
 
 test("normalization preserves every checked contract byte for byte", () => {
