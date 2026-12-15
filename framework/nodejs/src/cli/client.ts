@@ -290,12 +290,12 @@ export function emitTypeScriptClient(_alias: string, contract: BpSchemaOutput): 
     "    if (value === undefined || value === null) continue;",
     "    for (const item of Array.isArray(value) ? value : [value]) url.searchParams.append(name, String(item));",
     "  }",
-    "  const token = [REDACTED]
+    "  const token = typeof runtime.token === 'function' ? await runtime.token() : runtime.token;",
     "  const runtimeHeaders = typeof runtime.headers === 'function' ? await runtime.headers() : runtime.headers;",
     "  const response = await (runtime.fetch ?? globalThis.fetch)(url, {",
     "    method,",
     "    redirect: 'error',",
-    "    headers: { Accept: 'application/json', ...(input.body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: [REDACTED]
+    "    headers: { Accept: 'application/json', ...(input.body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(runtimeHeaders ?? {}), ...(input.headers ?? {}) },",
     "    ...(input.body === undefined ? {} : { body: JSON.stringify(input.body) })",
     "  });",
     "  if (!response.ok) throw new Error(`BetterPortal request failed: ${response.status}`);",
