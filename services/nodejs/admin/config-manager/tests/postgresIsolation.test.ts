@@ -48,10 +48,16 @@ async function database(t: TestContext, config = fixture()) {
   const makeStore = () => { const store = new PostgresStorage({ backend: "postgres", connectionString: scopedUrl }); stores.push(store); return store; };
   return { pool, makeStore, config };
 }
-function previewConnectionFixture() {
+function previewConnectionFixture(withAlternate = false) {
   const config = fixture(), sourceTenant = config.tenants[0], sourceApp = config.apps[0];
   sourceApp.routes.push({ id: uuidv7(), path: '/owner', serviceId: sourceTenant.services[1].id,
     viewId: 'home', operations: ['home.view'], enabled: true });
+  if (withAlternate) {
+    const alternate = { ...sourceTenant.services[1], id: uuidv7(), serviceId: 'org.example.alternate',
+      hostname: 'https://alternate.tenant0.example', apiKeyHash: 'test-alternate' };
+    sourceTenant.services.push(alternate);
+    sourceApp.routes.push({ ...sourceApp.routes[1], id: uuidv7(), path: '/alternate', serviceId: alternate.id });
+  }
   const { group } = createPreviewGroup(config, { name: 'Synthetic previews', sourceTenantId: sourceTenant.id,
     sourceAppId: sourceApp.id, expiresInDays: 7 });
   const { deployment } = provisionPreviewDeployment(config, group.id, { key: 'synthetic', hostname: 'preview.example',
@@ -90,6 +96,28 @@ pgTest("concurrent automatic preview connections retry on a fresh policy revisio
   assert.equal(reconcilePreviewConnections(restored, deployment.id), false);
   assert.equal(restored.m2m.grants.length, 0);
 });
+
+for (const missing of [false, true]) {
+  pgTest(`preview approval retries when another provider manifest is ${missing ? "inserted" : "updated"}`, async t => {
+    const { config, deployment, source, target } = previewConnectionFixture(true);
+    const alternate = deployment.services.find(service => service.serviceId === "org.example.alternate")!;
+    if (missing) config.manifestCache = config.manifestCache.filter(row => row.serviceId !== alternate.instanceId);
+    const { makeStore } = await database(t, config);
+    const a = makeStore(), b = makeStore();
+    const stale = await a.loadMetadataConfig(source.instanceId);
+    assert.equal(reconcilePreviewConnections(stale, deployment.id), true);
+    const update = await b.loadMetadataConfig(alternate.instanceId);
+    const provider = update.manifestCache.find(row => row.serviceId === target.instanceId)!;
+    update.manifestCache = update.manifestCache.filter(row => row.serviceId !== alternate.instanceId);
+    update.manifestCache.push({ ...structuredClone(provider), serviceId: alternate.instanceId });
+    await b.saveConfig(update);
+    await assert.rejects(a.saveConfig(stale), ConfigRevisionConflictError);
+    const fresh = await a.loadMetadataConfig(source.instanceId);
+    assert.equal(reconcilePreviewConnections(fresh, deployment.id), false);
+    assert.equal(fresh.m2m.bindings.length, 0);
+    assert.equal(fresh.m2m.grants.length, 0);
+  });
+}
 
 for (const removed of ["source request", "target contract"] as const) {
   pgTest(`automatic preview approval retries when its ${removed} changes before save`, async t => {

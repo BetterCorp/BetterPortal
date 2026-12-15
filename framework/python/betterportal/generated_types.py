@@ -1,4 +1,4 @@
-# Generated from AnyVali documents; do not edit. SHA256: d8fc6d8f9d1744671ff38d6041e931228463b83bb85d945948d10d33c2fb5d3e
+# Generated from AnyVali documents; do not edit. SHA256: 0cf4dfd69a3eebc0f30fb84aec99e5b7c214e712d99813eaf7fcb5622363e3c1
 from __future__ import annotations
 from typing import Any, Literal, NoReturn, TypeAlias, Union
 from typing_extensions import NotRequired, Required, TypedDict
@@ -3048,19 +3048,69 @@ ScopedApp = TypedDict('ScopedApp', {
     'hostnames': Required['list[str]'],
     'originOverrides': Required['list[str]'],
     'refererOverrides': Required['list[str]'],
-    'themeConfig': Required['BetterPortalThemeConfig'],
+    'themeConfig': Required['ScopedAppThemeconfig'],
     'defaultRoute': Required['str'],
-    'seo': NotRequired['BetterPortalSeoConfig'],
-    'routes': Required['list[BetterPortalRouteMount]'],
+    'seo': NotRequired['ScopedAppSeo'],
+    'routes': Required['list[ScopedAppRoutesItem]'],
     'menu': Required['list[ScopedAppMenuItem]'],
-    'slots': Required['list[BetterPortalSlotAssignment]'],
-    'fragments': Required['dict[str, list[BetterPortalFragmentAssignment]]'],
+    'slots': Required['list[ScopedAppSlotsItem]'],
+    'fragments': Required['dict[str, list[ScopedAppFragmentsItemItem]]'],
     'shellFragments': Required['dict[str, dict[str, BetterPortalShellFragmentSetting]]'],
-    'auth': NotRequired['AppAuthConfig'],
+    'auth': NotRequired['ScopedAppAuth'],
     'managementAuthServiceOrigins': NotRequired['dict[str, str]'],
     'shell': NotRequired['ScopedAppShell'],
     'appRoutes': NotRequired['list[BetterPortalRouteMount]'],
     'appFragments': NotRequired['dict[str, list[BetterPortalFragmentAssignment]]'],
+})
+
+ScopedAppAuth = TypedDict('ScopedAppAuth', {
+    'serviceId': Required['str'],
+    'provider': NotRequired['Union[DefaultAuthProviderConfig, ScopedAppAuthProviderVariant2]'],
+    'roleAuthority': NotRequired['AuthRoleAuthority'],
+    'loginViewId': NotRequired['str'],
+    'logoutViewId': NotRequired['str'],
+    'refreshViewId': NotRequired['str'],
+    'redirects': NotRequired['ScopedAppAuthRedirects'],
+    'expectedIssuer': Required['str'],
+    'expectedAudience': Required['str'],
+    'jwksUri': Required['str'],
+    'publicKeys': NotRequired['PublicJwks'],
+    'roles': Required['list[ScopedAppAuthRolesItem]'],
+})
+
+ScopedAppAuthProviderVariant2 = TypedDict('ScopedAppAuthProviderVariant2', {
+    'kind': Required["Literal['authress.io']"],
+    'roleClaimPath': Required['str'],
+    'subjectClaimPath': Required['str'],
+    'nameClaimPath': NotRequired['str'],
+    'emailClaimPath': NotRequired['str'],
+    'pictureClaimPath': NotRequired['str'],
+})
+
+ScopedAppAuthRedirects = TypedDict('ScopedAppAuthRedirects', {
+    'afterLogin': NotRequired['AppAuthViewReference'],
+    'afterLogout': NotRequired['AppAuthViewReference'],
+})
+
+ScopedAppAuthRolesItem = TypedDict('ScopedAppAuthRolesItem', {
+    'id': Required['str'],
+    'title': Required['str'],
+    'description': NotRequired['str'],
+    'permissions': Required['list[AppAuthPermissionGrant]'],
+})
+
+ScopedAppFragmentsItemItem = TypedDict('ScopedAppFragmentsItemItem', {
+    'resolvedPolicy': NotRequired['ScopedAppFragmentsItemItemResolvedpolicy'],
+    'serviceId': Required['str'],
+    'fragmentId': Required['str'],
+    'targetPath': Required['str'],
+    'enabled': Required['bool'],
+})
+
+ScopedAppFragmentsItemItemResolvedpolicy = TypedDict('ScopedAppFragmentsItemItemResolvedpolicy', {
+    'viewId': Required['str'],
+    'operationId': Required['str'],
+    'auth': Required['ScopedAppRoutesItemResolvedauthItemAuth'],
 })
 
 ScopedAppInput = TypedDict('ScopedAppInput', {
@@ -3072,19 +3122,69 @@ ScopedAppInput = TypedDict('ScopedAppInput', {
     'hostnames': Required['list[str]'],
     'originOverrides': NotRequired['list[str]'],
     'refererOverrides': NotRequired['list[str]'],
-    'themeConfig': NotRequired['BetterPortalThemeConfigInput'],
+    'themeConfig': NotRequired['ScopedAppInputThemeconfig'],
     'defaultRoute': NotRequired['str'],
-    'seo': NotRequired['BetterPortalSeoConfigInput'],
-    'routes': NotRequired['list[BetterPortalRouteMountInput]'],
+    'seo': NotRequired['ScopedAppInputSeo'],
+    'routes': NotRequired['list[ScopedAppInputRoutesItem]'],
     'menu': NotRequired['list[ScopedAppInputMenuItem]'],
-    'slots': NotRequired['list[BetterPortalSlotAssignmentInput]'],
-    'fragments': NotRequired['dict[str, list[BetterPortalFragmentAssignmentInput]]'],
+    'slots': NotRequired['list[ScopedAppInputSlotsItem]'],
+    'fragments': NotRequired['dict[str, list[ScopedAppInputFragmentsItemItem]]'],
     'shellFragments': NotRequired['dict[str, dict[str, BetterPortalShellFragmentSettingInput]]'],
-    'auth': NotRequired['AppAuthConfigInput'],
+    'auth': NotRequired['ScopedAppInputAuth'],
     'managementAuthServiceOrigins': NotRequired['dict[str, str]'],
     'shell': NotRequired['ScopedAppInputShell'],
     'appRoutes': NotRequired['list[BetterPortalRouteMountInput]'],
     'appFragments': NotRequired['dict[str, list[BetterPortalFragmentAssignmentInput]]'],
+})
+
+ScopedAppInputAuth = TypedDict('ScopedAppInputAuth', {
+    'serviceId': Required['str'],
+    'provider': NotRequired['Union[DefaultAuthProviderConfigInput, ScopedAppInputAuthProviderVariant2]'],
+    'roleAuthority': NotRequired['AuthRoleAuthorityInput'],
+    'loginViewId': NotRequired['str'],
+    'logoutViewId': NotRequired['str'],
+    'refreshViewId': NotRequired['str'],
+    'redirects': NotRequired['ScopedAppInputAuthRedirects'],
+    'expectedIssuer': Required['str'],
+    'expectedAudience': Required['str'],
+    'jwksUri': Required['str'],
+    'publicKeys': NotRequired['PublicJwksInput'],
+    'roles': NotRequired['list[ScopedAppInputAuthRolesItem]'],
+})
+
+ScopedAppInputAuthProviderVariant2 = TypedDict('ScopedAppInputAuthProviderVariant2', {
+    'kind': Required["Literal['authress.io']"],
+    'roleClaimPath': NotRequired['str'],
+    'subjectClaimPath': NotRequired['str'],
+    'nameClaimPath': NotRequired['str'],
+    'emailClaimPath': NotRequired['str'],
+    'pictureClaimPath': NotRequired['str'],
+})
+
+ScopedAppInputAuthRedirects = TypedDict('ScopedAppInputAuthRedirects', {
+    'afterLogin': NotRequired['AppAuthViewReferenceInput'],
+    'afterLogout': NotRequired['AppAuthViewReferenceInput'],
+})
+
+ScopedAppInputAuthRolesItem = TypedDict('ScopedAppInputAuthRolesItem', {
+    'id': Required['str'],
+    'title': Required['str'],
+    'description': NotRequired['str'],
+    'permissions': NotRequired['list[AppAuthPermissionGrantInput]'],
+})
+
+ScopedAppInputFragmentsItemItem = TypedDict('ScopedAppInputFragmentsItemItem', {
+    'resolvedPolicy': NotRequired['ScopedAppInputFragmentsItemItemResolvedpolicy'],
+    'serviceId': Required['str'],
+    'fragmentId': Required['str'],
+    'targetPath': Required['str'],
+    'enabled': NotRequired['bool'],
+})
+
+ScopedAppInputFragmentsItemItemResolvedpolicy = TypedDict('ScopedAppInputFragmentsItemItemResolvedpolicy', {
+    'viewId': Required['str'],
+    'operationId': Required['str'],
+    'auth': Required['ScopedAppInputRoutesItemResolvedauthItemAuth'],
 })
 
 ScopedAppInputMenuItem = TypedDict('ScopedAppInputMenuItem', {
@@ -3567,10 +3667,115 @@ ScopedAppInputMenuItemChildrenItemChildrenItemChildrenItemChildrenItemChildrenIt
     'children': NotRequired['list[NoReturn]'],
 })
 
+ScopedAppInputRoutesItem = TypedDict('ScopedAppInputRoutesItem', {
+    'id': Required['str'],
+    'kind': NotRequired["Literal['page', 'api']"],
+    'path': Required['str'],
+    'serviceId': Required['str'],
+    'viewId': Required['str'],
+    'servicePathVariant': NotRequired['str'],
+    'fixedParams': NotRequired['dict[str, str]'],
+    'resolvedAuth': NotRequired['list[ScopedAppInputRoutesItemResolvedauthItem]'],
+    'authRequired': NotRequired['bool'],
+    'menuPermissions': NotRequired['list[BetterPortalRouteMountInputMenupermissionsItem]'],
+    'sitemap': NotRequired['ScopedAppInputRoutesItemSitemap'],
+    'robots': NotRequired['list[ScopedAppInputRoutesItemRobotsItem]'],
+    'targetPath': NotRequired['str'],
+    'resolvedServicePath': NotRequired['str'],
+    'resolvedMethods': NotRequired['list[HttpMethodInput]'],
+    'query': NotRequired['str'],
+    'title': NotRequired['str'],
+    'icon': NotRequired['str'],
+    'enabled': NotRequired['bool'],
+    'enablement': NotRequired["Literal['auto', 'enabled', 'disabled']"],
+    'operations': Required['list[str]'],
+    'menu': NotRequired['bool'],
+    'chrome': NotRequired['dict[str, Union[BetterPortalRouteChromeValueInput, list[str]]]'],
+})
+
+ScopedAppInputRoutesItemResolvedauthItem = TypedDict('ScopedAppInputRoutesItemResolvedauthItem', {
+    'operationId': Required['str'],
+    'method': Required['HttpMethodInput'],
+    'auth': Required['ScopedAppInputRoutesItemResolvedauthItemAuth'],
+})
+
+ScopedAppInputRoutesItemResolvedauthItemAuth = TypedDict('ScopedAppInputRoutesItemResolvedauthItemAuth', {
+    'required': NotRequired['bool'],
+    'elevation': NotRequired['ScopedAppInputRoutesItemResolvedauthItemAuthElevation'],
+    'callers': NotRequired['list[ApiCallerModeInput]'],
+    'permissions': NotRequired['list[ApiAuthRequirementInputPermissionsItem]'],
+})
+
+ScopedAppInputRoutesItemResolvedauthItemAuthElevation = TypedDict('ScopedAppInputRoutesItemResolvedauthItemAuthElevation', {
+    'minimum': Required["Literal['confirm', 'mfa']"],
+    'maxAgeSeconds': NotRequired['int'],
+})
+
+ScopedAppInputRoutesItemRobotsItem = TypedDict('ScopedAppInputRoutesItemRobotsItem', {
+    'userAgent': Required['str'],
+    'access': Required["Literal['allow', 'disallow']"],
+    'crawlDelaySeconds': NotRequired['int'],
+})
+
+ScopedAppInputRoutesItemSitemap = TypedDict('ScopedAppInputRoutesItemSitemap', {
+    'kind': Required["Literal['default', 'exclude', 'metadata', 'provider']"],
+    'lastModified': NotRequired['str'],
+    'changeFrequency': NotRequired["Literal['always', 'hourly', 'daily', 'weekly', 'monthly', 'yearly', 'never']"],
+    'priority': NotRequired['float'],
+})
+
+ScopedAppInputSeo = TypedDict('ScopedAppInputSeo', {
+    'visibility': NotRequired["Literal['auto', 'public', 'private']"],
+    'serviceFailure': NotRequired["Literal['known-routes', 'omit-service', 'error']"],
+    'serviceCache': NotRequired["Literal['none', '1h', '24h', '7d']"],
+    'canonicalOrigin': NotRequired['str'],
+})
+
 ScopedAppInputShell = TypedDict('ScopedAppInputShell', {
     'serviceId': Required['str'],
     'service': Required['str'],
     'renderer': Required['str'],
+})
+
+ScopedAppInputSlotsItem = TypedDict('ScopedAppInputSlotsItem', {
+    'slotId': Required['str'],
+    'serviceId': Required['str'],
+    'viewId': Required['str'],
+    'renderer': NotRequired['str'],
+    'enabled': NotRequired['bool'],
+})
+
+ScopedAppInputThemeconfig = TypedDict('ScopedAppInputThemeconfig', {
+    'brandName': NotRequired['str'],
+    'documentTitle': NotRequired['str'],
+    'lightLogoUrl': NotRequired['str'],
+    'darkLogoUrl': NotRequired['str'],
+    'faviconUrl': NotRequired['str'],
+    'mode': NotRequired["Literal['light', 'dark', 'system']"],
+    'bootstrap': NotRequired['ScopedAppInputThemeconfigBootstrap'],
+    'light': NotRequired['ScopedAppInputThemeconfigLight'],
+    'dark': NotRequired['ScopedAppInputThemeconfigLight'],
+})
+
+ScopedAppInputThemeconfigBootstrap = TypedDict('ScopedAppInputThemeconfigBootstrap', {
+    'primary': NotRequired['str'],
+    'secondary': NotRequired['str'],
+    'success': NotRequired['str'],
+    'info': NotRequired['str'],
+    'warning': NotRequired['str'],
+    'danger': NotRequired['str'],
+    'light': NotRequired['str'],
+    'dark': NotRequired['str'],
+})
+
+ScopedAppInputThemeconfigLight = TypedDict('ScopedAppInputThemeconfigLight', {
+    'background': NotRequired['str'],
+    'surface': NotRequired['str'],
+    'surfaceAlt': NotRequired['str'],
+    'text': NotRequired['str'],
+    'textSoft': NotRequired['str'],
+    'border': NotRequired['str'],
+    'accentSoft': NotRequired['str'],
 })
 
 ScopedAppMenuItem = TypedDict('ScopedAppMenuItem', {
@@ -4053,10 +4258,115 @@ ScopedAppMenuItemChildrenItemChildrenItemChildrenItemChildrenItemChildrenItemChi
     'children': Required['list[NoReturn]'],
 })
 
+ScopedAppRoutesItem = TypedDict('ScopedAppRoutesItem', {
+    'id': Required['str'],
+    'kind': Required["Literal['page', 'api']"],
+    'path': Required['str'],
+    'serviceId': Required['str'],
+    'viewId': Required['str'],
+    'servicePathVariant': NotRequired['str'],
+    'fixedParams': NotRequired['dict[str, str]'],
+    'resolvedAuth': NotRequired['list[ScopedAppRoutesItemResolvedauthItem]'],
+    'authRequired': NotRequired['bool'],
+    'menuPermissions': NotRequired['list[BetterPortalRouteMountMenupermissionsItem]'],
+    'sitemap': NotRequired['ScopedAppRoutesItemSitemap'],
+    'robots': NotRequired['list[ScopedAppRoutesItemRobotsItem]'],
+    'targetPath': NotRequired['str'],
+    'resolvedServicePath': NotRequired['str'],
+    'resolvedMethods': NotRequired['list[HttpMethod]'],
+    'query': NotRequired['str'],
+    'title': NotRequired['str'],
+    'icon': NotRequired['str'],
+    'enabled': Required['bool'],
+    'enablement': NotRequired["Literal['auto', 'enabled', 'disabled']"],
+    'operations': Required['list[str]'],
+    'menu': NotRequired['bool'],
+    'chrome': NotRequired['dict[str, Union[BetterPortalRouteChromeValue, list[str]]]'],
+})
+
+ScopedAppRoutesItemResolvedauthItem = TypedDict('ScopedAppRoutesItemResolvedauthItem', {
+    'operationId': Required['str'],
+    'method': Required['HttpMethod'],
+    'auth': Required['ScopedAppRoutesItemResolvedauthItemAuth'],
+})
+
+ScopedAppRoutesItemResolvedauthItemAuth = TypedDict('ScopedAppRoutesItemResolvedauthItemAuth', {
+    'required': Required['bool'],
+    'elevation': NotRequired['ScopedAppRoutesItemResolvedauthItemAuthElevation'],
+    'callers': Required['list[ApiCallerMode]'],
+    'permissions': Required['list[ApiAuthRequirementPermissionsItem]'],
+})
+
+ScopedAppRoutesItemResolvedauthItemAuthElevation = TypedDict('ScopedAppRoutesItemResolvedauthItemAuthElevation', {
+    'minimum': Required["Literal['confirm', 'mfa']"],
+    'maxAgeSeconds': NotRequired['int'],
+})
+
+ScopedAppRoutesItemRobotsItem = TypedDict('ScopedAppRoutesItemRobotsItem', {
+    'userAgent': Required['str'],
+    'access': Required["Literal['allow', 'disallow']"],
+    'crawlDelaySeconds': NotRequired['int'],
+})
+
+ScopedAppRoutesItemSitemap = TypedDict('ScopedAppRoutesItemSitemap', {
+    'kind': Required["Literal['default', 'exclude', 'metadata', 'provider']"],
+    'lastModified': NotRequired['str'],
+    'changeFrequency': NotRequired["Literal['always', 'hourly', 'daily', 'weekly', 'monthly', 'yearly', 'never']"],
+    'priority': NotRequired['float'],
+})
+
+ScopedAppSeo = TypedDict('ScopedAppSeo', {
+    'visibility': Required["Literal['auto', 'public', 'private']"],
+    'serviceFailure': Required["Literal['known-routes', 'omit-service', 'error']"],
+    'serviceCache': Required["Literal['none', '1h', '24h', '7d']"],
+    'canonicalOrigin': NotRequired['str'],
+})
+
 ScopedAppShell = TypedDict('ScopedAppShell', {
     'serviceId': Required['str'],
     'service': Required['str'],
     'renderer': Required['str'],
+})
+
+ScopedAppSlotsItem = TypedDict('ScopedAppSlotsItem', {
+    'slotId': Required['str'],
+    'serviceId': Required['str'],
+    'viewId': Required['str'],
+    'renderer': NotRequired['str'],
+    'enabled': Required['bool'],
+})
+
+ScopedAppThemeconfig = TypedDict('ScopedAppThemeconfig', {
+    'brandName': NotRequired['str'],
+    'documentTitle': NotRequired['str'],
+    'lightLogoUrl': NotRequired['str'],
+    'darkLogoUrl': NotRequired['str'],
+    'faviconUrl': NotRequired['str'],
+    'mode': Required["Literal['light', 'dark', 'system']"],
+    'bootstrap': Required['ScopedAppThemeconfigBootstrap'],
+    'light': Required['ScopedAppThemeconfigLight'],
+    'dark': Required['ScopedAppThemeconfigLight'],
+})
+
+ScopedAppThemeconfigBootstrap = TypedDict('ScopedAppThemeconfigBootstrap', {
+    'primary': NotRequired['str'],
+    'secondary': NotRequired['str'],
+    'success': NotRequired['str'],
+    'info': NotRequired['str'],
+    'warning': NotRequired['str'],
+    'danger': NotRequired['str'],
+    'light': NotRequired['str'],
+    'dark': NotRequired['str'],
+})
+
+ScopedAppThemeconfigLight = TypedDict('ScopedAppThemeconfigLight', {
+    'background': NotRequired['str'],
+    'surface': NotRequired['str'],
+    'surfaceAlt': NotRequired['str'],
+    'text': NotRequired['str'],
+    'textSoft': NotRequired['str'],
+    'border': NotRequired['str'],
+    'accentSoft': NotRequired['str'],
 })
 
 ScopedServiceConfig = TypedDict('ScopedServiceConfig', {
@@ -4065,7 +4375,7 @@ ScopedServiceConfig = TypedDict('ScopedServiceConfig', {
     'previewConfig': NotRequired['ScopedServiceConfigPreviewconfig'],
     'configManagement': NotRequired['ScopedServiceConfigConfigmanagement'],
     'managementOrigins': Required['list[str]'],
-    'tenants': Required['list[ScopedTenant]'],
+    'tenants': Required['list[ScopedServiceConfigConfigmanagementContextTenant]'],
     'configApps': NotRequired['list[ScopedServiceConfigConfigappsItem]'],
     'apps': Required['list[ScopedApp]'],
 })
@@ -4083,8 +4393,56 @@ ScopedServiceConfigConfigmanagement = TypedDict('ScopedServiceConfigConfigmanage
 })
 
 ScopedServiceConfigConfigmanagementContext = TypedDict('ScopedServiceConfigConfigmanagementContext', {
-    'tenant': Required['ScopedTenant'],
+    'tenant': Required['ScopedServiceConfigConfigmanagementContextTenant'],
     'app': Required['ScopedApp'],
+})
+
+ScopedServiceConfigConfigmanagementContextTenant = TypedDict('ScopedServiceConfigConfigmanagementContextTenant', {
+    'id': Required['str'],
+    'slug': Required['str'],
+    'title': Required['str'],
+    'active': Required['bool'],
+    'defaultRoleEnabled': NotRequired['bool'],
+    'branding': Required['ScopedServiceConfigConfigmanagementContextTenantBranding'],
+    'activatedPlatformServices': Required['list[str]'],
+    'services': Required['list[ScopedServiceConfigConfigmanagementContextTenantServicesItem]'],
+})
+
+ScopedServiceConfigConfigmanagementContextTenantBranding = TypedDict('ScopedServiceConfigConfigmanagementContextTenantBranding', {
+    'brandName': NotRequired['str'],
+    'logoUrl': NotRequired['str'],
+    'primaryColor': NotRequired['str'],
+    'secondaryColor': NotRequired['str'],
+})
+
+ScopedServiceConfigConfigmanagementContextTenantServicesItem = TypedDict('ScopedServiceConfigConfigmanagementContextTenantServicesItem', {
+    'id': Required['str'],
+    'hostname': Required['str'],
+    'publicKeyPem': NotRequired['str'],
+    'keyId': NotRequired['str'],
+    'authProvider': NotRequired['ScopedServiceConfigConfigmanagementContextTenantServicesItemAuthprovider'],
+    'capabilities': Required['list[str]'],
+    'title': NotRequired['str'],
+    'description': NotRequired['str'],
+    'deploymentMode': Required["Literal['bp-hosted', 'customer-hosted', 'third-party-saas', 'self-hosted', 'saas-managed']"],
+    'createdAt': Required['str'],
+    'lastSeenAt': NotRequired['str'],
+    'lastSyncAt': NotRequired['str'],
+    'enabled': Required['bool'],
+    'serviceId': NotRequired['str'],
+    'source': NotRequired["Literal['tenant', 'platform', 'shared']"],
+    'sharedServiceId': NotRequired['str'],
+    'baseUrl': NotRequired['str'],
+    'logoUrl': NotRequired['str'],
+    'category': NotRequired['str'],
+    'tags': NotRequired['list[str]'],
+})
+
+ScopedServiceConfigConfigmanagementContextTenantServicesItemAuthprovider = TypedDict('ScopedServiceConfigConfigmanagementContextTenantServicesItemAuthprovider', {
+    'issuer': Required['str'],
+    'audience': Required['str'],
+    'jwksUri': Required['str'],
+    'publicKeys': NotRequired['PublicJwks'],
 })
 
 ScopedServiceConfigInput = TypedDict('ScopedServiceConfigInput', {
@@ -4093,7 +4451,7 @@ ScopedServiceConfigInput = TypedDict('ScopedServiceConfigInput', {
     'previewConfig': NotRequired['ScopedServiceConfigInputPreviewconfig'],
     'configManagement': NotRequired['ScopedServiceConfigInputConfigmanagement'],
     'managementOrigins': Required['list[str]'],
-    'tenants': Required['list[ScopedTenantInput]'],
+    'tenants': Required['list[ScopedServiceConfigInputConfigmanagementContextTenant]'],
     'configApps': NotRequired['list[ScopedServiceConfigInputConfigappsItem]'],
     'apps': Required['list[ScopedAppInput]'],
 })
@@ -4111,8 +4469,56 @@ ScopedServiceConfigInputConfigmanagement = TypedDict('ScopedServiceConfigInputCo
 })
 
 ScopedServiceConfigInputConfigmanagementContext = TypedDict('ScopedServiceConfigInputConfigmanagementContext', {
-    'tenant': Required['ScopedTenantInput'],
+    'tenant': Required['ScopedServiceConfigInputConfigmanagementContextTenant'],
     'app': Required['ScopedAppInput'],
+})
+
+ScopedServiceConfigInputConfigmanagementContextTenant = TypedDict('ScopedServiceConfigInputConfigmanagementContextTenant', {
+    'id': Required['str'],
+    'slug': Required['str'],
+    'title': Required['str'],
+    'active': NotRequired['bool'],
+    'defaultRoleEnabled': NotRequired['bool'],
+    'branding': NotRequired['ScopedServiceConfigInputConfigmanagementContextTenantBranding'],
+    'activatedPlatformServices': NotRequired['list[str]'],
+    'services': Required['list[ScopedServiceConfigInputConfigmanagementContextTenantServicesItem]'],
+})
+
+ScopedServiceConfigInputConfigmanagementContextTenantBranding = TypedDict('ScopedServiceConfigInputConfigmanagementContextTenantBranding', {
+    'brandName': NotRequired['str'],
+    'logoUrl': NotRequired['str'],
+    'primaryColor': NotRequired['str'],
+    'secondaryColor': NotRequired['str'],
+})
+
+ScopedServiceConfigInputConfigmanagementContextTenantServicesItem = TypedDict('ScopedServiceConfigInputConfigmanagementContextTenantServicesItem', {
+    'id': Required['str'],
+    'hostname': Required['str'],
+    'publicKeyPem': NotRequired['str'],
+    'keyId': NotRequired['str'],
+    'authProvider': NotRequired['ScopedServiceConfigInputConfigmanagementContextTenantServicesItemAuthprovider'],
+    'capabilities': NotRequired['list[str]'],
+    'title': NotRequired['str'],
+    'description': NotRequired['str'],
+    'deploymentMode': NotRequired["Literal['bp-hosted', 'customer-hosted', 'third-party-saas', 'self-hosted', 'saas-managed']"],
+    'createdAt': Required['str'],
+    'lastSeenAt': NotRequired['str'],
+    'lastSyncAt': NotRequired['str'],
+    'enabled': NotRequired['bool'],
+    'serviceId': NotRequired['str'],
+    'source': NotRequired["Literal['tenant', 'platform', 'shared']"],
+    'sharedServiceId': NotRequired['str'],
+    'baseUrl': NotRequired['str'],
+    'logoUrl': NotRequired['str'],
+    'category': NotRequired['str'],
+    'tags': NotRequired['list[str]'],
+})
+
+ScopedServiceConfigInputConfigmanagementContextTenantServicesItemAuthprovider = TypedDict('ScopedServiceConfigInputConfigmanagementContextTenantServicesItemAuthprovider', {
+    'issuer': Required['str'],
+    'audience': Required['str'],
+    'jwksUri': Required['str'],
+    'publicKeys': NotRequired['PublicJwksInput'],
 })
 
 ScopedServiceConfigInputM2m = TypedDict('ScopedServiceConfigInputM2m', {
