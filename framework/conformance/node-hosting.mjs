@@ -92,7 +92,9 @@ export async function hostingRequest(body) {
       verifier: { verify: token => verifyJwt(token, { expectedIssuer: auth.expectedIssuer, expectedAudience: auth.expectedAudience, expectedTokenType: "access",
         keyResolver: kid => getSigningKeyForKid({ issuer: auth.expectedIssuer, jwksUri: auth.jwksUri }, kid) }) } };
   } });
-  const schema = registryRequest(body).schema;
+  const registration = registryRequest(body);
+  if (!registration.schema) throw new Error(`Registry schema rejected: ${registration.error ?? "unknown error"}`);
+  const schema = registration.schema;
   registerBpWellKnownRoutes(app, schema.manifest, schema);
   const request = body.request;
   const payload = request.bodyBase64 ? Buffer.from(request.bodyBase64, "base64") : request.body;
