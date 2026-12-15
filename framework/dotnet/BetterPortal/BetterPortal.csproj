@@ -14,6 +14,7 @@
     <None Include="../README.md" Pack="true" PackagePath="/" />
     <PackageReference Include="AnyVali" Version="[1.1.7]" />
     <PackageReference Include="BouncyCastle.Cryptography" Version="[2.7.0]" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="[10.0.16]" />
     <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="[8.23.0]" />
     <EmbeddedResource Include="../../conformance/contracts/*.json" Link="Contracts/%(Filename)%(Extension)" />
   </ItemGroup>
