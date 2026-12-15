@@ -1,4 +1,4 @@
-# Generated from AnyVali documents; do not edit. SHA256: f13f0fdec95920d201ff3c48109eeec2daba7551bc79df83d57c46fd4aba32db
+# Generated from AnyVali documents; do not edit. SHA256: 90c611511d030696dc16d7ca30e3a2ac8b9c225ac06a42108eb57d78470a7ca8
 from __future__ import annotations
 from typing import Any, Literal, NoReturn, TypeAlias, Union
 from typing_extensions import NotRequired, Required, TypedDict
@@ -4373,7 +4373,7 @@ ScopedServiceConfig = TypedDict('ScopedServiceConfig', {
     'previewConfig': NotRequired['ScopedServiceConfigPreviewconfig'],
     'configManagement': NotRequired['ScopedServiceConfigConfigmanagement'],
     'managementOrigins': Required['list[str]'],
-    'tenants': Required['list[ScopedTenant]'],
+    'tenants': Required['list[ScopedServiceConfigConfigmanagementContextTenant]'],
     'configApps': NotRequired['list[ScopedServiceConfigConfigappsItem]'],
     'apps': Required['list[ScopedApp]'],
 })
@@ -4391,8 +4391,56 @@ ScopedServiceConfigConfigmanagement = TypedDict('ScopedServiceConfigConfigmanage
 })
 
 ScopedServiceConfigConfigmanagementContext = TypedDict('ScopedServiceConfigConfigmanagementContext', {
-    'tenant': Required['ScopedTenant'],
+    'tenant': Required['ScopedServiceConfigConfigmanagementContextTenant'],
     'app': Required['ScopedApp'],
+})
+
+ScopedServiceConfigConfigmanagementContextTenant = TypedDict('ScopedServiceConfigConfigmanagementContextTenant', {
+    'id': Required['str'],
+    'slug': Required['str'],
+    'title': Required['str'],
+    'active': Required['bool'],
+    'defaultRoleEnabled': NotRequired['bool'],
+    'branding': Required['ScopedServiceConfigConfigmanagementContextTenantBranding'],
+    'activatedPlatformServices': Required['list[str]'],
+    'services': Required['list[ScopedServiceConfigConfigmanagementContextTenantServicesItem]'],
+})
+
+ScopedServiceConfigConfigmanagementContextTenantBranding = TypedDict('ScopedServiceConfigConfigmanagementContextTenantBranding', {
+    'brandName': NotRequired['str'],
+    'logoUrl': NotRequired['str'],
+    'primaryColor': NotRequired['str'],
+    'secondaryColor': NotRequired['str'],
+})
+
+ScopedServiceConfigConfigmanagementContextTenantServicesItem = TypedDict('ScopedServiceConfigConfigmanagementContextTenantServicesItem', {
+    'id': Required['str'],
+    'hostname': Required['str'],
+    'publicKeyPem': NotRequired['str'],
+    'keyId': NotRequired['str'],
+    'authProvider': NotRequired['ScopedServiceConfigConfigmanagementContextTenantServicesItemAuthprovider'],
+    'capabilities': Required['list[str]'],
+    'title': NotRequired['str'],
+    'description': NotRequired['str'],
+    'deploymentMode': Required["Literal['bp-hosted', 'customer-hosted', 'third-party-saas', 'self-hosted', 'saas-managed']"],
+    'createdAt': Required['str'],
+    'lastSeenAt': NotRequired['str'],
+    'lastSyncAt': NotRequired['str'],
+    'enabled': Required['bool'],
+    'serviceId': NotRequired['str'],
+    'source': NotRequired["Literal['tenant', 'platform', 'shared']"],
+    'sharedServiceId': NotRequired['str'],
+    'baseUrl': NotRequired['str'],
+    'logoUrl': NotRequired['str'],
+    'category': NotRequired['str'],
+    'tags': NotRequired['list[str]'],
+})
+
+ScopedServiceConfigConfigmanagementContextTenantServicesItemAuthprovider = TypedDict('ScopedServiceConfigConfigmanagementContextTenantServicesItemAuthprovider', {
+    'issuer': Required['str'],
+    'audience': Required['str'],
+    'jwksUri': Required['str'],
+    'publicKeys': NotRequired['PublicJwks'],
 })
 
 ScopedServiceConfigInput = TypedDict('ScopedServiceConfigInput', {
@@ -4401,7 +4449,7 @@ ScopedServiceConfigInput = TypedDict('ScopedServiceConfigInput', {
     'previewConfig': NotRequired['ScopedServiceConfigInputPreviewconfig'],
     'configManagement': NotRequired['ScopedServiceConfigInputConfigmanagement'],
     'managementOrigins': Required['list[str]'],
-    'tenants': Required['list[ScopedTenantInput]'],
+    'tenants': Required['list[ScopedServiceConfigInputConfigmanagementContextTenant]'],
     'configApps': NotRequired['list[ScopedServiceConfigInputConfigappsItem]'],
     'apps': Required['list[ScopedAppInput]'],
 })
@@ -4419,8 +4467,56 @@ ScopedServiceConfigInputConfigmanagement = TypedDict('ScopedServiceConfigInputCo
 })
 
 ScopedServiceConfigInputConfigmanagementContext = TypedDict('ScopedServiceConfigInputConfigmanagementContext', {
-    'tenant': Required['ScopedTenantInput'],
+    'tenant': Required['ScopedServiceConfigInputConfigmanagementContextTenant'],
     'app': Required['ScopedAppInput'],
+})
+
+ScopedServiceConfigInputConfigmanagementContextTenant = TypedDict('ScopedServiceConfigInputConfigmanagementContextTenant', {
+    'id': Required['str'],
+    'slug': Required['str'],
+    'title': Required['str'],
+    'active': NotRequired['bool'],
+    'defaultRoleEnabled': NotRequired['bool'],
+    'branding': NotRequired['ScopedServiceConfigInputConfigmanagementContextTenantBranding'],
+    'activatedPlatformServices': NotRequired['list[str]'],
+    'services': Required['list[ScopedServiceConfigInputConfigmanagementContextTenantServicesItem]'],
+})
+
+ScopedServiceConfigInputConfigmanagementContextTenantBranding = TypedDict('ScopedServiceConfigInputConfigmanagementContextTenantBranding', {
+    'brandName': NotRequired['str'],
+    'logoUrl': NotRequired['str'],
+    'primaryColor': NotRequired['str'],
+    'secondaryColor': NotRequired['str'],
+})
+
+ScopedServiceConfigInputConfigmanagementContextTenantServicesItem = TypedDict('ScopedServiceConfigInputConfigmanagementContextTenantServicesItem', {
+    'id': Required['str'],
+    'hostname': Required['str'],
+    'publicKeyPem': NotRequired['str'],
+    'keyId': NotRequired['str'],
+    'authProvider': NotRequired['ScopedServiceConfigInputConfigmanagementContextTenantServicesItemAuthprovider'],
+    'capabilities': NotRequired['list[str]'],
+    'title': NotRequired['str'],
+    'description': NotRequired['str'],
+    'deploymentMode': NotRequired["Literal['bp-hosted', 'customer-hosted', 'third-party-saas', 'self-hosted', 'saas-managed']"],
+    'createdAt': Required['str'],
+    'lastSeenAt': NotRequired['str'],
+    'lastSyncAt': NotRequired['str'],
+    'enabled': NotRequired['bool'],
+    'serviceId': NotRequired['str'],
+    'source': NotRequired["Literal['tenant', 'platform', 'shared']"],
+    'sharedServiceId': NotRequired['str'],
+    'baseUrl': NotRequired['str'],
+    'logoUrl': NotRequired['str'],
+    'category': NotRequired['str'],
+    'tags': NotRequired['list[str]'],
+})
+
+ScopedServiceConfigInputConfigmanagementContextTenantServicesItemAuthprovider = TypedDict('ScopedServiceConfigInputConfigmanagementContextTenantServicesItemAuthprovider', {
+    'issuer': Required['str'],
+    'audience': Required['str'],
+    'jwksUri': Required['str'],
+    'publicKeys': NotRequired['PublicJwksInput'],
 })
 
 ScopedServiceConfigInputM2m = TypedDict('ScopedServiceConfigInputM2m', {
@@ -4483,16 +4579,9 @@ ScopedTenant = TypedDict('ScopedTenant', {
     'title': Required['str'],
     'active': Required['bool'],
     'defaultRoleEnabled': NotRequired['bool'],
-    'branding': Required['ScopedTenantBranding'],
+    'branding': Required['BetterPortalBranding'],
     'activatedPlatformServices': Required['list[str]'],
     'services': Required['list[ScopedTenantService]'],
-})
-
-ScopedTenantBranding = TypedDict('ScopedTenantBranding', {
-    'brandName': NotRequired['str'],
-    'logoUrl': NotRequired['str'],
-    'primaryColor': NotRequired['str'],
-    'secondaryColor': NotRequired['str'],
 })
 
 ScopedTenantInput = TypedDict('ScopedTenantInput', {
@@ -4501,16 +4590,9 @@ ScopedTenantInput = TypedDict('ScopedTenantInput', {
     'title': Required['str'],
     'active': NotRequired['bool'],
     'defaultRoleEnabled': NotRequired['bool'],
-    'branding': NotRequired['ScopedTenantInputBranding'],
+    'branding': NotRequired['BetterPortalBrandingInput'],
     'activatedPlatformServices': NotRequired['list[str]'],
     'services': Required['list[ScopedTenantServiceInput]'],
-})
-
-ScopedTenantInputBranding = TypedDict('ScopedTenantInputBranding', {
-    'brandName': NotRequired['str'],
-    'logoUrl': NotRequired['str'],
-    'primaryColor': NotRequired['str'],
-    'secondaryColor': NotRequired['str'],
 })
 
 ScopedTenantService = TypedDict('ScopedTenantService', {
@@ -4518,7 +4600,7 @@ ScopedTenantService = TypedDict('ScopedTenantService', {
     'hostname': Required['str'],
     'publicKeyPem': NotRequired['str'],
     'keyId': NotRequired['str'],
-    'authProvider': NotRequired['ScopedTenantServiceAuthprovider'],
+    'authProvider': NotRequired['AuthProviderRuntimeMetadata'],
     'capabilities': Required['list[str]'],
     'title': NotRequired['str'],
     'description': NotRequired['str'],
@@ -4536,19 +4618,12 @@ ScopedTenantService = TypedDict('ScopedTenantService', {
     'tags': NotRequired['list[str]'],
 })
 
-ScopedTenantServiceAuthprovider = TypedDict('ScopedTenantServiceAuthprovider', {
-    'issuer': Required['str'],
-    'audience': Required['str'],
-    'jwksUri': Required['str'],
-    'publicKeys': NotRequired['PublicJwks'],
-})
-
 ScopedTenantServiceInput = TypedDict('ScopedTenantServiceInput', {
     'id': Required['str'],
     'hostname': Required['str'],
     'publicKeyPem': NotRequired['str'],
     'keyId': NotRequired['str'],
-    'authProvider': NotRequired['ScopedTenantServiceInputAuthprovider'],
+    'authProvider': NotRequired['AuthProviderRuntimeMetadataInput'],
     'capabilities': NotRequired['list[str]'],
     'title': NotRequired['str'],
     'description': NotRequired['str'],
@@ -4564,13 +4639,6 @@ ScopedTenantServiceInput = TypedDict('ScopedTenantServiceInput', {
     'logoUrl': NotRequired['str'],
     'category': NotRequired['str'],
     'tags': NotRequired['list[str]'],
-})
-
-ScopedTenantServiceInputAuthprovider = TypedDict('ScopedTenantServiceInputAuthprovider', {
-    'issuer': Required['str'],
-    'audience': Required['str'],
-    'jwksUri': Required['str'],
-    'publicKeys': NotRequired['PublicJwksInput'],
 })
 
 Semver: TypeAlias = 'str'
@@ -5225,7 +5293,7 @@ ViewAppContextAuth = TypedDict('ViewAppContextAuth', {
     'serviceId': Required['str'],
     'loginViewId': NotRequired['str'],
     'logoutViewId': NotRequired['str'],
-    'redirects': NotRequired['ScopedAppAuthRedirects'],
+    'redirects': NotRequired['AppAuthRedirects'],
 })
 
 ViewAppContextInput = TypedDict('ViewAppContextInput', {
@@ -5242,7 +5310,7 @@ ViewAppContextInputAuth = TypedDict('ViewAppContextInputAuth', {
     'serviceId': Required['str'],
     'loginViewId': NotRequired['str'],
     'logoutViewId': NotRequired['str'],
-    'redirects': NotRequired['ScopedAppInputAuthRedirects'],
+    'redirects': NotRequired['AppAuthRedirectsInput'],
 })
 
 ViewDemoScenario = TypedDict('ViewDemoScenario', {
@@ -5465,14 +5533,14 @@ ViewTenantContext = TypedDict('ViewTenantContext', {
     'id': Required['str'],
     'slug': Required['str'],
     'title': Required['str'],
-    'branding': Required['ScopedTenantBranding'],
+    'branding': Required['BetterPortalBranding'],
 })
 
 ViewTenantContextInput = TypedDict('ViewTenantContextInput', {
     'id': Required['str'],
     'slug': Required['str'],
     'title': Required['str'],
-    'branding': NotRequired['ScopedTenantInputBranding'],
+    'branding': NotRequired['BetterPortalBrandingInput'],
 })
 
 WebhookEventDescriptor = TypedDict('WebhookEventDescriptor', {
