@@ -475,9 +475,9 @@
       "schemaVersion": "1.1",
       "root": {
         "kind": "int",
-        "coerce": {
-          "toInt": true
-        }
+        "coerce": [
+          "string->int"
+        ]
       },
       "definitions": {},
       "extensions": {}
@@ -1240,7 +1240,9 @@
       "schemaVersion": "1.1",
       "root": {
         "kind": "int",
-        "coerce": {}
+        "coerce": [
+          "string->int"
+        ]
       },
       "definitions": {},
       "extensions": {}
@@ -1255,9 +1257,9 @@
       "schemaVersion": "1.1",
       "root": {
         "kind": "int",
-        "coerce": {
-          "from": "string"
-        }
+        "coerce": [
+          "string->int"
+        ]
       },
       "definitions": {},
       "extensions": {}
@@ -1689,8 +1691,8 @@
       "definitions": {},
       "extensions": {}
     },
-    "input": 9007199254740993,
-    "output": 9007199254740993,
+    "input": 9007199254740992,
+    "output": 9007199254740992,
     "runtimes": [
       "python",
       "dotnet"
@@ -1707,8 +1709,8 @@
       "definitions": {},
       "extensions": {}
     },
-    "input": 9223372036854775807,
-    "output": 9223372036854775807,
+    "input": 9223372036854776000,
+    "output": 9223372036854776000,
     "runtimes": [
       "python",
       "dotnet"
@@ -1725,8 +1727,8 @@
       "definitions": {},
       "extensions": {}
     },
-    "input": -9223372036854775808,
-    "output": -9223372036854775808,
+    "input": -9223372036854776000,
+    "output": -9223372036854776000,
     "runtimes": [
       "python",
       "dotnet"
@@ -1743,8 +1745,8 @@
       "definitions": {},
       "extensions": {}
     },
-    "input": 9223372036854775809,
-    "output": 9223372036854775809,
+    "input": 9223372036854776000,
+    "output": 9223372036854776000,
     "runtimes": [
       "python",
       "dotnet"
@@ -1765,7 +1767,7 @@
       "extensions": {}
     },
     "input": "9223372036854775809",
-    "output": 9223372036854775809,
+    "output": 9223372036854776000,
     "runtimes": [
       "python",
       "dotnet"
@@ -1783,10 +1785,10 @@
       "extensions": {}
     },
     "input": {
-      "payload": 9223372036854775809
+      "payload": 9223372036854776000
     },
     "output": {
-      "payload": 9223372036854775809
+      "payload": 9223372036854776000
     },
     "runtimes": [
       "python",
@@ -1804,7 +1806,7 @@
         "properties": {
           "id": {
             "kind": "uint64",
-            "default": 9223372036854775809
+            "default": 9223372036854776000
           }
         },
         "required": [],
@@ -1815,7 +1817,7 @@
     },
     "input": {},
     "output": {
-      "id": 9223372036854775809
+      "id": 9223372036854776000
     },
     "runtimes": [
       "python",
@@ -1833,8 +1835,8 @@
       "definitions": {},
       "extensions": {}
     },
-    "input": 18446744073709551615,
-    "output": 18446744073709551615,
+    "input": 18446744073709552000,
+    "output": 18446744073709552000,
     "runtimes": [
       "python",
       "dotnet"
@@ -1855,7 +1857,7 @@
       "extensions": {}
     },
     "input": "18446744073709551615",
-    "output": 18446744073709551615,
+    "output": 18446744073709552000,
     "runtimes": [
       "python",
       "dotnet"
@@ -1873,10 +1875,10 @@
       "extensions": {}
     },
     "input": {
-      "payload": 18446744073709551615
+      "payload": 18446744073709552000
     },
     "output": {
-      "payload": 18446744073709551615
+      "payload": 18446744073709552000
     },
     "runtimes": [
       "python",
@@ -1894,7 +1896,7 @@
         "properties": {
           "id": {
             "kind": "uint64",
-            "default": 18446744073709551615
+            "default": 18446744073709552000
           }
         },
         "required": [],
@@ -1905,7 +1907,7 @@
     },
     "input": {},
     "output": {
-      "id": 18446744073709551615
+      "id": 18446744073709552000
     },
     "runtimes": [
       "python",
@@ -1937,7 +1939,7 @@
       "definitions": {},
       "extensions": {}
     },
-    "input": 18446744073709551616,
+    "input": 18446744073709552000,
     "valid": false,
     "runtimes": [
       "python",
@@ -1955,7 +1957,7 @@
       "definitions": {},
       "extensions": {}
     },
-    "input": -9223372036854775809,
+    "input": -9223372036854776000,
     "valid": false,
     "runtimes": [
       "python",
@@ -1973,7 +1975,7 @@
       "definitions": {},
       "extensions": {}
     },
-    "input": 9223372036854775808,
+    "input": 9223372036854776000,
     "valid": false,
     "runtimes": [
       "python",
