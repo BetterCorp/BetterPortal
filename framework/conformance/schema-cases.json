@@ -476,7 +476,7 @@
       "root": {
         "kind": "int",
         "coerce": {
-          "toInt": true
+          "from": "string"
         }
       },
       "definitions": {},
