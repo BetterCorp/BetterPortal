@@ -74,7 +74,15 @@ export interface M2MConnectionSelection {
   targetViewId?: string;
 }
 
-type M2MContext = ServiceRegistryContext & Pick<BetterPortalConfig, "apps" | "m2m">;
+type M2MContext = ServiceRegistryContext & Pick<BetterPortalConfig, "apps" | "m2m">
+  & Partial<Pick<BetterPortalConfig, "previewEnvironmentDeployments">>;
+
+function recordPreviewConnectionChange(config: M2MContext, app: BetterPortalApp, timestamp: string): void {
+  const deployment = config.previewEnvironmentDeployments?.find(candidate => candidate.appId === app.id && candidate.tenantId === app.tenantId);
+  if (!deployment) return;
+  deployment.connectionRevision = (deployment.connectionRevision ?? 0) + 1;
+  deployment.updatedAt = timestamp;
+}
 
 export class M2MConnectionError extends Error {
   constructor(message: string, readonly status: 400 | 404 | 409 = 409) {
@@ -312,14 +320,45 @@ export function approveM2MConnections(
     });
     created.push(bindingId);
   }
+  if (created.length) recordPreviewConnectionChange(config, app, createdAt);
   return { created, existing };
+}
+
+/** Approve only unambiguous requests between this deployment's own instances. */
+export function reconcilePreviewConnections(config: BetterPortalConfig, deploymentId: string): boolean {
+  const deployment = config.previewEnvironmentDeployments.find(candidate => candidate.id === deploymentId);
+  if (!deployment || !config.apps.some(app => app.id === deployment.appId && app.tenantId === deployment.tenantId)) return false;
+  const tenant = config.tenants.find(candidate => candidate.id === deployment.tenantId);
+  if (!tenant?.active) return false;
+  const local = new Set(deployment.services.map(service => service.instanceId)
+    .filter(id => tenant?.services.some(service => service.id === id)));
+  const committed = new Set(config.manifestCache.map(manifest => manifest.serviceId));
+  // Use this mutation's persisted manifests, never an unrelated hot-cache entry.
+  const cache = new Map<string, CachedManifest>();
+  const selections = buildM2MConnectionModel(config, deployment.appId, cache).filter(row =>
+    row.status === "pending" && local.has(row.sourceServiceId) && committed.has(row.sourceServiceId) && row.candidates.length === 1
+    && local.has(row.candidates[0].targetServiceId) && committed.has(row.candidates[0].targetServiceId)
+    // Disabled bindings are explicit revocation tombstones; stale enabled
+    // bindings also require operator review rather than silently widening access.
+    && !config.m2m.bindings.some(binding => binding.appId === deployment.appId && binding.tenantId === deployment.tenantId
+      && binding.sourceServiceId === row.sourceServiceId && binding.requestId === row.requestId)
+  ).map(row => ({ sourceServiceId: row.sourceServiceId, requestId: row.requestId,
+    targetServiceId: row.candidates[0].targetServiceId, targetViewId: row.candidates[0].targetViewId }));
+  return selections.length > 0 && approveM2MConnections(config, deployment.appId, selections, cache).created.length > 0;
 }
 
 export function revokeM2MConnection(config: M2MContext, appId: string, bindingId: string): boolean {
   const app = config.apps.find((candidate) => candidate.id === appId);
   const binding = config.m2m.bindings.find((candidate) => candidate.id === bindingId);
   if (!app || !binding || binding.appId !== app.id || binding.tenantId !== app.tenantId) return false;
+  const preview = config.previewEnvironmentDeployments?.some(deployment => deployment.appId === app.id && deployment.tenantId === app.tenantId);
+  if (preview && !binding.enabled) return false;
   config.m2m.grants = config.m2m.grants.filter((grant) => grant.bindingId !== bindingId);
-  config.m2m.bindings = config.m2m.bindings.filter((candidate) => candidate.id !== bindingId);
+  if (preview) {
+    binding.enabled = false;
+    recordPreviewConnectionChange(config, app, new Date().toISOString());
+  } else {
+    config.m2m.bindings = config.m2m.bindings.filter((candidate) => candidate.id !== bindingId);
+  }
   return true;
 }
