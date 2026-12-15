@@ -67,6 +67,14 @@ export function stableContractDocument(document) {
       case "union": output.variants = output.variants.map(visit); break;
       case "intersection": output.allOf = output.allOf.map(visit); break;
     }
+    // Historical portable contracts place defaults after structural fields.
+    // Reinsert the data value last so SDK emitter key ordering cannot churn
+    // checked contracts or weaken byte-for-byte conformance checks.
+    if (Object.hasOwn(output, "default")) {
+      const defaultValue = output.default;
+      delete output.default;
+      output.default = defaultValue;
+    }
     return output;
   }
   result.root = visit(result.root);
