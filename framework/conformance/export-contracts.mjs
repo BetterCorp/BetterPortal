@@ -100,11 +100,11 @@ const installationBinding = objectNode(Object.fromEntries(
 ), "reject");
 portable("ServiceInstallationBindingSchema", installationBinding);
 portable("ServiceInstallRequestSchema", objectNode({
-  setupToken: { ...secretString, maxLength: 32768 }, cpUrl: setupFields.cpUrl
+  setupToken: [REDACTED]
 }, "reject"));
 // setupTokens.ts issues opaque 32-byte hostname tokens, not JWTs.
 portable("ServiceHostnameChangeRequestSchema", objectNode({
-  changeToken: { ...secretString, minLength: 49, maxLength: 49, pattern: "^bp_hc_[A-Za-z0-9_-]{43}$" }
+  changeToken: [REDACTED]
 }, "reject"));
 portable("ServiceHostnameChangeResponseSchema", objectNode({
   ok: { kind: "literal", value: true }, serviceUrl: setupFields.serviceUrl
@@ -112,16 +112,16 @@ portable("ServiceHostnameChangeResponseSchema", objectNode({
 // Existing config-manager setupTokens.ts redemption and BSB install responses.
 // Native success deliberately omits the old response's unnecessary API key.
 portable("ServiceRedeemResponseSchema", objectNode({
-  apiKey: { ...secretString, maxLength: 4096 }, cpId: { kind: "string", minLength: 1 }, cpJwksUri: setupFields.cpJwksUri
+  apiKey: [REDACTED]
 }));
 portable("ServiceInstallResponseSchema", objectNode({
   ok: { kind: "literal", value: true }, pluginId: sourceNode("PluginManifestSchema").properties.pluginId,
   cpUrl: setupFields.cpUrl, manifestVersion: sourceNode("PluginManifestSchema").properties.version,
-  apiKey: optionalNode({ ...secretString, maxLength: 4096 }) // Legacy Node response only; native hosts omit it.
+  apiKey: [REDACTED]
 }, "reject"));
 portable("BootstrapStateSchema", objectNode({
   version: { kind: "literal", value: 1 },
-  apiKey: optionalNode(secretString),
+  apiKey: [REDACTED]
   cpUrl: optionalNode(setupFields.cpUrl),
   cpId: optionalNode({ kind: "string", minLength: 1 }),
   cpJwksUri: optionalNode(setupFields.cpJwksUri),
