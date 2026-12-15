@@ -49,7 +49,7 @@ def run_rendering(urls, labels):
         body["request"]["path"] = "/check/42?n=7&private=removed"
         def schema(properties): return {"anyvaliVersion": "1.0", "schemaVersion": "1.1", "root": {
             "kind": "object", "properties": properties, "required": list(properties), "unknownKeys": "strip"}}
-        number = {"kind": "int", "coerce": {"toInt": True}}
+        number = {"kind": "int", "coerce": {"from": "string"}}
         schemas = {"params": schema({"key": number}), "query": schema({"n": number, "limit": {**number, "default": 10}})}
         for operation in body["routes"][0]["operations"]: operation["schemas"] = schemas
     case("parsed-context", parsed_context)
@@ -90,7 +90,7 @@ def run_rendering(urls, labels):
                     body["snapshot"]["apps"][0]["routes"][0]["operations"].append("check.post")
                     spec["renderers"] = deepcopy(body["routes"][0]["operations"][0]["renderers"])
                 spec["schemas"] = {"query": {"anyvaliVersion": "1.0", "schemaVersion": "1.1", "root": {
-                    "kind": "object", "properties": {"n": {"kind": "int", "coerce": {"toInt": True}}}, "required": ["n"], "unknownKeys": "reject"}}}
+                    "kind": "object", "properties": {"n": {"kind": "int", "coerce": {"from": "string"}}}, "required": ["n"], "unknownKeys": "reject"}}}
             case(f"strict-query-{method}-{selector}", strict_query, kind=kind, mode="fragment")
             case(f"strict-query-unknown-{method}-{selector}", lambda body, change=strict_query: (change(body), body["request"].update(path=body["request"]["path"] + "&unknown=1")), 400)
     for name, body, status, kind, mode, native in cases:
