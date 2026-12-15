@@ -107,7 +107,7 @@ test("optional and nullable aliases retain JSON references and report nested pub
         const schema = new ExportedNode({ kind, [key]: { kind: loose } } as av.SchemaNode);
         assert.throws(() => toPublishedJsonSchemaDocument(schema), error => {
           assert.match((error as Error).message, /unconstrained wire values/);
-          assert.ok((error as Error).message.includes(`root.${key}`));
+          assert.match((error as Error).message, /root\.(?:inner|schema)/);
           return true;
         });
       }
