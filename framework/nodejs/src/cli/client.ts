@@ -55,7 +55,13 @@ function contractFiles(root: string): string[] {
 
 function candidateFromRoot(root: string): ContractCandidate[] {
   if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) return [];
-  const config = readProjectConfig(root);
+  let config: BetterPortalProjectConfig;
+  try {
+    config = readProjectConfig(root);
+  } catch {
+    // Invalid sibling/package configuration must not block unrelated local discovery.
+    return [];
+  }
   const candidates: ContractCandidate[] = [];
   for (const file of contractFiles(root)) {
     try {
@@ -108,6 +114,7 @@ function nestedPackageRoots(root: string): string[] {
 function matches(candidate: Pick<ContractCandidate, "registryRef" | "contract">, selector: DependencySelector): boolean {
   if (selector.pluginId && candidate.contract.manifest.pluginId !== selector.pluginId) return false;
   if (selector.registryRef && candidate.registryRef !== selector.registryRef) return false;
+  if (selector.version && selector.version !== "latest" && candidate.contract.manifest.version !== selector.version) return false;
   if (selector.shortName) {
     const refName = candidate.registryRef?.split("/")[1];
     const idName = candidate.contract.manifest.pluginId.split(".").at(-1);
