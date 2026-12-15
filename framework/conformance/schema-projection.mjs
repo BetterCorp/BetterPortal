@@ -27,6 +27,7 @@ function projectionNode(node, reference) {
   if (reference.kind === "optional") {
     const wanted = depth(reference);
     while (depth(node) > wanted && bareOptional(node) && bareOptional(child(node))) node = child(node);
+    while (depth(node) < wanted) node = { kind: "optional", inner: node };
   }
   const output = { ...node };
   switch (node.kind) {
@@ -81,7 +82,7 @@ export function recordValues(node) {
 
 // Keep the checked portable corpus stable across SDK export spelling changes.
 // Traverse schema positions only: defaults, enum values and metadata are data.
-export function stableContractDocument(document) {
+export function stableContractDocument(document, reference) {
   const result = structuredClone(document);
   function visit(node) {
     if (!node || typeof node !== "object") throw new Error("Missing portable schema node");
@@ -119,21 +120,9 @@ export function stableContractDocument(document) {
         break;
       case "array": if (output.items) output.items = visit(output.items); break;
       case "tuple": output.items = output.items.map(visit); break;
-      case "object": {
-        const required = new Set(output.required ?? []);
-        output.properties = Object.fromEntries(Object.entries(output.properties).map(([name, child]) => {
-          let normalized = visit(child);
-          // Older object exports wrapped an already-optional non-required field
-          // once more. Restore only that semantically redundant portable layer.
-          if (!required.has(name) && child.kind === "optional" && Object.hasOwn(child, "schema")
-              && !Object.hasOwn(child, "inner") && normalized.kind === "optional"
-              && normalized.inner?.kind !== "optional") {
-            normalized = { kind: "optional", inner: normalized };
-          }
-          return [name, normalized];
-        }));
+      case "object":
+        output.properties = Object.fromEntries(Object.entries(output.properties).map(([name, child]) => [name, visit(child)]));
         break;
-      }
       case "union": output.variants = output.variants.map(visit); break;
       case "intersection": output.allOf = output.allOf.map(visit); break;
     }
@@ -153,5 +142,11 @@ export function stableContractDocument(document) {
   }
   result.root = visit(result.root);
   for (const [name, node] of Object.entries(result.definitions ?? {})) result.definitions[name] = visit(node);
+  if (reference) {
+    result.root = projectionNode(result.root, reference.root);
+    for (const [name, node] of Object.entries(result.definitions ?? {})) {
+      result.definitions[name] = projectionNode(node, reference.definitions?.[name]);
+    }
+  }
   return result;
 }
