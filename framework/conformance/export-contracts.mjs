@@ -198,7 +198,14 @@ for (const [name, exported] of [...names].sort(([a], [b]) => a.localeCompare(b))
   const content = JSON.stringify(stableContractDocument(JSON.parse(exported)), null, 2) + "\n";
   const target = new URL(`${name}.json`, output);
   if (check) {
-    if (await readFile(target, "utf8") !== content) throw new Error(`Stale contract: ${fileURLToPath(target)}`);
+    const checked = await readFile(target, "utf8");
+    if (checked !== content) {
+      const expectedLines = checked.split("\\n");
+      const generatedLines = content.split("\\n");
+      const line = Math.max(0, expectedLines.findIndex((value, index) => value !== generatedLines[index]));
+      throw new Error(`Stale contract: ${fileURLToPath(target)} at line ${line + 1}\\n`
+        + `checked:   ${expectedLines[line]}\\ngenerated: ${generatedLines[line]}`);
+    }
   } else await writeFile(target, content);
 }
 const unexpected = (await readdir(output)).filter(name => name.endsWith(".json") && !names.has(name.slice(0, -5)));
