@@ -125,7 +125,8 @@ export function stableContractDocument(document) {
           let normalized = visit(child);
           // Older object exports wrapped an already-optional non-required field
           // once more. Restore only that semantically redundant portable layer.
-          if (!required.has(name) && normalized.kind === "optional"
+          if (!required.has(name) && child.kind === "optional" && Object.hasOwn(child, "schema")
+              && !Object.hasOwn(child, "inner") && normalized.kind === "optional"
               && normalized.inner?.kind !== "optional") {
             normalized = { kind: "optional", inner: normalized };
           }
