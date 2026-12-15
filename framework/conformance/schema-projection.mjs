@@ -12,7 +12,51 @@ export function unwrap(node) {
   return node;
 }
 
-export function pick(node, fields) {
+function projectionNode(node, reference) {
+  if (!reference) return node;
+  const child = value => value.inner ?? value.schema;
+  const depth = value => {
+    let count = 0;
+    while (value?.kind === "optional") { count++; value = child(value); }
+    return count;
+  };
+  const bareOptional = value => value?.kind === "optional" && Object.keys(value).length === 2
+    && (Object.hasOwn(value, "inner") !== Object.hasOwn(value, "schema"));
+  // The checked shape chooses only redundant wrapper depth. Never copy its
+  // constraints/defaults or discard decorated wrappers from the source schema.
+  if (reference.kind === "optional") {
+    const wanted = depth(reference);
+    while (depth(node) > wanted && bareOptional(node) && bareOptional(child(node))) node = child(node);
+  }
+  const output = { ...node };
+  switch (node.kind) {
+    case "optional": case "nullable": {
+      const key = Object.hasOwn(node, "inner") ? "inner" : "schema";
+      output[key] = projectionNode(node[key], reference.kind === node.kind ? child(reference) : undefined);
+      break;
+    }
+    case "object":
+      output.properties = Object.fromEntries(Object.entries(node.properties).map(([name, value]) =>
+        [name, projectionNode(value, reference.properties?.[name])]));
+      break;
+    case "array": output.items = projectionNode(node.items, reference.items); break;
+    case "record": {
+      const key = Object.hasOwn(node, "valueSchema") ? "valueSchema" : "values";
+      output[key] = projectionNode(node[key], reference.valueSchema ?? reference.values);
+      break;
+    }
+    case "tuple": case "union": case "intersection": {
+      const key = node.kind === "tuple" ? Object.hasOwn(node, "items") ? "items" : "elements"
+        : node.kind === "union" ? "variants" : "allOf";
+      const references = reference[key] ?? (node.kind === "tuple" ? reference.items ?? reference.elements : undefined);
+      output[key] = node[key].map((value, index) => projectionNode(value, references?.[index]));
+      break;
+    }
+  }
+  return output;
+}
+
+export function pick(node, fields, reference) {
   node = unwrap(node);
   if (node.kind !== "object" || !node.properties) throw new Error("Expected projected object schema");
   for (const name of Object.keys(node.properties)) {
@@ -20,6 +64,12 @@ export function pick(node, fields) {
   }
   node.required = (node.required ?? []).filter(name => fields.includes(name));
   node.unknownKeys = "strip";
+  if (reference) {
+    const shape = unwrap(reference);
+    for (const [name, value] of Object.entries(node.properties)) {
+      node.properties[name] = projectionNode(value, shape.properties?.[name]);
+    }
+  }
 }
 
 export function recordValues(node) {
@@ -45,7 +95,15 @@ export function stableContractDocument(document) {
     }
     const output = Object.fromEntries(Object.entries(node).map(([key, value]) => [Object.hasOwn(aliases, key) ? aliases[key] : key, value]));
     switch (output.kind) {
-      case "optional": case "nullable": output.inner = visit(output.inner); break;
+      case "optional":
+        output.inner = visit(output.inner);
+        // Legacy exports repeat the inherited default on the optional wrapper.
+        // Keep explicit wrapper overrides and nullable behavior unchanged.
+        if (!Object.hasOwn(output, "default") && Object.hasOwn(output.inner, "default")) {
+          output.default = structuredClone(output.inner.default);
+        }
+        break;
+      case "nullable": output.inner = visit(output.inner); break;
       case "record":
         output.valueSchema = visit(output.valueSchema);
         if (Object.hasOwn(output, "keys") && Object.hasOwn(output, "keySchema")) {
