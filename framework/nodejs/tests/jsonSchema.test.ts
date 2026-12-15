@@ -42,13 +42,15 @@ test("JSON contracts export a portable recursive definition without any or unkno
       || JSON.stringify(document).includes('"kind":"unknown"'),
     false
   );
+  const metadata = (document.root as unknown as { properties: Record<string, object> }).properties.metadata;
   assert.deepEqual(document.root, {
     kind: "object",
     properties: {
       payload: { kind: "ref", ref: "#/definitions/BetterPortalJsonValue" },
       metadata: {
         kind: "record",
-        valueSchema: { kind: "ref", ref: "#/definitions/BetterPortalJsonValue" }
+        [Object.hasOwn(metadata, "values") ? "values" : "valueSchema"]:
+          { kind: "ref", ref: "#/definitions/BetterPortalJsonValue" }
       }
     },
     required: ["payload", "metadata"],
@@ -74,7 +76,7 @@ test("published schemas reject any and unknown at every nesting level", () => {
       }),
       "example POST RequestSchema"
     ),
-    /example POST RequestSchema contains unconstrained wire values.*root\.properties\.values\.items\.valueSchema\.inner.*root\.properties\.fallback/
+    /example POST RequestSchema contains unconstrained wire values.*root\.properties\.values\.items\.(?:values|valueSchema)\.(?:inner|schema).*root\.properties\.fallback/
   );
   assert.doesNotThrow(() => toPublishedJsonSchemaDocument(
     av.object({ payload: JsonValueSchema }),
@@ -91,6 +93,43 @@ test("published schemas reject any and unknown at every nesting level", () => {
     ),
     /unknownKeys: "allow" at root/
   );
+});
+
+test("optional and nullable aliases retain JSON references and report nested publication issues", () => {
+  class ExportedNode extends av.BaseSchema<unknown, unknown> {
+    constructor(private readonly node: av.SchemaNode) { super(); }
+    _validate(input: unknown): unknown { return input; }
+    _toNode(): av.SchemaNode { return this.node; }
+  }
+  for (const kind of ["optional", "nullable"]) {
+    for (const key of ["inner", "schema"]) {
+      for (const loose of ["any", "unknown"]) {
+        const schema = new ExportedNode({ kind, [key]: { kind: loose } } as av.SchemaNode);
+        assert.throws(() => toPublishedJsonSchemaDocument(schema), error => {
+          assert.match((error as Error).message, /unconstrained wire values/);
+          assert.match((error as Error).message, /root\.(?:inner|schema)/);
+          return true;
+        });
+      }
+      const schema = new ExportedNode({ kind, [key]: { kind: "ref", ref: "#/definitions/BetterPortalJsonValue" } } as av.SchemaNode);
+      const document = toJsonSchemaDocument(schema);
+      assert.ok((document.definitions as Record<string, unknown>).BetterPortalJsonValue);
+    }
+    assert.throws(() => toPublishedJsonSchemaDocument(new ExportedNode({
+      kind, inner: { kind: "string" }, schema: { kind: "any" }
+    } as av.SchemaNode)), /unconstrained wire values/);
+    assert.throws(() => toPublishedJsonSchemaDocument(new ExportedNode({ kind } as av.SchemaNode)));
+  }
+});
+
+test("record exports retain recursive JSON definitions and enforce publication policy", () => {
+  const document = toPublishedJsonSchemaDocument(av.record(JsonValueSchema));
+  assert.ok((document.definitions as Record<string, unknown>).BetterPortalJsonValue);
+  assert.deepEqual(av.importSchema(document as unknown as av.AnyValiDocument).parse({ nested: [null, { enabled: true }] }),
+    { nested: [null, { enabled: true }] });
+  assert.throws(() => toPublishedJsonSchemaDocument(av.record(av.any())), /unconstrained wire values/);
+  assert.throws(() => toPublishedJsonSchemaDocument(av.record(av.unknown())), /unconstrained wire values/);
+  assert.throws(() => toPublishedJsonSchemaDocument(av.record(av.object({}, { unknownKeys: "allow" }))), /unknownKeys: "allow"/);
 });
 
 test("menu schemas permit 32 levels and reject deeper or circular menus", () => {

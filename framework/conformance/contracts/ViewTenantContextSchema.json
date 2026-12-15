@@ -22,41 +22,29 @@
           "brandName": {
             "kind": "optional",
             "inner": {
-              "kind": "optional",
-              "inner": {
-                "kind": "string",
-                "minLength": 1
-              }
+              "kind": "string",
+              "minLength": 1
             }
           },
           "logoUrl": {
             "kind": "optional",
             "inner": {
-              "kind": "optional",
-              "inner": {
-                "kind": "string",
-                "format": "url"
-              }
+              "kind": "string",
+              "format": "url"
             }
           },
           "primaryColor": {
             "kind": "optional",
             "inner": {
-              "kind": "optional",
-              "inner": {
-                "kind": "string",
-                "minLength": 1
-              }
+              "kind": "string",
+              "minLength": 1
             }
           },
           "secondaryColor": {
             "kind": "optional",
             "inner": {
-              "kind": "optional",
-              "inner": {
-                "kind": "string",
-                "minLength": 1
-              }
+              "kind": "string",
+              "minLength": 1
             }
           }
         },

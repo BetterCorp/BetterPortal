@@ -25,41 +25,29 @@
               "brandName": {
                 "kind": "optional",
                 "inner": {
-                  "kind": "optional",
-                  "inner": {
-                    "kind": "string",
-                    "minLength": 1
-                  }
+                  "kind": "string",
+                  "minLength": 1
                 }
               },
               "logoUrl": {
                 "kind": "optional",
                 "inner": {
-                  "kind": "optional",
-                  "inner": {
-                    "kind": "string",
-                    "format": "url"
-                  }
+                  "kind": "string",
+                  "format": "url"
                 }
               },
               "primaryColor": {
                 "kind": "optional",
                 "inner": {
-                  "kind": "optional",
-                  "inner": {
-                    "kind": "string",
-                    "minLength": 1
-                  }
+                  "kind": "string",
+                  "minLength": 1
                 }
               },
               "secondaryColor": {
                 "kind": "optional",
                 "inner": {
-                  "kind": "optional",
-                  "inner": {
-                    "kind": "string",
-                    "minLength": 1
-                  }
+                  "kind": "string",
+                  "minLength": 1
                 }
               }
             },
@@ -114,82 +102,67 @@
                   "loginViewId": {
                     "kind": "optional",
                     "inner": {
-                      "kind": "optional",
-                      "inner": {
-                        "kind": "string",
-                        "minLength": 1
-                      }
+                      "kind": "string",
+                      "minLength": 1
                     }
                   },
                   "logoutViewId": {
                     "kind": "optional",
                     "inner": {
-                      "kind": "optional",
-                      "inner": {
-                        "kind": "string",
-                        "minLength": 1
-                      }
+                      "kind": "string",
+                      "minLength": 1
                     }
                   },
                   "redirects": {
                     "kind": "optional",
                     "inner": {
-                      "kind": "optional",
-                      "inner": {
-                        "kind": "object",
-                        "properties": {
-                          "afterLogin": {
-                            "kind": "optional",
-                            "inner": {
-                              "kind": "optional",
-                              "inner": {
-                                "kind": "object",
-                                "properties": {
-                                  "serviceId": {
-                                    "kind": "string",
-                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-                                  },
-                                  "viewId": {
-                                    "kind": "string",
-                                    "minLength": 1
-                                  }
-                                },
-                                "required": [
-                                  "serviceId",
-                                  "viewId"
-                                ],
-                                "unknownKeys": "strip"
+                      "kind": "object",
+                      "properties": {
+                        "afterLogin": {
+                          "kind": "optional",
+                          "inner": {
+                            "kind": "object",
+                            "properties": {
+                              "serviceId": {
+                                "kind": "string",
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                              },
+                              "viewId": {
+                                "kind": "string",
+                                "minLength": 1
                               }
-                            }
-                          },
-                          "afterLogout": {
-                            "kind": "optional",
-                            "inner": {
-                              "kind": "optional",
-                              "inner": {
-                                "kind": "object",
-                                "properties": {
-                                  "serviceId": {
-                                    "kind": "string",
-                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-                                  },
-                                  "viewId": {
-                                    "kind": "string",
-                                    "minLength": 1
-                                  }
-                                },
-                                "required": [
-                                  "serviceId",
-                                  "viewId"
-                                ],
-                                "unknownKeys": "strip"
-                              }
-                            }
+                            },
+                            "required": [
+                              "serviceId",
+                              "viewId"
+                            ],
+                            "unknownKeys": "strip"
                           }
                         },
-                        "required": [],
-                        "unknownKeys": "strip"
-                      }
+                        "afterLogout": {
+                          "kind": "optional",
+                          "inner": {
+                            "kind": "object",
+                            "properties": {
+                              "serviceId": {
+                                "kind": "string",
+                                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                              },
+                              "viewId": {
+                                "kind": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "serviceId",
+                              "viewId"
+                            ],
+                            "unknownKeys": "strip"
+                          }
+                        }
+                      },
+                      "required": [],
+                      "unknownKeys": "strip"
                     }
                   }
                 },

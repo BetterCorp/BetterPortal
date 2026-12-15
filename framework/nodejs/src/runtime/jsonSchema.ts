@@ -56,18 +56,39 @@ function referencesJsonValue(node: SchemaNode): boolean {
       return (node.items ?? []).some(referencesJsonValue);
     case "object":
       return Object.values(node.properties ?? {}).some(referencesJsonValue);
-    case "record":
-      return node.valueSchema ? referencesJsonValue(node.valueSchema) : false;
+    case "record": {
+      const values = recordValues(node);
+      return values ? referencesJsonValue(values) : false;
+    }
     case "union":
       return (node.variants ?? []).some(referencesJsonValue);
     case "intersection":
       return (node.allOf ?? []).some(referencesJsonValue);
     case "optional":
     case "nullable":
-      return node.inner ? referencesJsonValue(node.inner) : false;
+      return referencesJsonValue(wrapperChild(node).node);
     default:
       return false;
   }
+}
+
+function wrapperChild(node: SchemaNode): { key: "inner" | "schema"; node: SchemaNode } {
+  const legacy = Object.hasOwn(node, "inner");
+  const canonical = Object.hasOwn(node, "schema");
+  if (legacy && canonical) throw new Error(`Ambiguous ${node.kind} schema fields: inner, schema`);
+  if (!legacy && !canonical) throw new Error(`Missing ${node.kind} schema child`);
+  const key = legacy ? "inner" : "schema";
+  const child = Reflect.get(node, key) as SchemaNode | undefined;
+  if (!child || typeof child !== "object" || typeof child.kind !== "string") {
+    throw new Error(`Invalid ${node.kind} schema child: ${key}`);
+  }
+  return { key, node: child };
+}
+
+/** Read canonical exports and documents produced by earlier AnyVali SDKs. */
+function recordValues(node: SchemaNode): SchemaNode | undefined {
+  const record = node as unknown as { values?: SchemaNode; valueSchema?: SchemaNode };
+  return record.values ?? record.valueSchema;
 }
 
 interface LooseSchemaNode {
@@ -96,9 +117,11 @@ function looseSchemaNodes(document: AnyValiDocument): LooseSchemaNode[] {
           visit(property, `${path}.properties.${name}`);
         }
         break;
-      case "record":
-        if (node.valueSchema) visit(node.valueSchema, `${path}.valueSchema`);
+      case "record": {
+        const values = recordValues(node);
+        if (values) visit(values, `${path}.${Object.hasOwn(node, "values") ? "values" : "valueSchema"}`);
         break;
+      }
       case "union":
         (node.variants ?? []).forEach((variant, index) => visit(variant, `${path}.variants[${index}]`));
         break;
@@ -106,9 +129,11 @@ function looseSchemaNodes(document: AnyValiDocument): LooseSchemaNode[] {
         (node.allOf ?? []).forEach((schema, index) => visit(schema, `${path}.allOf[${index}]`));
         break;
       case "optional":
-      case "nullable":
-        if (node.inner) visit(node.inner, `${path}.inner`);
+      case "nullable": {
+        const child = wrapperChild(node);
+        visit(child.node, `${path}.${child.key}`);
         break;
+      }
     }
   }
 

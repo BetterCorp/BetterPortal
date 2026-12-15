@@ -1,4 +1,4 @@
-// Generated from AnyVali documents; do not edit. SHA256: 9e2b12f4c1eeb76854d41995b603230d2bf90c6227a3456764de093ebbb1e80a
+// Generated from AnyVali documents; do not edit. SHA256: 512c8d3c81bc86af88198f36cfa322706e954c0c279ea313ab84f788c0b2070b
 #nullable enable
 using BetterPortal;
 using System.Collections.Generic;
@@ -10984,7 +10984,7 @@ public sealed record ScopedServiceConfig
     [JsonPropertyName("managementOrigins")]
     public required IReadOnlyList<string> ManagementOrigins { get; init; }
     [JsonPropertyName("tenants")]
-    public required IReadOnlyList<ScopedTenant> Tenants { get; init; }
+    public required IReadOnlyList<ScopedServiceConfigConfigManagementContextTenant> Tenants { get; init; }
     [JsonPropertyName("configApps")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<IReadOnlyList<ScopedServiceConfigConfigAppsItem>> ConfigApps { get; init; }
@@ -11018,9 +11018,143 @@ public sealed record ScopedServiceConfigConfigManagement
 public sealed record ScopedServiceConfigConfigManagementContext
 {
     [JsonPropertyName("tenant")]
-    public required ScopedTenant Tenant { get; init; }
+    public required ScopedServiceConfigConfigManagementContextTenant Tenant { get; init; }
     [JsonPropertyName("app")]
     public required ScopedApp App { get; init; }
+}
+
+public sealed record ScopedServiceConfigConfigManagementContextTenant
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("slug")]
+    public required string Slug { get; init; }
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+    [JsonPropertyName("active")]
+    public required bool Active { get; init; }
+    [JsonPropertyName("defaultRoleEnabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<bool> DefaultRoleEnabled { get; init; }
+    [JsonPropertyName("branding")]
+    public required ScopedServiceConfigConfigManagementContextTenantBranding Branding { get; init; }
+    [JsonPropertyName("activatedPlatformServices")]
+    public required IReadOnlyList<string> ActivatedPlatformServices { get; init; }
+    [JsonPropertyName("services")]
+    public required IReadOnlyList<ScopedServiceConfigConfigManagementContextTenantServicesItem> Services { get; init; }
+}
+
+public sealed record ScopedServiceConfigConfigManagementContextTenantBranding
+{
+    [JsonPropertyName("brandName")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> BrandName { get; init; }
+    [JsonPropertyName("logoUrl")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> LogoUrl { get; init; }
+    [JsonPropertyName("primaryColor")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> PrimaryColor { get; init; }
+    [JsonPropertyName("secondaryColor")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> SecondaryColor { get; init; }
+}
+
+public sealed record ScopedServiceConfigConfigManagementContextTenantServicesItem
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("hostname")]
+    public required string Hostname { get; init; }
+    [JsonPropertyName("publicKeyPem")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> PublicKeyPem { get; init; }
+    [JsonPropertyName("keyId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> KeyId { get; init; }
+    [JsonPropertyName("authProvider")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<ScopedServiceConfigConfigManagementContextTenantServicesItemAuthProvider> AuthProvider { get; init; }
+    [JsonPropertyName("capabilities")]
+    public required IReadOnlyList<string> Capabilities { get; init; }
+    [JsonPropertyName("title")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> Title { get; init; }
+    [JsonPropertyName("description")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> Description { get; init; }
+    [JsonPropertyName("deploymentMode")]
+    public required ScopedServiceConfigConfigManagementContextTenantServicesItemDeploymentMode DeploymentMode { get; init; }
+    [JsonPropertyName("createdAt")]
+    public required string CreatedAt { get; init; }
+    [JsonPropertyName("lastSeenAt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> LastSeenAt { get; init; }
+    [JsonPropertyName("lastSyncAt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> LastSyncAt { get; init; }
+    [JsonPropertyName("enabled")]
+    public required bool Enabled { get; init; }
+    [JsonPropertyName("serviceId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> ServiceId { get; init; }
+    [JsonPropertyName("source")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<ScopedServiceConfigConfigManagementContextTenantServicesItemSource> Source { get; init; }
+    [JsonPropertyName("sharedServiceId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> SharedServiceId { get; init; }
+    [JsonPropertyName("baseUrl")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> BaseUrl { get; init; }
+    [JsonPropertyName("logoUrl")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> LogoUrl { get; init; }
+    [JsonPropertyName("category")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> Category { get; init; }
+    [JsonPropertyName("tags")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<IReadOnlyList<string>> Tags { get; init; }
+}
+
+public sealed record ScopedServiceConfigConfigManagementContextTenantServicesItemAuthProvider
+{
+    [JsonPropertyName("issuer")]
+    public required string Issuer { get; init; }
+    [JsonPropertyName("audience")]
+    public required string Audience { get; init; }
+    [JsonPropertyName("jwksUri")]
+    public required string JwksUri { get; init; }
+    [JsonPropertyName("publicKeys")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<PublicJwks> PublicKeys { get; init; }
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<ScopedServiceConfigConfigManagementContextTenantServicesItemDeploymentMode>))]
+public enum ScopedServiceConfigConfigManagementContextTenantServicesItemDeploymentMode
+{
+    [JsonStringEnumMemberName("bp-hosted")]
+    BpHosted,
+    [JsonStringEnumMemberName("customer-hosted")]
+    CustomerHosted,
+    [JsonStringEnumMemberName("third-party-saas")]
+    ThirdPartySaas,
+    [JsonStringEnumMemberName("self-hosted")]
+    SelfHosted,
+    [JsonStringEnumMemberName("saas-managed")]
+    SaasManaged,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<ScopedServiceConfigConfigManagementContextTenantServicesItemSource>))]
+public enum ScopedServiceConfigConfigManagementContextTenantServicesItemSource
+{
+    [JsonStringEnumMemberName("tenant")]
+    Tenant,
+    [JsonStringEnumMemberName("platform")]
+    Platform,
+    [JsonStringEnumMemberName("shared")]
+    Shared,
 }
 
 public sealed record ScopedServiceConfigInput
@@ -11040,7 +11174,7 @@ public sealed record ScopedServiceConfigInput
     [JsonPropertyName("managementOrigins")]
     public required IReadOnlyList<string> ManagementOrigins { get; init; }
     [JsonPropertyName("tenants")]
-    public required IReadOnlyList<ScopedTenantInput> Tenants { get; init; }
+    public required IReadOnlyList<ScopedServiceConfigInputConfigManagementContextTenant> Tenants { get; init; }
     [JsonPropertyName("configApps")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<IReadOnlyList<ScopedServiceConfigInputConfigAppsItem>> ConfigApps { get; init; }
@@ -11074,9 +11208,149 @@ public sealed record ScopedServiceConfigInputConfigManagement
 public sealed record ScopedServiceConfigInputConfigManagementContext
 {
     [JsonPropertyName("tenant")]
-    public required ScopedTenantInput Tenant { get; init; }
+    public required ScopedServiceConfigInputConfigManagementContextTenant Tenant { get; init; }
     [JsonPropertyName("app")]
     public required ScopedAppInput App { get; init; }
+}
+
+public sealed record ScopedServiceConfigInputConfigManagementContextTenant
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("slug")]
+    public required string Slug { get; init; }
+    [JsonPropertyName("title")]
+    public required string Title { get; init; }
+    [JsonPropertyName("active")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<bool> Active { get; init; }
+    [JsonPropertyName("defaultRoleEnabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<bool> DefaultRoleEnabled { get; init; }
+    [JsonPropertyName("branding")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<ScopedServiceConfigInputConfigManagementContextTenantBranding> Branding { get; init; }
+    [JsonPropertyName("activatedPlatformServices")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<IReadOnlyList<string>> ActivatedPlatformServices { get; init; }
+    [JsonPropertyName("services")]
+    public required IReadOnlyList<ScopedServiceConfigInputConfigManagementContextTenantServicesItem> Services { get; init; }
+}
+
+public sealed record ScopedServiceConfigInputConfigManagementContextTenantBranding
+{
+    [JsonPropertyName("brandName")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> BrandName { get; init; }
+    [JsonPropertyName("logoUrl")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> LogoUrl { get; init; }
+    [JsonPropertyName("primaryColor")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> PrimaryColor { get; init; }
+    [JsonPropertyName("secondaryColor")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> SecondaryColor { get; init; }
+}
+
+public sealed record ScopedServiceConfigInputConfigManagementContextTenantServicesItem
+{
+    [JsonPropertyName("id")]
+    public required string Id { get; init; }
+    [JsonPropertyName("hostname")]
+    public required string Hostname { get; init; }
+    [JsonPropertyName("publicKeyPem")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> PublicKeyPem { get; init; }
+    [JsonPropertyName("keyId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> KeyId { get; init; }
+    [JsonPropertyName("authProvider")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<ScopedServiceConfigInputConfigManagementContextTenantServicesItemAuthProvider> AuthProvider { get; init; }
+    [JsonPropertyName("capabilities")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<IReadOnlyList<string>> Capabilities { get; init; }
+    [JsonPropertyName("title")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> Title { get; init; }
+    [JsonPropertyName("description")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> Description { get; init; }
+    [JsonPropertyName("deploymentMode")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<ScopedServiceConfigInputConfigManagementContextTenantServicesItemDeploymentMode> DeploymentMode { get; init; }
+    [JsonPropertyName("createdAt")]
+    public required string CreatedAt { get; init; }
+    [JsonPropertyName("lastSeenAt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> LastSeenAt { get; init; }
+    [JsonPropertyName("lastSyncAt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> LastSyncAt { get; init; }
+    [JsonPropertyName("enabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<bool> Enabled { get; init; }
+    [JsonPropertyName("serviceId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> ServiceId { get; init; }
+    [JsonPropertyName("source")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<ScopedServiceConfigInputConfigManagementContextTenantServicesItemSource> Source { get; init; }
+    [JsonPropertyName("sharedServiceId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> SharedServiceId { get; init; }
+    [JsonPropertyName("baseUrl")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> BaseUrl { get; init; }
+    [JsonPropertyName("logoUrl")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> LogoUrl { get; init; }
+    [JsonPropertyName("category")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> Category { get; init; }
+    [JsonPropertyName("tags")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<IReadOnlyList<string>> Tags { get; init; }
+}
+
+public sealed record ScopedServiceConfigInputConfigManagementContextTenantServicesItemAuthProvider
+{
+    [JsonPropertyName("issuer")]
+    public required string Issuer { get; init; }
+    [JsonPropertyName("audience")]
+    public required string Audience { get; init; }
+    [JsonPropertyName("jwksUri")]
+    public required string JwksUri { get; init; }
+    [JsonPropertyName("publicKeys")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<PublicJwksInput> PublicKeys { get; init; }
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<ScopedServiceConfigInputConfigManagementContextTenantServicesItemDeploymentMode>))]
+public enum ScopedServiceConfigInputConfigManagementContextTenantServicesItemDeploymentMode
+{
+    [JsonStringEnumMemberName("bp-hosted")]
+    BpHosted,
+    [JsonStringEnumMemberName("customer-hosted")]
+    CustomerHosted,
+    [JsonStringEnumMemberName("third-party-saas")]
+    ThirdPartySaas,
+    [JsonStringEnumMemberName("self-hosted")]
+    SelfHosted,
+    [JsonStringEnumMemberName("saas-managed")]
+    SaasManaged,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<ScopedServiceConfigInputConfigManagementContextTenantServicesItemSource>))]
+public enum ScopedServiceConfigInputConfigManagementContextTenantServicesItemSource
+{
+    [JsonStringEnumMemberName("tenant")]
+    Tenant,
+    [JsonStringEnumMemberName("platform")]
+    Platform,
+    [JsonStringEnumMemberName("shared")]
+    Shared,
 }
 
 public sealed record ScopedServiceConfigInputM2m
@@ -11195,27 +11469,11 @@ public sealed record ScopedTenant
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<bool> DefaultRoleEnabled { get; init; }
     [JsonPropertyName("branding")]
-    public required ScopedTenantBranding Branding { get; init; }
+    public required BetterPortalBranding Branding { get; init; }
     [JsonPropertyName("activatedPlatformServices")]
     public required IReadOnlyList<string> ActivatedPlatformServices { get; init; }
     [JsonPropertyName("services")]
     public required IReadOnlyList<ScopedTenantService> Services { get; init; }
-}
-
-public sealed record ScopedTenantBranding
-{
-    [JsonPropertyName("brandName")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> BrandName { get; init; }
-    [JsonPropertyName("logoUrl")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> LogoUrl { get; init; }
-    [JsonPropertyName("primaryColor")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> PrimaryColor { get; init; }
-    [JsonPropertyName("secondaryColor")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> SecondaryColor { get; init; }
 }
 
 public sealed record ScopedTenantInput
@@ -11234,28 +11492,12 @@ public sealed record ScopedTenantInput
     public Optional<bool> DefaultRoleEnabled { get; init; }
     [JsonPropertyName("branding")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedTenantInputBranding> Branding { get; init; }
+    public Optional<BetterPortalBrandingInput> Branding { get; init; }
     [JsonPropertyName("activatedPlatformServices")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<IReadOnlyList<string>> ActivatedPlatformServices { get; init; }
     [JsonPropertyName("services")]
     public required IReadOnlyList<ScopedTenantServiceInput> Services { get; init; }
-}
-
-public sealed record ScopedTenantInputBranding
-{
-    [JsonPropertyName("brandName")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> BrandName { get; init; }
-    [JsonPropertyName("logoUrl")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> LogoUrl { get; init; }
-    [JsonPropertyName("primaryColor")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> PrimaryColor { get; init; }
-    [JsonPropertyName("secondaryColor")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> SecondaryColor { get; init; }
 }
 
 public sealed record ScopedTenantService
@@ -11272,7 +11514,7 @@ public sealed record ScopedTenantService
     public Optional<string> KeyId { get; init; }
     [JsonPropertyName("authProvider")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedTenantServiceAuthProvider> AuthProvider { get; init; }
+    public Optional<AuthProviderRuntimeMetadata> AuthProvider { get; init; }
     [JsonPropertyName("capabilities")]
     public required IReadOnlyList<string> Capabilities { get; init; }
     [JsonPropertyName("title")]
@@ -11282,7 +11524,7 @@ public sealed record ScopedTenantService
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<string> Description { get; init; }
     [JsonPropertyName("deploymentMode")]
-    public required ScopedTenantServiceDeploymentMode DeploymentMode { get; init; }
+    public required ScopedServiceConfigConfigManagementContextTenantServicesItemDeploymentMode DeploymentMode { get; init; }
     [JsonPropertyName("createdAt")]
     public required string CreatedAt { get; init; }
     [JsonPropertyName("lastSeenAt")]
@@ -11298,7 +11540,7 @@ public sealed record ScopedTenantService
     public Optional<string> ServiceId { get; init; }
     [JsonPropertyName("source")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedTenantServiceSource> Source { get; init; }
+    public Optional<ScopedServiceConfigConfigManagementContextTenantServicesItemSource> Source { get; init; }
     [JsonPropertyName("sharedServiceId")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<string> SharedServiceId { get; init; }
@@ -11314,34 +11556,6 @@ public sealed record ScopedTenantService
     [JsonPropertyName("tags")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<IReadOnlyList<string>> Tags { get; init; }
-}
-
-public sealed record ScopedTenantServiceAuthProvider
-{
-    [JsonPropertyName("issuer")]
-    public required string Issuer { get; init; }
-    [JsonPropertyName("audience")]
-    public required string Audience { get; init; }
-    [JsonPropertyName("jwksUri")]
-    public required string JwksUri { get; init; }
-    [JsonPropertyName("publicKeys")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<PublicJwks> PublicKeys { get; init; }
-}
-
-[JsonConverter(typeof(JsonStringEnumConverter<ScopedTenantServiceDeploymentMode>))]
-public enum ScopedTenantServiceDeploymentMode
-{
-    [JsonStringEnumMemberName("bp-hosted")]
-    BpHosted,
-    [JsonStringEnumMemberName("customer-hosted")]
-    CustomerHosted,
-    [JsonStringEnumMemberName("third-party-saas")]
-    ThirdPartySaas,
-    [JsonStringEnumMemberName("self-hosted")]
-    SelfHosted,
-    [JsonStringEnumMemberName("saas-managed")]
-    SaasManaged,
 }
 
 public sealed record ScopedTenantServiceInput
@@ -11358,7 +11572,7 @@ public sealed record ScopedTenantServiceInput
     public Optional<string> KeyId { get; init; }
     [JsonPropertyName("authProvider")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedTenantServiceInputAuthProvider> AuthProvider { get; init; }
+    public Optional<AuthProviderRuntimeMetadataInput> AuthProvider { get; init; }
     [JsonPropertyName("capabilities")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<IReadOnlyList<string>> Capabilities { get; init; }
@@ -11370,7 +11584,7 @@ public sealed record ScopedTenantServiceInput
     public Optional<string> Description { get; init; }
     [JsonPropertyName("deploymentMode")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedTenantServiceInputDeploymentMode> DeploymentMode { get; init; }
+    public Optional<ScopedServiceConfigInputConfigManagementContextTenantServicesItemDeploymentMode> DeploymentMode { get; init; }
     [JsonPropertyName("createdAt")]
     public required string CreatedAt { get; init; }
     [JsonPropertyName("lastSeenAt")]
@@ -11387,7 +11601,7 @@ public sealed record ScopedTenantServiceInput
     public Optional<string> ServiceId { get; init; }
     [JsonPropertyName("source")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedTenantServiceInputSource> Source { get; init; }
+    public Optional<ScopedServiceConfigInputConfigManagementContextTenantServicesItemSource> Source { get; init; }
     [JsonPropertyName("sharedServiceId")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<string> SharedServiceId { get; init; }
@@ -11403,56 +11617,6 @@ public sealed record ScopedTenantServiceInput
     [JsonPropertyName("tags")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<IReadOnlyList<string>> Tags { get; init; }
-}
-
-public sealed record ScopedTenantServiceInputAuthProvider
-{
-    [JsonPropertyName("issuer")]
-    public required string Issuer { get; init; }
-    [JsonPropertyName("audience")]
-    public required string Audience { get; init; }
-    [JsonPropertyName("jwksUri")]
-    public required string JwksUri { get; init; }
-    [JsonPropertyName("publicKeys")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<PublicJwksInput> PublicKeys { get; init; }
-}
-
-[JsonConverter(typeof(JsonStringEnumConverter<ScopedTenantServiceInputDeploymentMode>))]
-public enum ScopedTenantServiceInputDeploymentMode
-{
-    [JsonStringEnumMemberName("bp-hosted")]
-    BpHosted,
-    [JsonStringEnumMemberName("customer-hosted")]
-    CustomerHosted,
-    [JsonStringEnumMemberName("third-party-saas")]
-    ThirdPartySaas,
-    [JsonStringEnumMemberName("self-hosted")]
-    SelfHosted,
-    [JsonStringEnumMemberName("saas-managed")]
-    SaasManaged,
-}
-
-[JsonConverter(typeof(JsonStringEnumConverter<ScopedTenantServiceInputSource>))]
-public enum ScopedTenantServiceInputSource
-{
-    [JsonStringEnumMemberName("tenant")]
-    Tenant,
-    [JsonStringEnumMemberName("platform")]
-    Platform,
-    [JsonStringEnumMemberName("shared")]
-    Shared,
-}
-
-[JsonConverter(typeof(JsonStringEnumConverter<ScopedTenantServiceSource>))]
-public enum ScopedTenantServiceSource
-{
-    [JsonStringEnumMemberName("tenant")]
-    Tenant,
-    [JsonStringEnumMemberName("platform")]
-    Platform,
-    [JsonStringEnumMemberName("shared")]
-    Shared,
 }
 
 [JsonConverter(typeof(WireValueConverterFactory))]
@@ -12785,7 +12949,7 @@ public sealed record TenantServiceRegistration
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<string> Description { get; init; }
     [JsonPropertyName("deploymentMode")]
-    public required ScopedTenantServiceDeploymentMode DeploymentMode { get; init; }
+    public required ScopedServiceConfigConfigManagementContextTenantServicesItemDeploymentMode DeploymentMode { get; init; }
     [JsonPropertyName("createdAt")]
     public required string CreatedAt { get; init; }
     [JsonPropertyName("lastSeenAt")]
@@ -12830,7 +12994,7 @@ public sealed record TenantServiceRegistrationInput
     public Optional<string> Description { get; init; }
     [JsonPropertyName("deploymentMode")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedTenantServiceInputDeploymentMode> DeploymentMode { get; init; }
+    public Optional<ScopedServiceConfigInputConfigManagementContextTenantServicesItemDeploymentMode> DeploymentMode { get; init; }
     [JsonPropertyName("createdAt")]
     public required string CreatedAt { get; init; }
     [JsonPropertyName("lastSeenAt")]
@@ -13013,7 +13177,7 @@ public sealed record ViewAppContextAuth
     public Optional<string> LogoutViewId { get; init; }
     [JsonPropertyName("redirects")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedAppAuthRedirects> Redirects { get; init; }
+    public Optional<AppAuthRedirects> Redirects { get; init; }
 }
 
 public sealed record ViewAppContextInput
@@ -13049,7 +13213,7 @@ public sealed record ViewAppContextInputAuth
     public Optional<string> LogoutViewId { get; init; }
     [JsonPropertyName("redirects")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedAppInputAuthRedirects> Redirects { get; init; }
+    public Optional<AppAuthRedirectsInput> Redirects { get; init; }
 }
 
 public sealed record ViewDemoScenario
@@ -13515,7 +13679,7 @@ public sealed record ViewTenantContext
     [JsonPropertyName("title")]
     public required string Title { get; init; }
     [JsonPropertyName("branding")]
-    public required ScopedTenantBranding Branding { get; init; }
+    public required BetterPortalBranding Branding { get; init; }
 }
 
 public sealed record ViewTenantContextInput
@@ -13528,7 +13692,7 @@ public sealed record ViewTenantContextInput
     public required string Title { get; init; }
     [JsonPropertyName("branding")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedTenantInputBranding> Branding { get; init; }
+    public Optional<BetterPortalBrandingInput> Branding { get; init; }
 }
 
 public sealed record WebhookEventDescriptor

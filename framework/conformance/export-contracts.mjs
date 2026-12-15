@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { BaseSchema, exportSchema, importSchema } from "anyvali";
 import * as av from "anyvali";
 import { JSON_VALUE_DEFINITION, JsonValueSchemaNode } from "../nodejs/lib/contracts/json.js";
+import { pick, recordValues, stableContractDocument, unwrap } from "./schema-projection.mjs";
 
 // Development-only: consumers embed these documents and never execute Node.
 const source = new URL("../nodejs/lib/contracts/", import.meta.url);
@@ -14,7 +15,7 @@ for (const file of (await readdir(source)).filter(name => name.endsWith(".js")).
   const module = await import(new URL(file, source).href);
   for (const [name, schema] of Object.entries(module)) {
     if (!(schema instanceof BaseSchema)) continue;
-    const document = exportSchema(schema, "portable");
+    const document = stableContractDocument(exportSchema(schema, "portable"));
     // Platform menu schemas are bounded but deeper than JSON data's 100-level limit.
     // A schema document is not an application JSON value; export it natively.
     if (JSON.stringify(document).includes(`#/definitions/${JSON_VALUE_DEFINITION}`)) {
@@ -53,28 +54,22 @@ declaration("ManifestDeclarationSchema", "PluginManifestSchema",
 
 // The renderer's serializable data follows ViewRenderContext in contracts/registry.ts.
 // Project presentation fields from platform contracts so auth/config never reaches it.
-function unwrap(node) {
-  while (node.kind === "optional" || node.kind === "nullable") node = node.inner;
-  return node;
-}
-function pick(node, fields) {
-  node = unwrap(node);
-  omitFields(node, Object.keys(node.properties).filter(field => !fields.includes(field)));
-  node.unknownKeys = "strip";
-}
-function presentation(name, source, fields) {
+async function presentation(name, source, fields) {
   const document = JSON.parse(names.get(source));
-  pick(document.root, fields);
+  let reference;
+  try { reference = JSON.parse(await readFile(new URL(`${name}.json`, output), "utf8")); }
+  catch (error) { if (error.code !== "ENOENT") throw error; }
+  pick(document.root, fields, reference?.root);
   names.set(name, JSON.stringify(document, null, 2) + "\n");
-  return document;
+  return { document, reference };
 }
-presentation("ViewTenantContextSchema", "ScopedTenantSchema", ["id", "slug", "title", "branding"]);
-const appPresentation = presentation("ViewAppContextSchema", "ScopedAppSchema", ["id", "tenantId", "slug", "title", "defaultRoute", "shell", "auth"]);
-pick(appPresentation.root.properties.shell, ["serviceId", "service", "renderer"]);
-pick(appPresentation.root.properties.auth, ["serviceId", "loginViewId", "logoutViewId", "redirects"]);
+await presentation("ViewTenantContextSchema", "ScopedTenantSchema", ["id", "slug", "title", "branding"]);
+const { document: appPresentation, reference: appReference } = await presentation("ViewAppContextSchema", "ScopedAppSchema", ["id", "tenantId", "slug", "title", "defaultRoute", "shell", "auth"]);
+pick(appPresentation.root.properties.shell, ["serviceId", "service", "renderer"], appReference?.root.properties.shell);
+pick(appPresentation.root.properties.auth, ["serviceId", "loginViewId", "logoutViewId", "redirects"], appReference?.root.properties.auth);
 names.set("ViewAppContextSchema", JSON.stringify(appPresentation, null, 2) + "\n");
 
-const node = schema => exportSchema(schema).root;
+const node = schema => stableContractDocument(exportSchema(schema)).root;
 const sourceNode = name => JSON.parse(names.get(name)).root;
 function portable(name, root) {
   const document = { anyvaliVersion: "1.0", schemaVersion: "1.1", root,
@@ -161,7 +156,7 @@ omitFields(submission.root, ["serviceId", "fetchedAt"]);
 submission.root.unknownKeys = "reject";
 const identityFields = unwrap(sourceNode("ScopedServiceConfigSchema").properties.serviceIdentity).properties;
 for (const field of ["publicKeyPem", "keyId"]) submission.root.properties[field] = identityFields[field];
-const operationSchemas = unwrap(submission.root.properties.viewIndex.valueSchema.properties.operations.items.properties.schemas);
+const operationSchemas = unwrap(recordValues(submission.root.properties.viewIndex).properties.operations.items.properties.schemas);
 operationSchemas.properties.metadataResponse = { kind: "optional", inner: sourceNode("JsonObjectSchema") };
 importSchema(submission);
 names.set("ControlPlaneSubmissionSchema", JSON.stringify(submission, null, 2) + "\n");
@@ -202,10 +197,19 @@ portable("BPRouteReferenceSchema", objectNode({ service: node(av.string().minLen
   args: node(av.object({ params: av.record(av.nullable(scalar)).default({}), query: av.record(av.nullable(scalar)).default({}) }).default({})) }, "reject"));
 portable("ResolvedBPRouteReferenceSchema", objectNode({ url: node(av.optional(av.string())), serviceId: node(av.optional(av.string())), unavailable: node(av.optional(av.string())) }, "reject"));
 
-for (const [name, content] of [...names].sort(([a], [b]) => a.localeCompare(b))) {
+for (const [name, exported] of [...names].sort(([a], [b]) => a.localeCompare(b))) {
   const target = new URL(`${name}.json`, output);
+  const checked = check ? await readFile(target, "utf8") : undefined;
+  const reference = checked ? JSON.parse(checked) : undefined;
+  const content = JSON.stringify(stableContractDocument(JSON.parse(exported), reference), null, 2) + "\n";
   if (check) {
-    if (await readFile(target, "utf8") !== content) throw new Error(`Stale contract: ${fileURLToPath(target)}`);
+    if (checked !== content) {
+      const expectedLines = checked.split("\n");
+      const generatedLines = content.split("\n");
+      const line = Math.max(0, expectedLines.findIndex((value, index) => value !== generatedLines[index]));
+      throw new Error(`Stale contract: ${fileURLToPath(target)} at line ${line + 1}\n`
+        + `checked:   ${expectedLines[line]}\ngenerated: ${generatedLines[line]}`);
+    }
   } else await writeFile(target, content);
 }
 const unexpected = (await readdir(output)).filter(name => name.endsWith(".json") && !names.has(name.slice(0, -5)));

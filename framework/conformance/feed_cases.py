@@ -193,7 +193,7 @@ def run_feeds(urls, labels):
         for name in ("query-default", "headers-required", "route-link"):
             body = fixture(); route = body["routes"][0]; feed = route["feed"]
             if name == "query-default":
-                route["operations"][0]["schemas"] = {"query": {**feed["inputSchema"], "root": {"kind": "object", "properties": {"limit": {"kind": "int", "coerce": {"toInt": True}, "default": 10}}, "required": ["limit"], "unknownKeys": "strip"}}}
+                route["operations"][0]["schemas"] = {"query": {**feed["inputSchema"], "root": {"kind": "object", "properties": {"limit": {"kind": "int", "coerce": {"from": "string"}, "default": 10}}, "required": ["limit"], "unknownKeys": "strip"}}}
                 feed.update(contextEvent=True, publications=[{"value": None}])
             if name == "headers-required":
                 route["operations"][0]["schemas"] = {"headers": {**feed["inputSchema"], "root": {"kind": "object", "properties": {"x-required": {"kind": "string"}}, "required": ["x-required"], "unknownKeys": "strip"}}}

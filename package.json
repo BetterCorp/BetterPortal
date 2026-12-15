@@ -7,7 +7,7 @@
     "build": "node scripts/run-workspace-scripts.mjs . build",
     "lint": "eslint . --max-warnings 0",
     "lint:fix": "npm run lint -- --fix",
-    "test": "node --test tests/lint.test.mjs tests/security.test.mjs tests/automations.test.mjs tests/workspaceRunner.test.mjs && node scripts/run-workspace-scripts.mjs"
+    "test": "node --test tests/lint.test.mjs tests/security.test.mjs tests/automations.test.mjs tests/workspaceRunner.test.mjs framework/conformance/schema-projection.test.mjs && node scripts/run-workspace-scripts.mjs"
   },
   "keywords": [],
   "author": "",

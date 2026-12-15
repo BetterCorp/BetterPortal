@@ -9,7 +9,7 @@ def fixture():
     document = json.loads(Path(__file__).with_name("contracts").joinpath("JsonValueSchema.json").read_text())
     secret = {"kind": "string", "metadata": {"sensitive": True}}
     properties = {
-        "count": {"kind": "int", "default": 7, "coerce": {"toInt": True}},
+        "count": {"kind": "int", "default": 7, "coerce": {"from": "string"}},
         "secret": document["root"],
         "prefix": {"kind": "literal", "value": "enc:aes256gcm2:ordinary-data"},
         "nested": {"kind": "object", "properties": {"password": secret, "label": {"kind": "string"}}, "required": ["password", "label"], "unknownKeys": "allow"},
