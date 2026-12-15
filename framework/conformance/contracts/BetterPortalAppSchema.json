@@ -370,6 +370,11 @@
             "serviceFailure": "omit-service",
             "serviceCache": "24h"
           }
+        },
+        "default": {
+          "visibility": "auto",
+          "serviceFailure": "omit-service",
+          "serviceCache": "24h"
         }
       },
       "routes": {
