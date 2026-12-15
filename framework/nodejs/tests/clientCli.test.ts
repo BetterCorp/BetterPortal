@@ -118,7 +118,7 @@ test("generated clients enforce the configured service origin before resolving c
     const client = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
     await assert.rejects(client.configRead({
       baseUrl: "https://service.example",
-      token: [REDACTED]
+      token: () => { credentials++; return "test-only"; },
       headers: () => { credentials++; return {}; },
       fetch: async () => { requests++; return Response.json({ message: "ok" }); }
     }), /configured service origin/);
@@ -325,7 +325,7 @@ test("exact-version short-name resolution retains catalog plugin identity withou
           assert.equal(existsSync(join(root, file)), false);
         }
       }
-      assert.deepEqual(urls, ["https://chosen-registry.test/v1/packages?[REDACTED]
+      assert.deepEqual(urls, ["https://chosen-registry.test/v1/packages?name=config",
         "https://chosen-registry.test/v1/packages/betterportal/config/1.2.3/schema.json"]);
     } finally {
       restore?.();
