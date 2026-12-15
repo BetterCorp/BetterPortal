@@ -7,16 +7,68 @@ const document = name => JSON.parse(readFileSync(new URL(`contracts/${name}.json
 
 test("renderer projections match the checked-in contracts and exclude private app policy", () => {
   const tenant = document("ScopedTenantSchema");
-  pick(tenant.root, ["id", "slug", "title", "branding"]);
-  assert.deepEqual(tenant, document("ViewTenantContextSchema"));
+  const tenantReference = document("ViewTenantContextSchema");
+  pick(tenant.root, ["id", "slug", "title", "branding"], tenantReference.root);
+  assert.deepEqual(tenant, tenantReference);
 
   const app = document("ScopedAppSchema");
-  pick(app.root, ["id", "tenantId", "slug", "title", "defaultRoute", "shell", "auth"]);
-  pick(app.root.properties.shell, ["serviceId", "service", "renderer"]);
-  pick(app.root.properties.auth, ["serviceId", "loginViewId", "logoutViewId", "redirects"]);
-  assert.deepEqual(app, document("ViewAppContextSchema"));
+  const appReference = document("ViewAppContextSchema");
+  pick(app.root, ["id", "tenantId", "slug", "title", "defaultRoute", "shell", "auth"], appReference.root);
+  pick(app.root.properties.shell, ["serviceId", "service", "renderer"], appReference.root.properties.shell);
+  pick(app.root.properties.auth, ["serviceId", "loginViewId", "logoutViewId", "redirects"], appReference.root.properties.auth);
+  assert.deepEqual(app, appReference);
   assert.equal(unwrap(app.root.properties.auth).properties.roles, undefined);
   assert.equal(unwrap(app.root.properties.auth).properties.publicKeys, undefined);
+});
+
+test("renderer projection removes only excess bare optional layers relative to its checked shape", () => {
+  const app = document("ScopedAppSchema");
+  const expected = document("ViewAppContextSchema");
+  const auth = unwrap(app.root.properties.auth);
+  const redirects = unwrap(auth.properties.redirects);
+  for (const name of ["afterLogin", "afterLogout"]) {
+    redirects.properties[name] = { kind: "optional", schema: redirects.properties[name] };
+  }
+  for (const name of ["loginViewId", "logoutViewId", "redirects"]) {
+    auth.properties[name] = { kind: "optional", schema: auth.properties[name] };
+  }
+  pick(app.root, ["id", "tenantId", "slug", "title", "defaultRoute", "shell", "auth"], expected.root);
+  pick(app.root.properties.shell, ["serviceId", "service", "renderer"], expected.root.properties.shell);
+  pick(app.root.properties.auth, ["serviceId", "loginViewId", "logoutViewId", "redirects"], expected.root.properties.auth);
+  assert.deepEqual(app, expected);
+
+  const data = { kind: "optional", inner: { kind: "optional", inner: { kind: "any" } } };
+  const value = { kind: "optional", inner: { kind: "optional", inner: { kind: "string", minLength: 4 } } };
+  const decorated = { kind: "optional", metadata: { sensitive: true }, inner: structuredClone(value) };
+  const root = { kind: "object", properties: { value, decorated }, required: [], default: data, metadata: data };
+  const reference = { kind: "object", properties: {
+    value: { kind: "optional", inner: { kind: "string", minLength: 1 } },
+    decorated: { kind: "optional", inner: { kind: "string" } }
+  } };
+  pick(root, ["value", "decorated"], reference);
+  assert.deepEqual(root.properties.value, { kind: "optional", inner: { kind: "string", minLength: 4 } });
+  assert.deepEqual(root.properties.decorated, decorated);
+  assert.equal(JSON.stringify(root.default), JSON.stringify(data));
+  assert.equal(JSON.stringify(root.metadata), JSON.stringify(data));
+});
+
+test("optional SDK wrappers recover only missing inherited defaults", () => {
+  const expected = document("BetterPortalAppSchema");
+  const source = structuredClone(expected);
+  const seo = source.root.properties.seo;
+  const { inner, ...fields } = seo;
+  delete fields.default;
+  source.root.properties.seo = { ...fields, schema: inner };
+  assert.deepEqual(stableContractDocument(source), expected);
+  assert.equal(Object.hasOwn(source.root.properties.seo, "default"), false);
+
+  for (const value of [null, false, 0, "", {}, ["value"]]) {
+    const root = { kind: "optional", schema: { kind: "string", default: value } };
+    assert.deepEqual(stableContractDocument({ root }).root.default, value);
+    assert.equal(stableContractDocument({ root: { ...root, default: "override" } }).root.default, "override");
+    const nullable = { kind: "nullable", inner: { kind: "string", default: value } };
+    assert.deepEqual(stableContractDocument({ root: nullable }).root, nullable);
+  }
 });
 
 test("projection follows a wrapper's sole schema child and preserves its constraints", () => {
@@ -156,6 +208,41 @@ test("normalization preserves every checked contract byte for byte", () => {
     const expected = readFileSync(new URL(file, directory), "utf8");
     assert.equal(JSON.stringify(stableContractDocument(JSON.parse(expected)), null, 2) + "\n", expected, file);
   }
+});
+
+test("missing duplicated optional defaults reconstruct the full checked corpus", () => {
+  let removed = 0;
+  function removeDuplicatedDefaults(node) {
+    let children = [];
+    switch (node.kind) {
+      case "optional": case "nullable": {
+        const inner = node.inner ?? node.schema;
+        if (node.kind === "optional" && Object.hasOwn(node, "default") && Object.hasOwn(inner, "default")
+          && JSON.stringify(node.default) === JSON.stringify(inner.default)) {
+          delete node.default;
+          removed++;
+        }
+        children = [inner];
+        break;
+      }
+      case "object": children = Object.values(node.properties); break;
+      case "array": children = node.items ? [node.items] : []; break;
+      case "record": children = [node.valueSchema ?? node.values]; break;
+      case "tuple": children = node.items ?? node.elements; break;
+      case "union": children = node.variants; break;
+      case "intersection": children = node.allOf; break;
+    }
+    for (const child of children) removeDuplicatedDefaults(child);
+  }
+  const directory = new URL("contracts/", import.meta.url);
+  for (const file of readdirSync(directory).filter(name => name.endsWith(".json"))) {
+    const expected = readFileSync(new URL(file, directory), "utf8");
+    const source = JSON.parse(expected);
+    removeDuplicatedDefaults(source.root);
+    for (const node of Object.values(source.definitions ?? {})) removeDuplicatedDefaults(node);
+    assert.equal(JSON.stringify(stableContractDocument(source), null, 2) + "\n", expected, file);
+  }
+  assert.ok(removed > 0, "the corpus must exercise inherited wrapper defaults");
 });
 
 test("normalization traverses only schemas and preserves policy and schema-shaped data", () => {
