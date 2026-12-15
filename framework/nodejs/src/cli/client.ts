@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
-import { DependencyAliasSchema, LockedDependencySchema } from "../contracts/project.js";
+import { DependencyAliasSchema, LockedDependencySchema, RegistryPackageListSchema, RegistryReferenceSchema } from "../contracts/project.js";
 import type { BpSchemaOutput } from "../contracts/manifest.js";
 import {
   contractDigest,
@@ -144,14 +144,36 @@ async function fetchRegistry(selector: DependencySelector, registryUrl?: string)
   if (!response.ok) throw new Error(`Registry lookup failed (${response.status}): ${selector.raw}`);
   const body = await response.json() as unknown;
   if (!selector.registryRef && !selector.pluginId) {
-    const matches = body as Array<{ registryRef: string; contract: unknown }>;
-    if (matches.length !== 1) throw new Error(`Registry selector "${selector.raw}" matched ${matches.length} packages; use the full reference`);
-    return { registryRef: matches[0].registryRef, contract: parseContract(matches[0].contract) };
+    const packages = RegistryPackageListSchema.parse(body);
+    if (packages.length !== 1) throw new Error(`Registry selector "${selector.raw}" matched ${packages.length} packages; use the full reference`);
+    const resolved = packages[0];
+    if (resolved.registryRef.split("/")[1] !== selector.shortName) {
+      throw new Error(`Registry returned a different package reference for ${selector.raw}`);
+    }
+    if (selector.version && selector.version !== "latest") {
+      return fetchRegistry({ ...selector, registryRef: resolved.registryRef }, registryUrl);
+    }
+    assertDependencyIdentity(resolved.contract, selector);
+    return { registryRef: resolved.registryRef, contract: resolved.contract };
   }
   const contract = parseContract(body);
   const registryRef = selector.registryRef ?? String(response.headers.get("BP-Registry-Ref") ?? "");
-  if (!registryRef) throw new Error(`Registry did not return a package reference for ${selector.raw}`);
+  RegistryReferenceSchema.parse(registryRef);
+  const advertisedRef = response.headers.get("BP-Registry-Ref");
+  if (advertisedRef !== null && advertisedRef !== registryRef) {
+    throw new Error(`Registry returned a different package reference for ${selector.raw}`);
+  }
+  assertDependencyIdentity(contract, selector);
   return { registryRef, contract };
+}
+
+function assertDependencyIdentity(contract: BpSchemaOutput, selector: DependencySelector, locked?: LockedDependency): void {
+  if ((selector.pluginId && contract.manifest.pluginId !== selector.pluginId)
+    || (selector.version && selector.version !== "latest" && contract.manifest.version !== selector.version)
+    || (locked && selector.registryRef && locked.registryRef !== selector.registryRef)
+    || (locked && (contract.manifest.pluginId !== locked.pluginId || contract.manifest.version !== locked.version))) {
+    throw new Error(`Dependency identity or version changed: ${selector.raw}`);
+  }
 }
 
 function schemaType(document: unknown): string {
@@ -261,7 +283,9 @@ export function emitTypeScriptClient(_alias: string, contract: BpSchemaOutput): 
     "    if (value === undefined || value === null) throw new Error(`Missing route parameter: ${name}`);",
     "    return encodeURIComponent(String(value));",
     "  });",
-    "  const url = new URL(pathname, runtime.baseUrl.endsWith('/') ? runtime.baseUrl : runtime.baseUrl + '/');",
+    "  const base = new URL(runtime.baseUrl.endsWith('/') ? runtime.baseUrl : runtime.baseUrl + '/');",
+    "  const url = new URL(pathname, base);",
+    "  if (url.origin !== base.origin || url.username || url.password || !['https:', 'http:'].includes(url.protocol)) throw new Error('BetterPortal route must stay on the configured service origin');",
     "  for (const [name, value] of Object.entries(input.query ?? {})) {",
     "    if (value === undefined || value === null) continue;",
     "    for (const item of Array.isArray(value) ? value : [value]) url.searchParams.append(name, String(item));",
@@ -270,6 +294,7 @@ export function emitTypeScriptClient(_alias: string, contract: BpSchemaOutput): 
     "  const runtimeHeaders = typeof runtime.headers === 'function' ? await runtime.headers() : runtime.headers;",
     "  const response = await (runtime.fetch ?? globalThis.fetch)(url, {",
     "    method,",
+    "    redirect: 'error',",
     "    headers: { Accept: 'application/json', ...(input.body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(runtimeHeaders ?? {}), ...(input.headers ?? {}) },",
     "    ...(input.body === undefined ? {} : { body: JSON.stringify(input.body) })",
     "  });",
@@ -354,6 +379,8 @@ export async function installClient(rawSelector: string, options: { alias?: stri
     ? { registryRef: local.registryRef ?? selector.registryRef ?? "", contract: local.contract }
     : await fetchRegistry(selector, options.registryUrl);
   if (!resolved.registryRef) throw new Error(`Local contract ${resolved.contract.manifest.pluginId} has no registryRef`);
+  RegistryReferenceSchema.parse(resolved.registryRef);
+  assertDependencyIdentity(resolved.contract, selector);
 
   const alias = options.alias ?? selector.shortName ?? resolved.registryRef.split("/")[1];
   assertAlias(alias);
@@ -367,8 +394,8 @@ export async function installClient(rawSelector: string, options: { alias?: stri
     ...config,
     dependencies: { ...(config.dependencies ?? {}), [alias]: `${locked.registryRef}@${selector.version ?? locked.version}` }
   };
-  writeJsonFile(path.join(packageDir, "betterportal.json"), nextConfig);
   const lock = readLock(packageDir);
+  writeJsonFile(path.join(packageDir, "betterportal.json"), nextConfig);
   lock.dependencies[alias] = locked;
   writeJsonFile(path.join(packageDir, "betterportal.lock.json"), lock);
   cacheContract(packageDir, resolved.contract);
@@ -427,6 +454,7 @@ export async function syncClients(options: { registryOnly?: boolean; frozen?: bo
         cacheContract(packageDir, contract);
       }
     }
+    assertDependencyIdentity(contract, selector, options.frozen ? entry : undefined);
     const digest = contractDigest(contract);
     if (options.frozen && lock.dependencies[alias]?.digest !== digest) throw new Error(`Frozen dependency changed: ${alias}`);
     prepared.push({ alias, contract });

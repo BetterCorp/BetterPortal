@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { BpSchemaOutputSchema, type BpSchemaOutput } from "../contracts/manifest.js";
 export { canonicalJson, contractDigest } from "../runtime/contract.js";
 import type { BetterPortalProjectConfig, BetterPortalLock } from "../contracts/project.js";
-import { RegistryReferenceSchema } from "../contracts/project.js";
+import { BetterPortalLockSchema, BetterPortalProjectConfigSchema, RegistryReferenceSchema } from "../contracts/project.js";
 export type { BetterPortalProjectConfig, BetterPortalLock, LockedDependency } from "../contracts/project.js";
 
 export const DEFAULT_REGISTRY_URL = "https://io.betterportal.org";
@@ -34,12 +34,12 @@ export function writeJsonFile(file: string, value: unknown): void {
 
 export function readProjectConfig(packageDir: string): BetterPortalProjectConfig {
   const file = path.join(packageDir, "betterportal.json");
-  return fs.existsSync(file) ? readJsonFile<BetterPortalProjectConfig>(file) : {};
+  return fs.existsSync(file) ? BetterPortalProjectConfigSchema.parse(readJsonFile(file)) : {};
 }
 
 export function readLock(packageDir: string): BetterPortalLock {
   const file = path.join(packageDir, "betterportal.lock.json");
-  return fs.existsSync(file) ? readJsonFile<BetterPortalLock>(file) : { dependencies: {} };
+  return fs.existsSync(file) ? BetterPortalLockSchema.parse(readJsonFile(file)) : { dependencies: {} };
 }
 
 export function parseContract(value: unknown): BpSchemaOutput {

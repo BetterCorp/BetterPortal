@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { stripTypeScriptTypes } from "node:module";
 import { BpSchemaOutputSchema, type BpSchemaOutput } from "../src/contracts/manifest.js";
 import { PluginIdSchema } from "../src/contracts/common.js";
 import { emitTypeScriptClient, installClient, syncClients } from "../src/cli/client.js";
-import { parseDependencySelector } from "../src/cli/project.js";
+import { parseDependencySelector, readLock, readProjectConfig } from "../src/cli/project.js";
+import { contractDigest } from "../src/runtime/contract.js";
 
 function contract(responseField = "message"): BpSchemaOutput {
   return BpSchemaOutputSchema.parse({
@@ -53,6 +55,18 @@ test("dependency selectors accept plugin IDs, registry refs, and defaulted short
   assert.equal(parseDependencySelector("config", "betterportal").registryRef, "betterportal/config");
 });
 
+test("project and lock files enforce their canonical contracts before use", () => {
+  const root = mkdtempSync(join(tmpdir(), "bp-client-files-"));
+  try {
+    writeFileSync(join(root, "betterportal.json"), JSON.stringify({ dependencies: { config: 42 } }));
+    assert.throws(() => readProjectConfig(root));
+    writeFileSync(join(root, "betterportal.lock.json"), JSON.stringify({ dependencies: { config: {
+      registryRef: "betterportal/config", pluginId: "org.betterportal.config", version: "invalid-version", digest: `sha256:${"a".repeat(64)}`
+    } } }));
+    assert.throws(() => readLock(root));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test("plugin IDs use reverse-domain identity", () => {
   assert.equal(PluginIdSchema.parse("org.betterportal.config"), "org.betterportal.config");
   assert.throws(() => PluginIdSchema.parse("service.config"));
@@ -92,6 +106,41 @@ test("generated clients accept runtime S2S headers", () => {
   const output = emitTypeScriptClient("reports", contract());
   assert.match(output, /runtimeHeaders/);
   assert.match(output, /headers\?: Record<string, string>/);
+});
+
+test("generated clients enforce the configured service origin before resolving credentials", async () => {
+  let credentials = 0;
+  let requests = 0;
+  for (const route of ["https://other.example/config", "//other.example/config", "/\\other.example/config"]) {
+    const value = contract();
+    value.manifest.views[0].path = route;
+    const source = stripTypeScriptTypes(emitTypeScriptClient("config", value));
+    const client = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+    await assert.rejects(client.configRead({
+      baseUrl: "https://service.example",
+      token: () => { credentials++; return "test-only"; },
+      headers: () => { credentials++; return {}; },
+      fetch: async () => { requests++; return Response.json({ message: "ok" }); }
+    }), /configured service origin/);
+  }
+  assert.equal(credentials, 0);
+  assert.equal(requests, 0);
+});
+
+test("generated clients keep same-origin requests and forbid redirects", async () => {
+  const source = stripTypeScriptTypes(emitTypeScriptClient("config", contract()));
+  const client = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+  let requests = 0;
+  assert.deepEqual(await client.configRead({
+    baseUrl: "https://service.example",
+    fetch: async (url: URL, init: RequestInit) => {
+      requests++;
+      assert.equal(url.origin, "https://service.example");
+      assert.equal(init.redirect, "error");
+      return Response.json({ message: "ok" });
+    }
+  }), { message: "ok" });
+  assert.equal(requests, 1);
 });
 
 test("generated clients keep GET and POST contracts separate for one view", () => {
@@ -188,6 +237,72 @@ test("explicit registry installation and sync bypass adjacent local contracts", 
     assert.match(readFileSync(clientFile, "utf8"), /"registry": string/);
     assert.doesNotMatch(readFileSync(clientFile, "utf8"), /"local": string/);
     assert.equal(fetches, 1, "sync may reuse its locked registry contract");
+  } finally {
+    process.chdir(previousCwd);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("registry installation rejects mismatched dependency responses before writing files", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "bp-client-identity-"));
+  const previousCwd = process.cwd();
+  try {
+    writeFileSync(join(root, "package.json"), JSON.stringify({ name: "consumer", version: "1.0.0" }));
+    process.chdir(root);
+    const cases = [
+      { selector: "org.example.other", body: contract(), reference: "betterportal/config" },
+      { selector: "betterportal/config@2.0.0", body: contract(), reference: "betterportal/config" },
+      { selector: "betterportal/config", body: contract(), reference: "other/config" },
+      { selector: "config", body: [{ registryRef: "betterportal/other", contract: contract(), versions: ["1.2.3"] }], reference: "betterportal/other" }
+    ];
+    for (const { selector, body, reference } of cases) {
+      const mock = t.mock.method(globalThis, "fetch", async () => Response.json(body, { headers: { "BP-Registry-Ref": reference } }));
+      await assert.rejects(installClient(selector, { registryUrl: "https://chosen-registry.test" }), /identity or version changed|different package reference/);
+      mock.mock.restore();
+      assert.equal(existsSync(join(root, "betterportal.json")), false);
+      assert.equal(existsSync(join(root, "betterportal.lock.json")), false);
+      assert.equal(existsSync(join(root, ".betterportal")), false);
+      assert.equal(existsSync(join(root, "src")), false);
+    }
+  } finally {
+    process.chdir(previousCwd);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("registry installation accepts a matching plugin and exact version", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "bp-client-matching-"));
+  const previousCwd = process.cwd();
+  try {
+    writeFileSync(join(root, "package.json"), JSON.stringify({ name: "consumer", version: "1.0.0" }));
+    t.mock.method(globalThis, "fetch", async () => Response.json(contract(), { headers: { "BP-Registry-Ref": "betterportal/config" } }));
+    process.chdir(root);
+    const locked = await installClient("org.betterportal.config@1.2.3", { registryUrl: "https://chosen-registry.test" });
+    assert.equal(locked.pluginId, "org.betterportal.config");
+    assert.equal(locked.version, "1.2.3");
+    assert.equal(existsSync(join(root, "src", ".bp-generated", "clients", "config.ts")), true);
+  } finally {
+    process.chdir(previousCwd);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("frozen legacy locks reject a cached contract with a different pinned version", async () => {
+  const root = mkdtempSync(join(tmpdir(), "bp-client-frozen-"));
+  const previousCwd = process.cwd();
+  try {
+    writeFileSync(join(root, "package.json"), JSON.stringify({ name: "consumer", version: "1.0.0" }));
+    writeFileSync(join(root, "betterportal.json"), JSON.stringify({ dependencies: { config: "betterportal/config@1.2.3" } }));
+    const value = contract();
+    writeFileSync(join(root, "betterportal.lock.json"), JSON.stringify({ dependencies: { config: {
+      registryRef: "betterportal/config", pluginId: value.manifest.pluginId, version: "1.2.4", digest: contractDigest(value)
+    } } }));
+    const cache = join(root, ".betterportal", "contracts", value.manifest.pluginId);
+    mkdirSync(cache, { recursive: true });
+    writeFileSync(join(cache, "1.2.4.json"), JSON.stringify(value));
+    process.chdir(root);
+    await assert.rejects(syncClients({ frozen: true, registryOnly: true }), /identity or version changed/);
+    assert.equal(existsSync(join(root, "src")), false);
   } finally {
     process.chdir(previousCwd);
     rmSync(root, { recursive: true, force: true });
