@@ -213,7 +213,7 @@ def run_finite(urls, labels):
             if name == "shell-query": body["request"]["path"] = "/check/caf%C3%A9?a=%26&a=two+words&snow=%E9%9B%AA"
             if name == "shell-percent": body["request"]["path"] = "/check/a%25b?hello=%25"
             if name == "shell-input":
-                integer = {"kind": "int", "coerce": {"toInt": True}}
+                integer = {"kind": "int", "coerce": {"from": "string"}}
                 spec["schemas"] = {"query": {**spec["response"], "root": {"kind": "object", "properties": {"limit": {**integer, "default": 10}}, "required": ["limit"], "unknownKeys": "strip"}}}
             if name == "shell-error": renderer["shell"]["throw"] = True
             if name == "item-render-error": renderer["item"]["throw"] = True
