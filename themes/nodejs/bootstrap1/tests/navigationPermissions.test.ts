@@ -18,7 +18,7 @@ test("server omits unauthorized menu groups and route metadata before rendering"
   const anonymous = createNavigationAccess(app, undefined);
   assert.deepEqual(plugin.buildAppNavItems(config, context, "/", "https://app.test", anonymous), []);
   assert.deepEqual(plugin.buildRouteLinks(config, context, "/", "https://app.test", anonymous), []);
-  const claims = { tenantId, appId, roles: ["reader"] } as JwtClaims;
+  const claims = { tenantId, appId, aud: "app", roles: ["reader"] } as JwtClaims;
   const allowed = createNavigationAccess(app, claims);
   const nav = plugin.buildAppNavItems(config, context, "/", "https://app.test", allowed);
   assert.equal(nav[0].items[0].route.title, "Private batches");

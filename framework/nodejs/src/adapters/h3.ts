@@ -1,4 +1,5 @@
 import * as av from "anyvali";
+import { matchesAppAudience } from "../runtime/auth/appAudience.js";
 import { effectiveRouteAuth, hasRoutePermissions, resolvePermissionServiceId } from "../runtime/auth/routePolicy.js";
 import { createRouteResult, viewRouteResolver, type RouteAccess } from "../runtime/routeResult.js";
 import { routeMountServicePath, safeServiceBaseUrl } from "../runtime/configProvider.js";
@@ -1959,6 +1960,11 @@ async function resolveUserRequestAuth(
       a2: authContext.appId
     });
     if (required) return { status: 401, error: "Token bound to a different app", code: "auth.token_app_mismatch" };
+    return { status: 200 };
+  }
+
+  if (!matchesAppAudience(claims, authContext.appAuthConfig)) {
+    if (required) return { status: 401, error: "Invalid token", code: "auth.token_invalid" };
     return { status: 200 };
   }
 

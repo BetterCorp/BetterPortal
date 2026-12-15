@@ -1,5 +1,6 @@
 import { isStreamHandler } from "../../contracts/streaming.js";
 import type { ScopedApp } from "../../contracts/controlPlane.js";
+import { matchesAppAudience } from "./appAudience.js";
 import type { ThemeAuthContext } from "./menu.js";
 import type { RegisteredRoute } from "../../contracts/registry.js";
 import { routeMountServicePath } from "../configProvider.js";
@@ -32,6 +33,7 @@ export function hasRoutePermissions(
   claims: JwtClaims, auth: ApiAuthRequirement, appAuth: AppAuthConfig | undefined,
   aliases: Readonly<Record<string, string>> = {}, root?: { tenantId?: string; appId?: string }
 ): boolean {
+  if (!matchesAppAudience(claims, appAuth)) return false;
   if (claims.roles.includes("*") && root?.tenantId === claims.tenantId && root?.appId === claims.appId) return true;
   const grants = (appAuth?.roles ?? []).filter(role => claims.roles.includes(role.id)).flatMap(role => role.permissions);
   const matches = (granted: string, requested: string) => granted === requested
@@ -51,7 +53,8 @@ export function createNavigationAccess(
   app: BetterPortalApp, user: JwtClaims | undefined, aliases: Readonly<Record<string, string>> = {},
   root?: { tenantId?: string; appId?: string }
 ): NavigationAccess {
-  const scopedUser = user?.tenantId === app.tenantId && user?.appId === app.id ? user : undefined;
+  const scopedUser = user?.tenantId === app.tenantId && user?.appId === app.id
+    && matchesAppAudience(user, app.auth) ? user : undefined;
   const canUse = (requirement: ApiAuthRequirement, serviceId: string, viewId: string, method: HttpMethod) => {
     if (!(requirement.callers ?? ["user"]).includes("user")) return false;
     const auth = effectiveRouteAuth(requirement, serviceId, viewId, method);
