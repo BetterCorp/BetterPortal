@@ -4,11 +4,21 @@
   "description": "BetterPortal BSB integration for Node.js",
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "import": "./lib/index.js",
+      "default": "./lib/index.js"
+    },
+    "./lib/*": "./lib/*",
+    "./package.json": "./package.json",
+    "./bsb/config-schemas.json": "./bsb/config-schemas.json"
+  },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node scripts/export-config-schemas.mjs",
     "clean": "cmd /c if exist lib rmdir /s /q lib",
     "test": "node --import tsx --test tests/*.test.ts",
-    "prepublishOnly": "npm run build"
+    "prepack": "npm run build"
   },
   "keywords": [
     "betterportal",
@@ -21,6 +31,7 @@
   "type": "module",
   "files": [
     "lib/**/*",
+    "bsb/config-schemas.json",
     "README.md"
   ],
   "dependencies": {
