@@ -54,16 +54,19 @@ declaration("ManifestDeclarationSchema", "PluginManifestSchema",
 
 // The renderer's serializable data follows ViewRenderContext in contracts/registry.ts.
 // Project presentation fields from platform contracts so auth/config never reaches it.
-function presentation(name, source, fields) {
+async function presentation(name, source, fields) {
   const document = JSON.parse(names.get(source));
-  pick(document.root, fields);
+  let reference;
+  try { reference = JSON.parse(await readFile(new URL(`${name}.json`, output), "utf8")); }
+  catch (error) { if (error.code !== "ENOENT") throw error; }
+  pick(document.root, fields, reference?.root);
   names.set(name, JSON.stringify(document, null, 2) + "\n");
-  return document;
+  return { document, reference };
 }
-presentation("ViewTenantContextSchema", "ScopedTenantSchema", ["id", "slug", "title", "branding"]);
-const appPresentation = presentation("ViewAppContextSchema", "ScopedAppSchema", ["id", "tenantId", "slug", "title", "defaultRoute", "shell", "auth"]);
-pick(appPresentation.root.properties.shell, ["serviceId", "service", "renderer"]);
-pick(appPresentation.root.properties.auth, ["serviceId", "loginViewId", "logoutViewId", "redirects"]);
+await presentation("ViewTenantContextSchema", "ScopedTenantSchema", ["id", "slug", "title", "branding"]);
+const { document: appPresentation, reference: appReference } = await presentation("ViewAppContextSchema", "ScopedAppSchema", ["id", "tenantId", "slug", "title", "defaultRoute", "shell", "auth"]);
+pick(appPresentation.root.properties.shell, ["serviceId", "service", "renderer"], appReference?.root.properties.shell);
+pick(appPresentation.root.properties.auth, ["serviceId", "loginViewId", "logoutViewId", "redirects"], appReference?.root.properties.auth);
 names.set("ViewAppContextSchema", JSON.stringify(appPresentation, null, 2) + "\n");
 
 const node = schema => stableContractDocument(exportSchema(schema)).root;
@@ -198,14 +201,7 @@ for (const [name, exported] of [...names].sort(([a], [b]) => a.localeCompare(b))
   const content = JSON.stringify(stableContractDocument(JSON.parse(exported)), null, 2) + "\n";
   const target = new URL(`${name}.json`, output);
   if (check) {
-    const checked = await readFile(target, "utf8");
-    if (checked !== content) {
-      const expectedLines = checked.split("\n");
-      const generatedLines = content.split("\n");
-      const line = Math.max(0, expectedLines.findIndex((value, index) => value !== generatedLines[index]));
-      throw new Error(`Stale contract: ${fileURLToPath(target)} at line ${line + 1}\n`
-        + `checked:   ${expectedLines[line]}\ngenerated: ${generatedLines[line]}`);
-    }
+    if (await readFile(target, "utf8") !== content) throw new Error(`Stale contract: ${fileURLToPath(target)}`);
   } else await writeFile(target, content);
 }
 const unexpected = (await readdir(output)).filter(name => name.endsWith(".json") && !names.has(name.slice(0, -5)));
