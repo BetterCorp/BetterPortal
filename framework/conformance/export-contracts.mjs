@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { BaseSchema, exportSchema, importSchema } from "anyvali";
 import * as av from "anyvali";
 import { JSON_VALUE_DEFINITION, JsonValueSchemaNode } from "../nodejs/lib/contracts/json.js";
+import { pick, recordValues, unwrap } from "./schema-projection.mjs";
 
 // Development-only: consumers embed these documents and never execute Node.
 const source = new URL("../nodejs/lib/contracts/", import.meta.url);
@@ -53,15 +54,6 @@ declaration("ManifestDeclarationSchema", "PluginManifestSchema",
 
 // The renderer's serializable data follows ViewRenderContext in contracts/registry.ts.
 // Project presentation fields from platform contracts so auth/config never reaches it.
-function unwrap(node) {
-  while (node.kind === "optional" || node.kind === "nullable") node = node.inner;
-  return node;
-}
-function pick(node, fields) {
-  node = unwrap(node);
-  omitFields(node, Object.keys(node.properties).filter(field => !fields.includes(field)));
-  node.unknownKeys = "strip";
-}
 function presentation(name, source, fields) {
   const document = JSON.parse(names.get(source));
   pick(document.root, fields);
@@ -161,7 +153,7 @@ omitFields(submission.root, ["serviceId", "fetchedAt"]);
 submission.root.unknownKeys = "reject";
 const identityFields = unwrap(sourceNode("ScopedServiceConfigSchema").properties.serviceIdentity).properties;
 for (const field of ["publicKeyPem", "keyId"]) submission.root.properties[field] = identityFields[field];
-const operationSchemas = unwrap(submission.root.properties.viewIndex.valueSchema.properties.operations.items.properties.schemas);
+const operationSchemas = unwrap(recordValues(submission.root.properties.viewIndex).properties.operations.items.properties.schemas);
 operationSchemas.properties.metadataResponse = { kind: "optional", inner: sourceNode("JsonObjectSchema") };
 importSchema(submission);
 names.set("ControlPlaneSubmissionSchema", JSON.stringify(submission, null, 2) + "\n");

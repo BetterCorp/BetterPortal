@@ -42,13 +42,15 @@ test("JSON contracts export a portable recursive definition without any or unkno
       || JSON.stringify(document).includes('"kind":"unknown"'),
     false
   );
+  const metadata = (document.root as unknown as { properties: Record<string, object> }).properties.metadata;
   assert.deepEqual(document.root, {
     kind: "object",
     properties: {
       payload: { kind: "ref", ref: "#/definitions/BetterPortalJsonValue" },
       metadata: {
         kind: "record",
-        valueSchema: { kind: "ref", ref: "#/definitions/BetterPortalJsonValue" }
+        [Object.hasOwn(metadata, "values") ? "values" : "valueSchema"]:
+          { kind: "ref", ref: "#/definitions/BetterPortalJsonValue" }
       }
     },
     required: ["payload", "metadata"],
@@ -74,7 +76,7 @@ test("published schemas reject any and unknown at every nesting level", () => {
       }),
       "example POST RequestSchema"
     ),
-    /example POST RequestSchema contains unconstrained wire values.*root\.properties\.values\.items\.valueSchema\.inner.*root\.properties\.fallback/
+    /example POST RequestSchema contains unconstrained wire values.*root\.properties\.values\.items\.(?:values|valueSchema)\.inner.*root\.properties\.fallback/
   );
   assert.doesNotThrow(() => toPublishedJsonSchemaDocument(
     av.object({ payload: JsonValueSchema }),
@@ -91,6 +93,16 @@ test("published schemas reject any and unknown at every nesting level", () => {
     ),
     /unknownKeys: "allow" at root/
   );
+});
+
+test("record exports retain recursive JSON definitions and enforce publication policy", () => {
+  const document = toPublishedJsonSchemaDocument(av.record(JsonValueSchema));
+  assert.ok((document.definitions as Record<string, unknown>).BetterPortalJsonValue);
+  assert.deepEqual(av.importSchema(document as unknown as av.AnyValiDocument).parse({ nested: [null, { enabled: true }] }),
+    { nested: [null, { enabled: true }] });
+  assert.throws(() => toPublishedJsonSchemaDocument(av.record(av.any())), /unconstrained wire values/);
+  assert.throws(() => toPublishedJsonSchemaDocument(av.record(av.unknown())), /unconstrained wire values/);
+  assert.throws(() => toPublishedJsonSchemaDocument(av.record(av.object({}, { unknownKeys: "allow" }))), /unknownKeys: "allow"/);
 });
 
 test("menu schemas permit 32 levels and reject deeper or circular menus", () => {

@@ -56,8 +56,10 @@ function referencesJsonValue(node: SchemaNode): boolean {
       return (node.items ?? []).some(referencesJsonValue);
     case "object":
       return Object.values(node.properties ?? {}).some(referencesJsonValue);
-    case "record":
-      return node.valueSchema ? referencesJsonValue(node.valueSchema) : false;
+    case "record": {
+      const values = recordValues(node);
+      return values ? referencesJsonValue(values) : false;
+    }
     case "union":
       return (node.variants ?? []).some(referencesJsonValue);
     case "intersection":
@@ -68,6 +70,12 @@ function referencesJsonValue(node: SchemaNode): boolean {
     default:
       return false;
   }
+}
+
+/** Read canonical exports and documents produced by earlier AnyVali SDKs. */
+function recordValues(node: SchemaNode): SchemaNode | undefined {
+  const record = node as unknown as { values?: SchemaNode; valueSchema?: SchemaNode };
+  return record.values ?? record.valueSchema;
 }
 
 interface LooseSchemaNode {
@@ -96,9 +104,11 @@ function looseSchemaNodes(document: AnyValiDocument): LooseSchemaNode[] {
           visit(property, `${path}.properties.${name}`);
         }
         break;
-      case "record":
-        if (node.valueSchema) visit(node.valueSchema, `${path}.valueSchema`);
+      case "record": {
+        const values = recordValues(node);
+        if (values) visit(values, `${path}.${Object.hasOwn(node, "values") ? "values" : "valueSchema"}`);
         break;
+      }
       case "union":
         (node.variants ?? []).forEach((variant, index) => visit(variant, `${path}.variants[${index}]`));
         break;

@@ -200,6 +200,14 @@ test("generated clients preserve recursive JSON value contracts", () => {
   assert.match(output, /export type ConfigReadResponse = Record<string, JsonValue>/);
 });
 
+test("generated clients retain canonical and legacy record value types", () => {
+  for (const key of ["values", "valueSchema"]) {
+    const value = contract();
+    value.manifest.views[0].operations[0].jsonResponseSchema = { root: { kind: "record", [key]: { kind: "string" } } };
+    assert.match(emitTypeScriptClient("config", value), /export type ConfigReadResponse = Record<string, string>/);
+  }
+});
+
 test("generated clients require inferred path parameters", () => {
   const value = contract();
   value.manifest.views[0].path = "/config/:configId";
