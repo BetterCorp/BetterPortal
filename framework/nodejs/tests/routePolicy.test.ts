@@ -20,6 +20,24 @@ function appAuth(permissions: AppAuthConfig["roles"][number]["permissions"]): Ap
 }
 const baseline = { serviceId, viewId: "batches", permissions: ["read" as const] };
 
+test("configured audience applies to navigation, reader grants and scoped root", () => {
+  const policy = appAuth([baseline]);
+  const app = { id: appId, tenantId, auth: policy } as BetterPortalApp;
+  const effective = effectiveRouteAuth(auth, serviceId, "batches", "GET");
+  const reader = { ...claims, aud: ["portal", policy.expectedAudience] };
+  assert.equal(createNavigationAccess(app, reader).user, reader);
+  assert.equal(hasRoutePermissions(reader, effective, policy), true);
+
+  const otherPolicy = { ...policy, expectedAudience: "reports" };
+  assert.equal(hasRoutePermissions(claims, effective, otherPolicy), false);
+  const access = createNavigationAccess({ ...app, auth: otherPolicy }, reader);
+  assert.equal(access.status, "anonymous");
+  assert.equal(access.user, undefined);
+  assert.deepEqual(access.permissions, []);
+  assert.equal(hasRoutePermissions(reader, effective, otherPolicy), false);
+  assert.equal(hasRoutePermissions({ ...reader, roles: ["*"] }, effective, otherPolicy, {}, { tenantId, appId }), false);
+});
+
 test("empty additional requirements retain the baseline and cannot substitute another grant", () => {
   const effective = effectiveRouteAuth(auth, serviceId, "batches", "GET");
   assert.equal(hasRoutePermissions(claims, effective, appAuth([])), false);
