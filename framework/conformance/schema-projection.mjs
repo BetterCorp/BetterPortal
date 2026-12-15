@@ -67,15 +67,19 @@ export function stableContractDocument(document) {
       case "union": output.variants = output.variants.map(visit); break;
       case "intersection": output.allOf = output.allOf.map(visit); break;
     }
-    // Historical portable contracts place defaults after structural fields.
-    // Reinsert the data value last so SDK emitter key ordering cannot churn
-    // checked contracts or weaken byte-for-byte conformance checks.
-    if (Object.hasOwn(output, "default")) {
-      const defaultValue = output.default;
-      delete output.default;
-      output.default = defaultValue;
+    // Legacy records place their value schema immediately after kind. The SDK
+    // may put defaults before structural fields; portable defaults always trail
+    // schema constraints. Do not reorder any application data inside a default.
+    const ordered = output.kind === "record"
+      ? { kind: output.kind, valueSchema: output.valueSchema,
+        ...Object.fromEntries(Object.entries(output).filter(([key]) => key !== "kind" && key !== "valueSchema")) }
+      : output;
+    if (Object.hasOwn(ordered, "default")) {
+      const value = ordered.default;
+      delete ordered.default;
+      ordered.default = value;
     }
-    return output;
+    return ordered;
   }
   result.root = visit(result.root);
   for (const [name, node] of Object.entries(result.definitions ?? {})) result.definitions[name] = visit(node);
