@@ -11,7 +11,7 @@ def run_handlers(urls, labels):
     def doc(root): return {**value, "root": root}
     def obj(properties, unknown="strip"):
         return doc({"kind": "object", "properties": properties, "required": [key for key, node in properties.items() if node["kind"] != "optional"], "unknownKeys": unknown})
-    number = {"kind": "int", "coerce": {"toInt": True}}
+    number = {"kind": "int", "coerce": {"from": "string"}}
     schemas = {"params": obj({"key": {"kind": "string", "minLength": 3}}),
                "query": obj({"n": {**number, "default": 7}, "tags": {"kind": "optional", "inner": {"kind": "array", "items": {"kind": "string"}}}}),
                "headers": obj({"x-count": {**number, "default": 2}}),
