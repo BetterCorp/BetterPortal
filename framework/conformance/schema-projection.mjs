@@ -28,3 +28,36 @@ export function recordValues(node) {
   if (node.kind !== "record" || !values) throw new Error("Expected projected record value schema");
   return values;
 }
+
+// Keep the checked portable corpus stable across SDK export spelling changes.
+// Traverse schema positions only: defaults, enum values and metadata are data.
+export function stableContractDocument(document) {
+  const result = structuredClone(document);
+  function visit(node) {
+    if (!node || typeof node !== "object") throw new Error("Missing portable schema node");
+    const aliases = node.kind === "optional" || node.kind === "nullable" ? { schema: "inner" }
+      : node.kind === "record" ? { values: "valueSchema" }
+        : node.kind === "tuple" ? { elements: "items" } : {};
+    for (const [canonical, portable] of Object.entries(aliases)) {
+      if (Object.hasOwn(node, canonical) && Object.hasOwn(node, portable)) {
+        throw new Error(`Ambiguous ${node.kind} schema fields: ${canonical}, ${portable}`);
+      }
+    }
+    const output = Object.fromEntries(Object.entries(node).map(([key, value]) => [Object.hasOwn(aliases, key) ? aliases[key] : key, value]));
+    switch (output.kind) {
+      case "optional": case "nullable": output.inner = visit(output.inner); break;
+      case "record": output.valueSchema = visit(output.valueSchema); break;
+      case "array": if (output.items) output.items = visit(output.items); break;
+      case "tuple": output.items = output.items.map(visit); break;
+      case "object":
+        output.properties = Object.fromEntries(Object.entries(output.properties).map(([name, child]) => [name, visit(child)]));
+        break;
+      case "union": output.variants = output.variants.map(visit); break;
+      case "intersection": output.allOf = output.allOf.map(visit); break;
+    }
+    return output;
+  }
+  result.root = visit(result.root);
+  for (const [name, node] of Object.entries(result.definitions ?? {})) result.definitions[name] = visit(node);
+  return result;
+}

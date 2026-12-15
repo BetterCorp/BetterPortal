@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
-import { pick, recordValues, unwrap } from "./schema-projection.mjs";
+import { pick, recordValues, stableContractDocument, unwrap } from "./schema-projection.mjs";
 
 const document = name => JSON.parse(readFileSync(new URL(`contracts/${name}.json`, import.meta.url), "utf8"));
 
@@ -51,4 +51,59 @@ test("control-plane submission traversal supports canonical and legacy record va
     assert.deepEqual(unwrap(recordValues(record).properties.operations.items.properties.schemas), expected);
   }
   assert.throws(() => recordValues({ kind: "record" }), /Expected projected record value schema/);
+});
+
+test("canonical auth wrapper exports serialize exactly as the checked auth contract", () => {
+  const expected = readFileSync(new URL("contracts/ApiAuthRequirementSchema.json", import.meta.url), "utf8");
+  const canonical = JSON.parse(expected);
+  const elevation = canonical.root.properties.elevation;
+  const { inner: limit, ...limitFields } = elevation.inner.properties.maxAgeSeconds;
+  elevation.inner.properties.maxAgeSeconds = { ...limitFields, schema: limit };
+  const { inner, ...fields } = elevation;
+  canonical.root.properties.elevation = { ...fields, schema: inner };
+  assert.equal(JSON.stringify(stableContractDocument(canonical), null, 2) + "\n", expected);
+  assert.ok(canonical.root.properties.elevation.schema, "normalization must not mutate SDK exports");
+});
+
+test("installed SDK and built auth schema match the checked contract", async t => {
+  let sdk;
+  try { sdk = await import("anyvali"); }
+  catch (error) {
+    if (error.code !== "ERR_MODULE_NOT_FOUND" || !error.message.includes("Cannot find package 'anyvali'")) throw error;
+    t.skip("AnyVali dependency is not installed");
+    return;
+  }
+  const { ApiAuthRequirementSchema } = await import("../nodejs/lib/contracts/route.js");
+  const expected = readFileSync(new URL("contracts/ApiAuthRequirementSchema.json", import.meta.url), "utf8");
+  assert.equal(JSON.stringify(stableContractDocument(sdk.exportSchema(ApiAuthRequirementSchema, "portable")), null, 2) + "\n", expected);
+});
+
+test("normalization preserves every checked contract byte for byte", () => {
+  const directory = new URL("contracts/", import.meta.url);
+  for (const file of readdirSync(directory).filter(name => name.endsWith(".json"))) {
+    const expected = readFileSync(new URL(file, directory), "utf8");
+    assert.equal(JSON.stringify(stableContractDocument(JSON.parse(expected)), null, 2) + "\n", expected, file);
+  }
+});
+
+test("normalization traverses only schemas and preserves policy and schema-shaped data", () => {
+  const data = { kind: "record", values: { kind: "optional", schema: { kind: "any" } } };
+  const canonical = {
+    anyvaliVersion: "1.0", schemaVersion: "1.1",
+    root: { kind: "record", values: { kind: "optional", schema: {
+      kind: "nullable", schema: { kind: "string", minLength: 4, metadata: data }
+    } }, default: data },
+    definitions: { pair: { kind: "tuple", elements: [{ kind: "bool" }, { kind: "enum", values: ["read", "update"] }] } },
+    extensions: { example: data }
+  };
+  const normalized = stableContractDocument(canonical);
+  assert.deepEqual(normalized.root.valueSchema.inner.inner, { kind: "string", minLength: 4, metadata: data });
+  assert.deepEqual(normalized.root.default, data);
+  assert.deepEqual(normalized.extensions, canonical.extensions);
+  assert.deepEqual(normalized.definitions.pair.items[1], { kind: "enum", values: ["read", "update"] });
+  assert.deepEqual(stableContractDocument(normalized), normalized);
+  for (const root of [
+    { kind: "optional", inner: { kind: "string" }, schema: { kind: "any" } },
+    { kind: "record", values: { kind: "any" }, valueSchema: { kind: "string" } }
+  ]) assert.throws(() => stableContractDocument({ root }), /Ambiguous/);
 });

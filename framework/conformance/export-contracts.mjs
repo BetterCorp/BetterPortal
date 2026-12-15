@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { BaseSchema, exportSchema, importSchema } from "anyvali";
 import * as av from "anyvali";
 import { JSON_VALUE_DEFINITION, JsonValueSchemaNode } from "../nodejs/lib/contracts/json.js";
-import { pick, recordValues, unwrap } from "./schema-projection.mjs";
+import { pick, recordValues, stableContractDocument, unwrap } from "./schema-projection.mjs";
 
 // Development-only: consumers embed these documents and never execute Node.
 const source = new URL("../nodejs/lib/contracts/", import.meta.url);
@@ -15,7 +15,7 @@ for (const file of (await readdir(source)).filter(name => name.endsWith(".js")).
   const module = await import(new URL(file, source).href);
   for (const [name, schema] of Object.entries(module)) {
     if (!(schema instanceof BaseSchema)) continue;
-    const document = exportSchema(schema, "portable");
+    const document = stableContractDocument(exportSchema(schema, "portable"));
     // Platform menu schemas are bounded but deeper than JSON data's 100-level limit.
     // A schema document is not an application JSON value; export it natively.
     if (JSON.stringify(document).includes(`#/definitions/${JSON_VALUE_DEFINITION}`)) {
@@ -66,7 +66,7 @@ pick(appPresentation.root.properties.shell, ["serviceId", "service", "renderer"]
 pick(appPresentation.root.properties.auth, ["serviceId", "loginViewId", "logoutViewId", "redirects"]);
 names.set("ViewAppContextSchema", JSON.stringify(appPresentation, null, 2) + "\n");
 
-const node = schema => exportSchema(schema).root;
+const node = schema => stableContractDocument(exportSchema(schema)).root;
 const sourceNode = name => JSON.parse(names.get(name)).root;
 function portable(name, root) {
   const document = { anyvaliVersion: "1.0", schemaVersion: "1.1", root,
@@ -194,7 +194,8 @@ portable("BPRouteReferenceSchema", objectNode({ service: node(av.string().minLen
   args: node(av.object({ params: av.record(av.nullable(scalar)).default({}), query: av.record(av.nullable(scalar)).default({}) }).default({})) }, "reject"));
 portable("ResolvedBPRouteReferenceSchema", objectNode({ url: node(av.optional(av.string())), serviceId: node(av.optional(av.string())), unavailable: node(av.optional(av.string())) }, "reject"));
 
-for (const [name, content] of [...names].sort(([a], [b]) => a.localeCompare(b))) {
+for (const [name, exported] of [...names].sort(([a], [b]) => a.localeCompare(b))) {
+  const content = JSON.stringify(stableContractDocument(JSON.parse(exported)), null, 2) + "\n";
   const target = new URL(`${name}.json`, output);
   if (check) {
     if (await readFile(target, "utf8") !== content) throw new Error(`Stale contract: ${fileURLToPath(target)}`);
