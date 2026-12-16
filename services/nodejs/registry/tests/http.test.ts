@@ -7,6 +7,34 @@ import { BpSchemaOutputSchema } from "@betterportal/framework";
 import { Plugin } from "../src/plugins/service-betterportal-registry/index.js";
 import { ContractRegistryStore } from "../src/plugins/service-betterportal-registry/store.js";
 
+for (const [label, chunks, status, message] of [
+  ["invalid JSON", ["{"], 400, "Invalid contract."],
+  ["invalid schema at the byte limit", ["{}"], 400, "Invalid contract."],
+  ["oversized body", ["{}", " "], 413, "request_too_large"]
+] as const) {
+  test(`registry publish returns a fixed response for ${label}`, async () => {
+    const plugin = Object.create(Plugin.prototype);
+    Object.defineProperty(plugin, "config", { value: {
+      maxBodyBytes: 2,
+      publishers: { example: { token: "fixture" } }
+    } });
+    const request = {
+      method: "POST",
+      url: "/v1/packages/example/service",
+      headers: { authorization: "Bearer fixture" },
+      async *[Symbol.asyncIterator]() { yield* chunks; }
+    };
+    let code = 0;
+    let payload = "";
+    await plugin.handle(request, {
+      writeHead(value: number) { code = value; },
+      end(body: string) { payload = body; }
+    });
+    assert.equal(code, status);
+    assert.deepEqual(JSON.parse(payload), { error: "invalid_contract", message });
+  });
+}
+
 test("registry rejects unauthorized publishers before reading their body and honors ETags", async () => {
   const plugin = Object.create(Plugin.prototype) as any;
   Object.defineProperty(plugin, "config", { value: { publishers: { example: { token: "publisher-secret", pluginIdPrefixes: ["org.example."] } } } });

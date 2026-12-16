@@ -98,7 +98,7 @@ export class Plugin extends BSBService<InstanceType<typeof Config>, typeof Event
     for await (const chunk of request) {
       const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       size += buffer.length;
-      if (size > this.config.maxBodyBytes) throw new Error("request_too_large");
+      if (size > this.config.maxBodyBytes) throw new RequestTooLargeError();
       chunks.push(buffer);
     }
     return JSON.parse(Buffer.concat(chunks).toString("utf8"));
@@ -113,7 +113,11 @@ export class Plugin extends BSBService<InstanceType<typeof Config>, typeof Event
     try {
       contract = BpSchemaOutputSchema.parse(await this.body(request));
     } catch (error) {
-      json(reply, error instanceof Error && error.message === "request_too_large" ? 413 : 400, { error: "invalid_contract", message: error instanceof Error ? error.message : String(error) });
+      if (error instanceof RequestTooLargeError) {
+        json(reply, 413, { error: "invalid_contract", message: "request_too_large" });
+      } else {
+        json(reply, 400, { error: "invalid_contract", message: "Invalid contract." });
+      }
       return;
     }
     const registryRef = `${namespace}/${name}`;
@@ -192,6 +196,8 @@ export class Plugin extends BSBService<InstanceType<typeof Config>, typeof Event
 }
 
 export { Config, EventSchemas };
+
+class RequestTooLargeError extends Error {}
 
 function json(reply: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
   reply.writeHead(status, { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", ...headers });
