@@ -52,27 +52,6 @@ const ProjectSchema = {
   }
 } as const;
 
-function json(reply: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
-  reply.writeHead(status, { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", ...headers });
-  reply.end(JSON.stringify(body));
-}
-
-function safeEqual(left: string, right: string): boolean {
-  const a = Buffer.from(left);
-  const b = Buffer.from(right);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
-function contractResponse(request: IncomingMessage, reply: ServerResponse, stored: StoredContract): void {
-  const etag = `"${stored.digest}"`;
-  const headers = { ETag: etag, "BP-Registry-Ref": stored.registryRef, "cache-control": "public, no-cache", "access-control-allow-origin": "*" };
-  const matches = request.headers["if-none-match"]?.split(",").some((value) => value.trim() === "*" || value.trim().replace(/^W\//, "") === etag);
-  if (matches) {
-    reply.writeHead(304, headers);
-    reply.end();
-  } else json(reply, 200, stored.contract, headers);
-}
-
 export class Plugin extends BSBService<InstanceType<typeof Config>, typeof EventSchemas> {
   static Config = Config;
   static EventSchemas = EventSchemas;
@@ -213,3 +192,24 @@ export class Plugin extends BSBService<InstanceType<typeof Config>, typeof Event
 }
 
 export { Config, EventSchemas };
+
+function json(reply: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
+  reply.writeHead(status, { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", ...headers });
+  reply.end(JSON.stringify(body));
+}
+
+function safeEqual(left: string, right: string): boolean {
+  const a = Buffer.from(left);
+  const b = Buffer.from(right);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function contractResponse(request: IncomingMessage, reply: ServerResponse, stored: StoredContract): void {
+  const etag = `"${stored.digest}"`;
+  const headers = { ETag: etag, "BP-Registry-Ref": stored.registryRef, "cache-control": "public, no-cache", "access-control-allow-origin": "*" };
+  const matches = request.headers["if-none-match"]?.split(",").some((value) => value.trim() === "*" || value.trim().replace(/^W\//, "") === etag);
+  if (matches) {
+    reply.writeHead(304, headers);
+    reply.end();
+  } else json(reply, 200, stored.contract, headers);
+}

@@ -1,8 +1,8 @@
-// Opt-in paired build. Only the disposable service copy receives a schema pin.
+// Opt-in paired build using the same schema pin as the workspace.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "../../../..");
@@ -53,13 +53,18 @@ const file = "./bsb/config-schemas.json";
 assert.equal(pkg.exports[file], file);
 const bytes = read(`${installed}/${file}`);
 assert.deepEqual(bytes, readFileSync(join(import.meta.dirname, "..", file)));
-project.bsb.schemaPackages = [{
+assert.deepEqual(project.bsb.schemaPackages, [{
   package: provider,
   version: pkg.version,
   sha256: createHash("sha256").update(bytes).digest("hex"),
   schemas: ["BetterPortalConfigSchema"]
-}];
-console.log("Local schema pin", JSON.stringify(project.bsb.schemaPackages, null, 2));
-writeFileSync(join(cwd, "package.json"), JSON.stringify(project, null, 2) + "\n");
+}]);
 execFileSync("npm", ["run", "build"], { cwd, stdio: "inherit" });
-assert.ok(JSON.parse(read("bsb-plugin.json")), "Expected generated BSB plugin metadata");
+const [plugin] = JSON.parse(read("bsb-plugin.json")).nodejs;
+const { configSchema } = JSON.parse(read(`src/.bsb/schemas/${plugin.id}.json`));
+const [schema] = JSON.parse(bytes).schemas;
+assert.deepEqual(configSchema.root.properties.betterportal, schema.document.root);
+assert.deepEqual(configSchema.extensions.bsb.envOverridePaths, schema.envOverridePaths.paths);
+const contracts = readdirSync(join(cwd, "lib/bp-contracts")).filter(file => file.endsWith(".json"));
+assert.equal(contracts.length, 1);
+assert.ok(JSON.parse(read("lib/bp-contracts/" + contracts[0])), "Expected generated BetterPortal contract");

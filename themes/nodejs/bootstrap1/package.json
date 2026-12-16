@@ -5,10 +5,10 @@
   "main": "lib/index.js",
   "types": "src/index.ts",
   "scripts": {
-    "build": "bsb-plugin-cli build",
+    "build": "bp run bsb-build",
     "clean": "bsb-plugin-cli clean",
     "start": "bsb-plugin-cli start",
-    "dev": "bsb-plugin-cli dev",
+    "dev": "bp run bsb-dev",
     "test": "node --import tsx --test tests/routeVisibility.test.ts && bsb-plugin-cli test",
     "bp:gen": "bp run gen",
     "bp:types": "bp run types",
@@ -37,7 +37,7 @@
     "@betterportal/framework": "11.0.24",
     "@betterportal/plugin-bsb": "11.0.24",
     "@betterportal/theme-runtime": "11.0.24",
-    "@bsb/base": "^9.7.5",
+    "@bsb/base": "^9.7.9",
     "anyvali": "^1.1.7",
     "bootstrap": "^5.3.9",
     "jsx-htmx": "4.0.100"
@@ -51,6 +51,14 @@
   ],
   "bsb": {
     "orgId": "betterportal",
+    "schemaPackages": [
+      {
+        "package": "@betterportal/plugin-bsb",
+        "version": "11.0.24",
+        "sha256": "fc18c88dc22ba0b07f40b0be23a7fb4a103da07b46bbc2772eefc9e0bd4f4443",
+        "schemas": ["BetterPortalConfigSchema"]
+      }
+    ],
     "hooks": {
       "afterSchemas": [
         "bp:gen",

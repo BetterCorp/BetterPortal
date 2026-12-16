@@ -161,15 +161,21 @@ Runnable BetterPortal services are BSB plugins. They need `@bsb/base` at runtime
 ```json
 {
   "dependencies": {
-    "@bsb/base": "^9.7.4",
-    "anyvali": "^1.1.6",
-    "@betterportal/framework": "10.7.1",
-    "@betterportal/plugin-bsb": "10.7.1"
+    "@bsb/base": "^9.7.9"
   }
 }
 ```
 
-The repository baseline is BSB 9.7.4 and AnyVali 1.1.6 (npm, PyPI and NuGet). Python and .NET pin AnyVali 1.1.6; Node service/theme packages require at least those BSB and AnyVali releases.
+The repository baseline is `@bsb/base` 9.7.9 for Node services and themes.
+
+Build `@betterportal/framework` and `@betterportal/plugin-bsb` before building
+services that import `BetterPortalConfigSchema`. Their `bp run bsb-build` and
+`bp run bsb-dev` commands temporarily copy the built provider into the service
+when npm hoists it. BSB checks the exact version and SHA-256 in
+`bsb.schemaPackages` before running hooks. Review changes to the exported
+`bsb/config-schemas.json` before updating its digest in the consuming packages.
+Keep runtime helpers below the plugin class so source extraction only sees
+schema declarations.
 
 Packages that want the shared BSB plugin lifecycle checks add `@bsb/tests` as a dev dependency and keep the BSB CLI as the public test command:
 

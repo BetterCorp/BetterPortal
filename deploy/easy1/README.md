@@ -4,9 +4,10 @@ The normal signed release flow deploys all seven services in `services.json` aft
 both publication workflows and master CI succeed for that same commit. It waits up to
 ten minutes for the target npm archives before changing the release pointer. Config Manager
 is triggered first. Every service must report the target manifest version and healthy
-status three times before the rollout succeeds. Package selection is exact; BSB remains
-on the reviewed 9.7.5 baseline and anyvali on 1.1.7. The base image is pinned by
-its immutable multi-platform digest so a tag update cannot alter recovery builds.
+status three times before the rollout succeeds. Easy1 pins `@bsb/base` to 9.7.9
+and `anyvali` to 1.2.0 so the service and BSB use the same schema library.
+`@bsb/config-vault` and `@bsb/observable-axiom` remain pinned to 9.7.5. The base
+image uses an immutable multi-platform digest so tag updates cannot alter recovery builds.
 
 Each service's inline Easypanel Dockerfile is the corresponding file here. It reads the
 root package version from `deploy/easy1`, a Git branch pointing at a signed release

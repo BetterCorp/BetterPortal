@@ -76,20 +76,6 @@ const EventSchemas = createEventSchemas({
   onBroadcast: {}
 });
 
-export interface AuthRuntime {
-  readonly clientAddress?: (event: BetterPortalEvent) => string | undefined;
-  readonly tokenIssuer: BpTokenIssuer;
-  readonly identity: IdentityService;
-  readonly factors: Factors;
-  readonly mail: MailQueue;
-  readonly policy: (scope: Scope) => Promise<IdentityPolicy>;
-  readonly isManagement: (scope: Scope) => boolean;
-  readonly verifySetup: (token: string) => boolean;
-  readonly configuration: (scope: Scope) => Record<string, unknown>;
-  readonly accessTokenSeconds: number;
-  readonly refreshTokenSeconds: number;
-}
-
 export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventSchemas> {
   static Config = Config;
   static EventSchemas = EventSchemas;
@@ -320,6 +306,20 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
       defaultRoleEnabled: (tenantId, appId) => this.isDefaultUserRoleEnabled(tenantId, appId)
     });
   }
+}
+
+export interface AuthRuntime {
+  readonly clientAddress?: (event: BetterPortalEvent) => string | undefined;
+  readonly tokenIssuer: BpTokenIssuer;
+  readonly identity: IdentityService;
+  readonly factors: Factors;
+  readonly mail: MailQueue;
+  readonly policy: (scope: Scope) => Promise<IdentityPolicy>;
+  readonly isManagement: (scope: Scope) => boolean;
+  readonly verifySetup: (token: string) => boolean;
+  readonly configuration: (scope: Scope) => Record<string, unknown>;
+  readonly accessTokenSeconds: number;
+  readonly refreshTokenSeconds: number;
 }
 
 export type PluginFeature = Pick<Plugin, "runtime">;

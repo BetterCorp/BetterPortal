@@ -11,9 +11,6 @@ import * as av from "anyvali";
 import { BetterPortalConfigSchema, BetterPortalPreviewOverridePaths, BPService, type BPServiceDefinition } from "@betterportal/plugin-bsb";
 import type { BetterPortalRegistry } from "@betterportal/framework";
 
-const AssetRoot = resolve(dirname(fileURLToPath(import.meta.url)), "assets");
-const AllowedAssets = new Set(["portal-map.svg", "doc-wave.svg"]);
-
 const PluginConfigSchema = av.object({
   host: av.string().minLength(1).default("0.0.0.0"),
   port: av.int().min(1).default(80),
@@ -81,5 +78,8 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
     });
   }
 }
+
+const AssetRoot = resolve(dirname(fileURLToPath(import.meta.url)), "assets");
+const AllowedAssets = new Set(["portal-map.svg", "doc-wave.svg"]);
 
 export { Config, EventSchemas };

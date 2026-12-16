@@ -6,10 +6,10 @@
   "types": "src/index.ts",
   "scripts": {
     "bp-codegen": "bp-codegen",
-    "build": "bsb-plugin-cli build",
+    "build": "bp run bsb-build",
     "clean": "bsb-plugin-cli clean",
     "start": "bsb-plugin-cli start",
-    "dev": "bsb-plugin-cli dev",
+    "dev": "bp run bsb-dev",
     "test": "tsx --test tests/*.test.ts",
     "prepublishOnly": "npm run build",
     "publish:client": "bsb-client-cli publish",
@@ -39,7 +39,7 @@
   "dependencies": {
     "@betterportal/framework": "11.0.24",
     "@betterportal/plugin-bsb": "11.0.24",
-    "@bsb/base": "^9.7.5",
+    "@bsb/base": "^9.7.9",
     "@simplewebauthn/browser": "^14.2.0",
     "@simplewebauthn/server": "^14.2.0",
     "anyvali": "^1.1.7",
@@ -58,6 +58,14 @@
   ],
   "bsb": {
     "orgId": "betterportal",
+    "schemaPackages": [
+      {
+        "package": "@betterportal/plugin-bsb",
+        "version": "11.0.24",
+        "sha256": "fc18c88dc22ba0b07f40b0be23a7fb4a103da07b46bbc2772eefc9e0bd4f4443",
+        "schemas": ["BetterPortalConfigSchema"]
+      }
+    ],
     "hooks": {
       "afterSchemas": [
         "bp:gen",

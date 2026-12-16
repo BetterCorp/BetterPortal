@@ -3,6 +3,7 @@
 import * as path from "node:path";
 import { readFileSync } from "node:fs";
 import { checkConfiguredRouteUrls } from "../codegen/routeUrlPolicy.js";
+import { runBsb } from "./bsb.js";
 import { buildContracts } from "./contract.js";
 import { installClient, syncClients } from "./client.js";
 import { findPackageJson, normalizeRegistryUrl, readJsonFile } from "./project.js";
@@ -12,6 +13,8 @@ const usage = `BetterPortal CLI
 
   bp setup
   bp run check-routes
+  bp run bsb-build
+  bp run bsb-dev
   bp run gen
   bp run types [--registry-only] [--frozen] [--registry URL] [--dev-paths PATHS]
   bp run contract
@@ -47,6 +50,9 @@ async function main(): Promise<void> {
   const [command, subcommand] = args;
   if (!command || args.includes("--help") || args.includes("-h")) { console.log(usage); return; }
   if (command === "setup") { await import("../codegen/init.js"); return; }
+  if (command === "run" && (subcommand === "bsb-build" || subcommand === "bsb-dev")) {
+    return runBsb(subcommand === "bsb-build" ? "build" : "dev", args.slice(2));
+  }
   if (command === "run" && subcommand === "check-routes") {
     parseOptions(args.slice(2));
     const packagePath = findPackageJson();

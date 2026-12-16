@@ -41,39 +41,6 @@ import { randomBytes } from "node:crypto";
 import { WorkOSStateClaims } from "./oauthState.js";
 
 const SERVICE_ID = "org.betterportal.auth.workos";
-const MAX_WEBHOOK_BODY_BYTES = 1024 * 1024;
-
-async function cancelWebhookBody(request: Request): Promise<void> {
-  await request.body?.cancel().catch(() => {});
-}
-
-async function readWebhookBody(request: Request): Promise<string | null> {
-  const declared = request.headers.get("content-length");
-  if (declared && /^\d+$/.test(declared) && Number(declared) > MAX_WEBHOOK_BODY_BYTES) {
-    await cancelWebhookBody(request);
-    return null;
-  }
-  const reader = request.body?.getReader();
-  if (!reader) return "";
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > MAX_WEBHOOK_BODY_BYTES) {
-        await reader.cancel().catch(() => {});
-        return null;
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  return Buffer.concat(chunks, size).toString("utf8");
-}
-
 const PluginConfigSchema = av.object({
   host: av.string().minLength(1).default("0.0.0.0"),
   port: av.int().min(1).default(80),
@@ -129,35 +96,6 @@ export const WorkOSRefreshContextSchema = av.object({
   sessionId: av.string().minLength(1),
   organizationId: av.optional(av.string().minLength(1))
 });
-
-function nonEmptyString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
-}
-
-export function resolveWorkOSAppConfig(raw: Record<string, unknown> | undefined): WorkOSAppConfig | null {
-  const clientId = nonEmptyString(raw?.clientId);
-  const apiKey = nonEmptyString(raw?.apiKey);
-  if (!clientId || !apiKey) return null;
-  return {
-    clientId,
-    apiKey,
-    provider: nonEmptyString(raw?.provider) ?? "authkit",
-    ...(nonEmptyString(raw?.connectionId) ? { connectionId: nonEmptyString(raw?.connectionId) } : {}),
-    ...(nonEmptyString(raw?.organizationId) ? { organizationId: nonEmptyString(raw?.organizationId) } : {}),
-    ...(nonEmptyString(raw?.domainHint) ? { domainHint: nonEmptyString(raw?.domainHint) } : {}),
-    ...(nonEmptyString(raw?.scopes) ? { scopes: nonEmptyString(raw?.scopes) } : {}),
-    ...(raw?.loginUI === "clean" || raw?.loginUI === "redirect" ? { loginUI: raw.loginUI } : {}),
-    ...(nonEmptyString(raw?.roleClaimPath) ? { roleClaimPath: nonEmptyString(raw?.roleClaimPath) } : {}),
-    ...(nonEmptyString(raw?.webhookSecret) ? { webhookSecret: nonEmptyString(raw?.webhookSecret) } : {})
-  };
-}
-
-export function resolveWorkOSBrowserConfig(raw: Record<string, unknown> | undefined): WorkOSBrowserConfig | null {
-  const config = resolveWorkOSAppConfig(raw);
-  if (!config) return null;
-  const { apiKey: _apiKey, ...browserConfig } = config;
-  return browserConfig;
-}
 
 export const WorkOSConfigSchemas: ConfigSchemaDescriptor[] = [
   {
@@ -251,12 +189,6 @@ export type WorkOSState = {
   appSync: Record<string, WorkOSSyncAppState>;
 };
 
-export function resolveWorkOSSyncScope(
-  route: Pick<RouteHandlerContext, "tenant" | "app">
-): { tenantId: string; appId: string } {
-  return { tenantId: route.tenant.id, appId: route.app.id };
-}
-
 type SyncStatus = {
   level: "success" | "danger" | "warning" | "info";
   message: string;
@@ -268,15 +200,6 @@ const LEGACY_BP_PERMISSION_PREFIX = "bp:";
 const STALE_PERMISSION_PREFIX = "DEL: ";
 const WORKOS_PERMISSION_NAME_MAX = 48;
 const WORKOS_PERMISSION_DESCRIPTION_MAX = 150;
-const ROLE_EVENTS = new Set([
-  "role.created",
-  "role.updated",
-  "role.deleted",
-  "organization_role.created",
-  "organization_role.updated",
-  "organization_role.deleted"
-]);
-
 export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventSchemas> {
   static Config = Config;
   static EventSchemas = EventSchemas;
@@ -970,6 +893,83 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
     });
   }
 }
+
+const MAX_WEBHOOK_BODY_BYTES = 1024 * 1024;
+
+async function cancelWebhookBody(request: Request): Promise<void> {
+  await request.body?.cancel().catch(() => {});
+}
+
+async function readWebhookBody(request: Request): Promise<string | null> {
+  const declared = request.headers.get("content-length");
+  if (declared && /^\d+$/.test(declared) && Number(declared) > MAX_WEBHOOK_BODY_BYTES) {
+    await cancelWebhookBody(request);
+    return null;
+  }
+  const reader = request.body?.getReader();
+  if (!reader) return "";
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_WEBHOOK_BODY_BYTES) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, size).toString("utf8");
+}
+
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+}
+
+export function resolveWorkOSAppConfig(raw: Record<string, unknown> | undefined): WorkOSAppConfig | null {
+  const clientId = nonEmptyString(raw?.clientId);
+  const apiKey = nonEmptyString(raw?.apiKey);
+  if (!clientId || !apiKey) return null;
+  return {
+    clientId,
+    apiKey,
+    provider: nonEmptyString(raw?.provider) ?? "authkit",
+    ...(nonEmptyString(raw?.connectionId) ? { connectionId: nonEmptyString(raw?.connectionId) } : {}),
+    ...(nonEmptyString(raw?.organizationId) ? { organizationId: nonEmptyString(raw?.organizationId) } : {}),
+    ...(nonEmptyString(raw?.domainHint) ? { domainHint: nonEmptyString(raw?.domainHint) } : {}),
+    ...(nonEmptyString(raw?.scopes) ? { scopes: nonEmptyString(raw?.scopes) } : {}),
+    ...(raw?.loginUI === "clean" || raw?.loginUI === "redirect" ? { loginUI: raw.loginUI } : {}),
+    ...(nonEmptyString(raw?.roleClaimPath) ? { roleClaimPath: nonEmptyString(raw?.roleClaimPath) } : {}),
+    ...(nonEmptyString(raw?.webhookSecret) ? { webhookSecret: nonEmptyString(raw?.webhookSecret) } : {})
+  };
+}
+
+export function resolveWorkOSBrowserConfig(raw: Record<string, unknown> | undefined): WorkOSBrowserConfig | null {
+  const config = resolveWorkOSAppConfig(raw);
+  if (!config) return null;
+  const { apiKey: _apiKey, ...browserConfig } = config;
+  return browserConfig;
+}
+
+export function resolveWorkOSSyncScope(
+  route: Pick<RouteHandlerContext, "tenant" | "app">
+): { tenantId: string; appId: string } {
+  return { tenantId: route.tenant.id, appId: route.app.id };
+}
+
+const ROLE_EVENTS = new Set([
+  "role.created",
+  "role.updated",
+  "role.deleted",
+  "organization_role.created",
+  "organization_role.updated",
+  "organization_role.deleted"
+]);
 
 export type PluginFeature = Pick<Plugin,
   | "authenticateWithCode"

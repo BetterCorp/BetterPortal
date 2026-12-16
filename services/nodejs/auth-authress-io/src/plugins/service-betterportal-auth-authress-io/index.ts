@@ -65,13 +65,6 @@ const EventSchemas = createEventSchemas({
   onBroadcast: {}
 });
 
-const STRONG_JWT_ALGORITHMS: Algorithm[] = [
-  "RS256", "RS384", "RS512",
-  "PS256", "PS384", "PS512",
-  "ES256", "ES384", "ES512"
-];
-const STRONG_EXTERNAL_ALGORITHMS = new Set<string>([...STRONG_JWT_ALGORITHMS, "EdDSA"]);
-
 export interface AuthressAppConfig {
   authressApiUrl: string;
   applicationId: string;
@@ -90,48 +83,6 @@ export interface AuthressAppConfig {
 }
 
 export type AuthressBrowserConfig = Pick<AuthressAppConfig, "authressApiUrl" | "applicationId" | "scopes">;
-
-function nonEmptyString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
-}
-
-function stripTrailingSlash(value: string): string {
-  let end = value.length;
-  while (end > 0 && value[end - 1] === "/") end--;
-  return value.slice(0, end);
-}
-
-export function resolveAuthressBrowserConfig(raw: Record<string, unknown> | undefined): AuthressBrowserConfig | null {
-  const authressApiUrl = nonEmptyString(raw?.authressApiUrl);
-  const applicationId = nonEmptyString(raw?.applicationId);
-  if (!authressApiUrl || !applicationId) return null;
-  return {
-    authressApiUrl,
-    applicationId,
-    ...(nonEmptyString(raw?.scopes) ? { scopes: nonEmptyString(raw?.scopes) } : {})
-  };
-}
-
-export function resolveAuthressAppConfig(raw: Record<string, unknown> | undefined): AuthressAppConfig | null {
-  const browser = resolveAuthressBrowserConfig(raw);
-  if (!browser) return null;
-  const authressApiUrl = stripTrailingSlash(browser.authressApiUrl);
-  return {
-    ...browser,
-    authressApiUrl,
-    expectedIssuer: nonEmptyString(raw?.expectedIssuer) ?? authressApiUrl,
-    expectedAudience: nonEmptyString(raw?.expectedAudience) ?? browser.applicationId,
-    jwksUri: nonEmptyString(raw?.jwksUri) ?? `${authressApiUrl}/.well-known/openid-configuration/jwks`,
-    ...(raw?.loginUI === "clean" || raw?.loginUI === "redirect" ? { loginUI: raw.loginUI } : {}),
-    ...(nonEmptyString(raw?.roleClaimPath) ? { roleClaimPath: nonEmptyString(raw?.roleClaimPath) } : {}),
-    ...(nonEmptyString(raw?.subjectClaimPath) ? { subjectClaimPath: nonEmptyString(raw?.subjectClaimPath) } : {}),
-    ...(nonEmptyString(raw?.nameClaimPath) ? { nameClaimPath: nonEmptyString(raw?.nameClaimPath) } : {}),
-    ...(nonEmptyString(raw?.emailClaimPath) ? { emailClaimPath: nonEmptyString(raw?.emailClaimPath) } : {}),
-    ...(nonEmptyString(raw?.pictureClaimPath) ? { pictureClaimPath: nonEmptyString(raw?.pictureClaimPath) } : {}),
-    ...(nonEmptyString(raw?.clientSecret) ? { clientSecret: nonEmptyString(raw?.clientSecret) } : {}),
-    ...(nonEmptyString(raw?.apiKey) ? { apiKey: nonEmptyString(raw?.apiKey) } : {})
-  };
-}
 
 export const AuthressConfigSchemas: ConfigSchemaDescriptor[] = [
   {
@@ -341,6 +292,55 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
       defaultRoleEnabled: (tenantId, appId) => this.isDefaultUserRoleEnabled(tenantId, appId)
     });
   }
+}
+
+const STRONG_JWT_ALGORITHMS: Algorithm[] = [
+  "RS256", "RS384", "RS512",
+  "PS256", "PS384", "PS512",
+  "ES256", "ES384", "ES512"
+];
+const STRONG_EXTERNAL_ALGORITHMS = new Set<string>([...STRONG_JWT_ALGORITHMS, "EdDSA"]);
+
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+}
+
+function stripTrailingSlash(value: string): string {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === "/") end--;
+  return value.slice(0, end);
+}
+
+export function resolveAuthressBrowserConfig(raw: Record<string, unknown> | undefined): AuthressBrowserConfig | null {
+  const authressApiUrl = nonEmptyString(raw?.authressApiUrl);
+  const applicationId = nonEmptyString(raw?.applicationId);
+  if (!authressApiUrl || !applicationId) return null;
+  return {
+    authressApiUrl,
+    applicationId,
+    ...(nonEmptyString(raw?.scopes) ? { scopes: nonEmptyString(raw?.scopes) } : {})
+  };
+}
+
+export function resolveAuthressAppConfig(raw: Record<string, unknown> | undefined): AuthressAppConfig | null {
+  const browser = resolveAuthressBrowserConfig(raw);
+  if (!browser) return null;
+  const authressApiUrl = stripTrailingSlash(browser.authressApiUrl);
+  return {
+    ...browser,
+    authressApiUrl,
+    expectedIssuer: nonEmptyString(raw?.expectedIssuer) ?? authressApiUrl,
+    expectedAudience: nonEmptyString(raw?.expectedAudience) ?? browser.applicationId,
+    jwksUri: nonEmptyString(raw?.jwksUri) ?? `${authressApiUrl}/.well-known/openid-configuration/jwks`,
+    ...(raw?.loginUI === "clean" || raw?.loginUI === "redirect" ? { loginUI: raw.loginUI } : {}),
+    ...(nonEmptyString(raw?.roleClaimPath) ? { roleClaimPath: nonEmptyString(raw?.roleClaimPath) } : {}),
+    ...(nonEmptyString(raw?.subjectClaimPath) ? { subjectClaimPath: nonEmptyString(raw?.subjectClaimPath) } : {}),
+    ...(nonEmptyString(raw?.nameClaimPath) ? { nameClaimPath: nonEmptyString(raw?.nameClaimPath) } : {}),
+    ...(nonEmptyString(raw?.emailClaimPath) ? { emailClaimPath: nonEmptyString(raw?.emailClaimPath) } : {}),
+    ...(nonEmptyString(raw?.pictureClaimPath) ? { pictureClaimPath: nonEmptyString(raw?.pictureClaimPath) } : {}),
+    ...(nonEmptyString(raw?.clientSecret) ? { clientSecret: nonEmptyString(raw?.clientSecret) } : {}),
+    ...(nonEmptyString(raw?.apiKey) ? { apiKey: nonEmptyString(raw?.apiKey) } : {})
+  };
 }
 
 export type PluginFeature = Pick<Plugin,
