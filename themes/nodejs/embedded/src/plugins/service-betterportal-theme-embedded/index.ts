@@ -49,9 +49,6 @@ import { EmbeddedDeveloperResources } from "./resources.js";
 import { renderEmbeddedHostPage, type EmbeddedRouteLink } from "./shell/index.js";
 import packageJson from "../../../package.json" with { type: "json" };
 
-const EMBEDDED_ASSET_BASE_URL = "/_themes/embedded/assets";
-const EMBEDDED_VERSION = packageJson.version;
-
 const PluginConfigSchema = av.object({
   host: av.string().minLength(1).default("0.0.0.0"),
   port: av.int().min(1).default(80),
@@ -61,94 +58,6 @@ const PluginConfigSchema = av.object({
 type SafeServiceTarget =
   | { ok: true; origin: string; path: string; url: string }
   | { ok: false; error: string };
-
-function parseAbsoluteHttpUrl(value: string): URL | null {
-  if (!/^https?:\/\//i.test(value)) return null;
-  try {
-    return new URL(value);
-  } catch {
-    return null;
-  }
-}
-
-function normalizeOrigin(value: string): string | null {
-  return parseAbsoluteHttpUrl(value)?.origin ?? null;
-}
-
-function sameOrigin(a: string, b: string): boolean {
-  if (a.toLowerCase() === b.toLowerCase()) return true;
-  try {
-    return new URL(a).host.toLowerCase() === new URL(b).host.toLowerCase();
-  } catch {
-    return false;
-  }
-}
-
-function resolveSafeServiceViewTarget(
-  service: { hostname: string } | { endpointBaseUrl: string },
-  route: Parameters<typeof buildServiceViewUrl>[1],
-  currentPath: string,
-  themeOrigin: string
-): SafeServiceTarget {
-  const viewUrl = buildServiceViewUrl(service, route, currentPath);
-  if (!viewUrl) {
-    return {
-      ok: false,
-      error: "Invalid BetterPortal route: required route parameters are unresolved."
-    };
-  }
-  const parsed = parseAbsoluteHttpUrl(viewUrl);
-  if (!parsed) {
-    return {
-      ok: false,
-      error: "Invalid BetterPortal route: content service must use an absolute http(s) origin."
-    };
-  }
-
-  if (sameOrigin(parsed.origin, themeOrigin)) {
-    return {
-      ok: false,
-      error: "Invalid BetterPortal route: content service resolves to the theme origin."
-    };
-  }
-
-  return {
-    ok: true,
-    origin: parsed.origin,
-    path: `${parsed.pathname}${parsed.search}`,
-    url: viewUrl
-  };
-}
-
-function resolveSafeServiceTarget(
-  service: { hostname: string } | { endpointBaseUrl: string },
-  path: string,
-  themeOrigin: string
-): SafeServiceTarget {
-  const baseUrl = serviceBaseUrl(service);
-  const serviceOrigin = normalizeOrigin(baseUrl);
-  if (!serviceOrigin) {
-    return {
-      ok: false,
-      error: "Invalid BetterPortal route: content service must use an absolute http(s) origin."
-    };
-  }
-
-  if (sameOrigin(serviceOrigin, themeOrigin)) {
-    return {
-      ok: false,
-      error: "Invalid BetterPortal route: content service resolves to the theme origin."
-    };
-  }
-
-  const resolvedPath = path.startsWith("/") ? path : `/${path}`;
-  return {
-    ok: true,
-    origin: serviceOrigin,
-    path: resolvedPath,
-    url: `${baseUrl}${resolvedPath}`
-  };
-}
 
 const Config = createConfigSchema(
   {
@@ -474,6 +383,97 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
     });
   }
 
+}
+
+const EMBEDDED_ASSET_BASE_URL = "/_themes/embedded/assets";
+const EMBEDDED_VERSION = packageJson.version;
+
+function parseAbsoluteHttpUrl(value: string): URL | null {
+  if (!/^https?:\/\//i.test(value)) return null;
+  try {
+    return new URL(value);
+  } catch {
+    return null;
+  }
+}
+
+function normalizeOrigin(value: string): string | null {
+  return parseAbsoluteHttpUrl(value)?.origin ?? null;
+}
+
+function sameOrigin(a: string, b: string): boolean {
+  if (a.toLowerCase() === b.toLowerCase()) return true;
+  try {
+    return new URL(a).host.toLowerCase() === new URL(b).host.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
+function resolveSafeServiceViewTarget(
+  service: { hostname: string } | { endpointBaseUrl: string },
+  route: Parameters<typeof buildServiceViewUrl>[1],
+  currentPath: string,
+  themeOrigin: string
+): SafeServiceTarget {
+  const viewUrl = buildServiceViewUrl(service, route, currentPath);
+  if (!viewUrl) {
+    return {
+      ok: false,
+      error: "Invalid BetterPortal route: required route parameters are unresolved."
+    };
+  }
+  const parsed = parseAbsoluteHttpUrl(viewUrl);
+  if (!parsed) {
+    return {
+      ok: false,
+      error: "Invalid BetterPortal route: content service must use an absolute http(s) origin."
+    };
+  }
+
+  if (sameOrigin(parsed.origin, themeOrigin)) {
+    return {
+      ok: false,
+      error: "Invalid BetterPortal route: content service resolves to the theme origin."
+    };
+  }
+
+  return {
+    ok: true,
+    origin: parsed.origin,
+    path: `${parsed.pathname}${parsed.search}`,
+    url: viewUrl
+  };
+}
+
+function resolveSafeServiceTarget(
+  service: { hostname: string } | { endpointBaseUrl: string },
+  path: string,
+  themeOrigin: string
+): SafeServiceTarget {
+  const baseUrl = serviceBaseUrl(service);
+  const serviceOrigin = normalizeOrigin(baseUrl);
+  if (!serviceOrigin) {
+    return {
+      ok: false,
+      error: "Invalid BetterPortal route: content service must use an absolute http(s) origin."
+    };
+  }
+
+  if (sameOrigin(serviceOrigin, themeOrigin)) {
+    return {
+      ok: false,
+      error: "Invalid BetterPortal route: content service resolves to the theme origin."
+    };
+  }
+
+  const resolvedPath = path.startsWith("/") ? path : `/${path}`;
+  return {
+    ok: true,
+    origin: serviceOrigin,
+    path: resolvedPath,
+    url: `${baseUrl}${resolvedPath}`
+  };
 }
 
 export { Config, EventSchemas };

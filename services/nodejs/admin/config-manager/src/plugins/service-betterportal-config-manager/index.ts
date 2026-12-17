@@ -53,9 +53,9 @@ import {
   createStorageFromConfig,
   getAvailableServiceInstanceIdsForApp,
   getServicePluginId,
-  PostgresStorage,
-  PlatformConfigStorageSchema
+  PostgresStorage
 } from "./storage/index.js";
+import { PlatformConfigStorageSchema } from "./storage/schema.js";
 import BetterportalConfigManagerClient from "../../.bsb/clients/service-betterportal-config-manager.js";
 
 // Parse-only base for relative request URLs. Never emit this origin.
