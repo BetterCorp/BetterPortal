@@ -131,7 +131,7 @@ public sealed class ServiceClients : IAsyncDisposable
                 body.GetValueOrDefault("error") as string == message)
                 return new ClientException(status, message, code);
         }
-        catch (OperationCanceledException) { throw; }
+        // Optional details may time out. Send checks explicit cancellation before using this fallback.
         catch (Exception) { return fallback; }
         return fallback;
     }
@@ -142,6 +142,8 @@ public sealed class ServiceClients : IAsyncDisposable
         lock (gate) { if (closed) throw new ClientException(503, "Dependency client is closed"); pending.Add(done); }
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation, Service.Stopping, client.Context.Cancellation, shutdown.Token);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        bool ExternallyCancelled() => cancellation.IsCancellationRequested || Service.Stopping.IsCancellationRequested ||
+            client.Context.Cancellation.IsCancellationRequested || shutdown.IsCancellationRequested;
         try
         {
             var (view, operation, parsed, path, variant, output) = client.Contract.Prepare(identifier, values);
@@ -178,7 +180,10 @@ public sealed class ServiceClients : IAsyncDisposable
                 var status = (int)response.StatusCode;
                 if (!response.IsSuccessStatusCode)
                 {
-                    var failure = await HttpFailure(response, timeout.Token);
+                    using var decode = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+                    decode.CancelAfter(TimeSpan.FromSeconds(1));
+                    var failure = await HttpFailure(response, decode.Token);
+                    if (ExternallyCancelled()) throw new OperationCanceledException(timeout.Token);
                     client.Context.Current(state);
                     throw failure;
                 }
@@ -197,7 +202,7 @@ public sealed class ServiceClients : IAsyncDisposable
                 return Contracts.Parse(output, status is 204 or 205 && buffer.Length == 0 ? null : Json.Read(new UTF8Encoding(false, true).GetString(buffer.ToArray())));
             }
             catch (ClientException) { throw; }
-            catch (OperationCanceledException) when (cancellation.IsCancellationRequested || Service.Stopping.IsCancellationRequested || client.Context.Cancellation.IsCancellationRequested || shutdown.IsCancellationRequested) { throw; }
+            catch (OperationCanceledException) when (ExternallyCancelled()) { throw; }
             catch (Exception) { throw new ClientException(502, "Dependency request or response validation failed"); }
         }
         finally { lock (gate) pending.Remove(done); done.TrySetResult(); }

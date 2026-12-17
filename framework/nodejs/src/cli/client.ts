@@ -297,6 +297,11 @@ async function bpFailure(response: Response): Promise<BPClientError> {
   const fallback = new BPClientError(status);
   if (!body || body.locked) return fallback;
   const reader = body.getReader();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    void reader.cancel().catch(() => {});
+  }, 1000);
   try {
     if (status < 400 || status > 599 ||
         headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() !== "application/json" ||
@@ -305,6 +310,7 @@ async function bpFailure(response: Response): Promise<BPClientError> {
     let used = 0;
     for (;;) {
       const { done, value } = await reader.read();
+      if (timedOut) return fallback;
       if (done) break;
       if (used + value.length > bytes.length) return fallback;
       bytes.set(value, used);
@@ -320,7 +326,8 @@ async function bpFailure(response: Response): Promise<BPClientError> {
   } catch {
     // The HTTP status survives incomplete or malformed error bodies.
   } finally {
-    void reader.cancel().catch(() => {});
+    clearTimeout(timer);
+    if (!timedOut) void reader.cancel().catch(() => {});
     reader.releaseLock();
   }
   return fallback;

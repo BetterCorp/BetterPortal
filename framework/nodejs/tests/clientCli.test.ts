@@ -448,7 +448,7 @@ test("frozen legacy locks enforce the configured pin even when cache and lock ag
   }
 });
 
-test("generated ordinary clients preserve only bounded explicit public errors", async () => {
+test("generated ordinary clients preserve only bounded explicit public errors", { timeout: 5000 }, async () => {
   const source = stripTypeScriptTypes(emitTypeScriptClient("config", contract()));
   const client = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
   const message = "Choose another name.";
@@ -467,6 +467,15 @@ test("generated ordinary clients preserve only bounded explicit public errors", 
   };
   const json = (value: unknown) => Response.json(value, { status: 409 });
   await check(json(body), true);
+  // A complete-looking prefix is not an approved response until EOF.
+  let cancelled = false;
+  const stalled = new ReadableStream<Uint8Array>({
+    start(controller) { controller.enqueue(new TextEncoder().encode(JSON.stringify(body))); },
+    cancel() { cancelled = true; }
+  });
+  await check(new Response(stalled, { status: 409, headers: { "content-type": "application/json" } }));
+  assert.equal(cancelled, true);
+  assert.equal(stalled.locked, false);
   await check(json({ error: message, code, message, issues: [] }));
   await check(json({ ...body, publicError: { code: "invalid", message } }));
   const long = "x".repeat(257);

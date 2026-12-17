@@ -94,7 +94,9 @@ It extends `Error` and carries `status`, optional `code` and `publicMessage`.
 Python exposes `ClientError.status`, `.code` and `.public_message`. .NET exposes
 `ClientException.Status`, `.Code` and `.PublicMessage`. Only ordinary JSON failures
 of at most 4096 bytes with a valid explicit pair and matching legacy string
-supply public fields. Handle missing fields with standard text. To relay a
+supply public fields. Clients allow up to one second for these optional details,
+subject to any earlier request deadline. A timeout preserves the received HTTP
+status. Handle missing fields with standard text. To relay a
 known failure across a service boundary, explicitly approve it in the handler.
 
 ```ts

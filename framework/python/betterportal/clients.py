@@ -225,11 +225,17 @@ class ServiceClients:
         self._pending[task] = self._pending.get(task, 0) + 1
         try:
             state, operation, output, address, data, headers = self._prepare_request(client, identifier, values, "json")
+            fallback: ClientError | None = None
             async def request():
+                nonlocal fallback
                 assert self._http is not None
                 async with self._http.stream(operation["method"], address, content=data, headers=headers) as response:
                     if not 200 <= response.status_code < 300:
-                        failure = await _http_failure(response, self._limits.max_json_response_bytes)
+                        fallback = ClientError(response.status_code, "Dependency returned an unsuccessful status")
+                        try:
+                            failure = await asyncio.wait_for(_http_failure(response, self._limits.max_json_response_bytes), timeout=1)
+                        except asyncio.TimeoutError:
+                            failure = fallback
                         client._context._current(expected=state)
                         raise failure
                     if response.status_code not in (204, 205) and response.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
@@ -246,7 +252,12 @@ class ServiceClients:
             watcher = asyncio.create_task(state.retired.wait())
             try:
                 done, _ = await asyncio.wait((pending, watcher), timeout=30, return_when=asyncio.FIRST_COMPLETED)
-                if not done: raise asyncio.TimeoutError
+                if not done:
+                    # The overall deadline can expire before the optional body deadline.
+                    if fallback is not None:
+                        client._context._current(expected=state)
+                        raise fallback
+                    raise asyncio.TimeoutError
                 if watcher in done: raise ClientError(503, "Dependency configuration is unavailable or changed")
                 return await pending
             except ClientError: raise
