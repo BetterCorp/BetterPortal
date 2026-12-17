@@ -36,6 +36,7 @@ export * from "./runtime/traceContext.js";
 export * from "./runtime/view.js";
 export * from "./runtime/element.js";
 export * from "./runtime/handler.js";
+export { publicError } from "./runtime/publicError.js";
 export * from "./runtime/streamHandler.js";
 export * from "./runtime/sse.js";
 export * from "./runtime/configStore.js";

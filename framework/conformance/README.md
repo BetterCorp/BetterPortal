@@ -57,6 +57,26 @@ python framework/conformance/verify.py --suite schema --roundtrip-all
 python framework/conformance/verify.py --help
 ```
 
+### Ordinary public HTTP errors
+
+For the focused native client gate, start in the repository root with the
+workspace dependencies installed and a Python virtual environment active.
+The Node adapter imports the compiled BSB service at startup even for this
+suite. The .NET runner expects the Debug build of Conformance.
+
+```sh
+npm run build --workspace @betterportal/framework
+npm run build --workspace @betterportal/plugin-bsb
+python -m pip install -r framework/conformance/requirements.txt
+dotnet restore framework/dotnet/Conformance --locked-mode
+dotnet build framework/dotnet/Conformance --no-restore
+python framework/conformance/verify.py --suite public-errors
+```
+
+The default `all` run includes these cases in `clients` for both Python and
+.NET. The Build workflow runs that gate on both Python versions in its
+`ports` matrix. The focused command skips unrelated client scenarios.
+
 Pass `--python /path/to/python` when the Python adapter's dependencies are installed
 in a separate environment. The orchestrator itself uses Python's standard library.
 To target already-running adapters:

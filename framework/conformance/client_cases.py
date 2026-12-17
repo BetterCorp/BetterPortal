@@ -60,7 +60,7 @@ def target_fixture():
     return host
 
 
-def run_clients(urls, labels):
+def run_clients(urls, labels, *, public_errors_only=False):
     results = []
     def check(label, name, action):
         result = {"runtime": label, "id": "clients-" + name, "passed": False}
@@ -106,6 +106,24 @@ def run_clients(urls, labels):
                 if validate: validate(values)
                 return values
             def case(name, change=lambda item: None, **kwargs): check(label, name, lambda: run(change, **kwargs))
+            approved = {"error": "Choose another name.", "status": 400,
+                        "publicError": {"code": "profile.name_taken", "message": "Choose another name."}}
+            case("generated-public-error", lambda item: item.update(generated=True),
+                 reply={"status": 409, "body": approved}, expected=409, count=1,
+                 validate=lambda values: expect(values[0], {"status": 409, "error": approved["error"],
+                     "code": "profile.name_taken", "publicMessage": approved["error"]}))
+            for name, reply in [
+                ("legacy", {"body": {"error": "Invalid", "issues": []}}),
+                ("html", {"type": "text/html", "body": approved}),
+                ("invalid-code", {"body": {**approved, "publicError": {"code": "invalid", "message": approved["error"]}}}),
+                ("long-message", {"body": {"error": "x" * 257, "publicError": {"code": "profile.invalid", "message": "x" * 257}}}),
+                ("malformed", {"raw": b"{"}),
+                ("oversize", {"body": {**approved, "padding": " " * 4096}}),
+            ]:
+                case("ordinary-error-" + name, reply={"status": 422, **reply}, expected=422, count=1,
+                     validate=lambda values: expect((values[0]["error"], values[0].get("code"), values[0].get("publicMessage")),
+                         ("Dependency returned an unsuccessful status", None, None)))
+            if public_errors_only: continue
             def operation(item): return next(view for view in item["contract"]["manifest"]["views"] if view["viewId"] == "check")["operations"][0]
             def view(item): return next(view for view in item["contract"]["manifest"]["views"] if view["viewId"] == "check")
             def service(item): item.update(requestId="read-item", background=True)
@@ -315,6 +333,7 @@ def run_clients(urls, labels):
                             elif transport == "subscribe": assert output == [{"sequence": index} for index in range(3)], output
                             else: assert output[-1]["kind"] == "end" and output[-1]["count"] == 3, output
                         case("live-" + transport + "-" + other, change, reply={"upstream": other_url, "host": target}, validate=validate_stream, count=1)
+        if public_errors_only: return results
         node_url = urls[labels.index("node")]
         for target_url, target_label in zip(urls, labels):
             if target_label == "node": continue

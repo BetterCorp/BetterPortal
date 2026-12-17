@@ -360,3 +360,44 @@ test("generated stream renderer signatures accept the shared view context", () =
       getCurrentDirectory: () => directory, getNewLine: () => "\n" }), "");
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
+
+test("status view generation keeps method rendering and checks the public opt-in separately", () => {
+  const base = mkdtempSync(join(tmpdir(), "bp-public-view-"));
+  try {
+    const route = join(base, "bp-routes", "profile");
+    const views = join(route, "_renderer.bootstrap5");
+    mkdirSync(views, { recursive: true });
+    writeFileSync(join(base, "index.ts"), "export class Plugin {}");
+    writeFileSync(join(route, "index.ts"), 'export const viewId = "profile.index";');
+    writeFileSync(join(route, "POST.ts"), `
+      export const operationId = "profile.save", title = "Save", description = "Save profile";
+      export const auth = { required: false, permissions: [] };
+      export default () => ({ title: "Profile" });
+    `);
+    const renderer = join(views, "POST.422.tsx");
+    const legacy = 'export function render(data: { title: string }) { return data.title; }';
+    writeFileSync(renderer, legacy);
+    assert.doesNotMatch(emitRegistry(scanRoutes(base)), /renderPublicError/);
+    writeFileSync(renderer, legacy + `
+      import type { PublicErrorView } from "@betterportal/framework";
+      export function renderPublicError(data: PublicErrorView) { return data.message; }
+    `);
+    const scan = scanRoutes(base);
+    const registry = emitRegistry(scan);
+    assert.match(registry, /\.render satisfies ViewRendererFor/);
+    assert.match(registry, /\.renderPublicError satisfies PublicErrorRenderer/);
+    mkdirSync(scan.generatedDir);
+    const file = join(scan.generatedDir, "registry.ts");
+    writeFileSync(file, registry);
+    const program = ts.createProgram([file], {
+      target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext,
+      jsx: ts.JsxEmit.Preserve, noEmit: true, strict: true, skipLibCheck: true,
+      paths: { "@betterportal/framework": [new URL("../lib/index.d.ts", import.meta.url).pathname] }
+    });
+    const diagnostics = ts.getPreEmitDiagnostics(program);
+    assert.equal(ts.formatDiagnostics(diagnostics, { getCanonicalFileName: name => name,
+      getCurrentDirectory: () => base, getNewLine: () => "\n" }), "");
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});

@@ -7,7 +7,9 @@ from copy import deepcopy
 from dataclasses import dataclass
 from http.cookiejar import CookieJar, DefaultCookiePolicy
 import json
+import re
 import time
+import unicodedata
 from typing import Any, AsyncIterator, TYPE_CHECKING
 from urllib.parse import urlencode
 
@@ -34,9 +36,38 @@ class _NoCookies(DefaultCookiePolicy):
 
 
 class ClientError(Exception):
-    def __init__(self, status: int, message: str):
+    def __init__(self, status: int, message: str, *, code: str | None = None):
         super().__init__(message)
         self.status = status
+        self.code = code
+        self.public_message = message if code is not None else None
+
+
+async def _http_failure(response: httpx.Response, limit: int) -> ClientError:
+    status = response.status_code
+    fallback = ClientError(status, "Dependency returned an unsuccessful status")
+    if not 400 <= status <= 599 or response.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+        return fallback
+    if response.headers.get("content-encoding", "identity").strip().lower() != "identity":
+        return fallback
+    limit = min(limit, 4096)
+    body = bytearray()
+    try:
+        async for chunk in response.aiter_bytes(chunk_size=limit + 1):
+            if len(body) + len(chunk) > limit: return fallback
+            body.extend(chunk)
+        data = loads(body.decode("utf-8"))
+        approved = data.get("publicError") if isinstance(data, dict) else None
+        if not isinstance(approved, dict): return fallback
+        code, message = approved.get("code"), approved.get("message")
+        if (isinstance(code, str) and len(code) <= 96 and re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*(?:[.][A-Za-z][A-Za-z0-9_-]*)+", code)
+                and isinstance(message, str) and message.strip() and data.get("error") == message
+                and len(message.encode("utf-16-le")) <= 512
+                and not any(unicodedata.category(char) in {"Cc", "Cs", "Zl", "Zp"} for char in message)):
+            return ClientError(status, message, code=code)
+    except (ValueError, httpx.HTTPError):
+        pass
+    return fallback
 
 
 @dataclass(frozen=True)
@@ -198,7 +229,9 @@ class ServiceClients:
                 assert self._http is not None
                 async with self._http.stream(operation["method"], address, content=data, headers=headers) as response:
                     if not 200 <= response.status_code < 300:
-                        raise ClientError(response.status_code, "Dependency returned an unsuccessful status")
+                        failure = await _http_failure(response, self._limits.max_json_response_bytes)
+                        client._context._current(expected=state)
+                        raise failure
                     if response.status_code not in (204, 205) and response.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
                         raise ClientError(502, "Dependency did not return JSON")
                     if response.headers.get("content-encoding", "identity").strip().lower() != "identity":

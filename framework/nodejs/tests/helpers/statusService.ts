@@ -9,11 +9,15 @@ import { jsx } from "../../src/jsx-runtime.js";
 const ResponseSchema = av.object({ message: av.string() });
 const RequestSchema = av.object({ name: av.string().minLength(1) }).unknownKeys("reject");
 export function statusService(options: {
+  onSubmit?: () => never;
+  app?: ReturnType<typeof createBetterPortalApp>;
+  renderPublicError?: RegisteredViewRenderer["renderPublicError"];
   render?: RegisteredViewRenderer["render"]; statusRenderer?: boolean; authRequired?: boolean;
 } = {}) {
   let calls = 0;
   const handler = createHandler({ request: RequestSchema, response: ResponseSchema }, ctx => {
     calls++;
+    options.onSubmit?.();
     ctx.setStatus(422);
     ctx.diagnostic({ code: "form.invalid_pair", reason: "The supplied record requires correction" });
     return { message: "Choose a different related record." };
@@ -22,7 +26,7 @@ export function statusService(options: {
     schemas: { request: RequestSchema, response: ResponseSchema }, handler,
     auth: { required: options.authRequired ?? false, permissions: [] }, cacheHints: {}, demoScenarios: [] };
   const render: RegisteredViewRenderer["render"] = options.render ?? (data => jsx("p", { id: "service-validation", children: ResponseSchema.parse(data).message }));
-  const page = { rendererId: "default", type: "page" as const, method: "POST" as const, render };
+  const page = { rendererId: "default", type: "page" as const, method: "POST" as const, render, renderPublicError: options.renderPublicError };
   const route: RegisteredRoute = {
     ...method, viewId: "form.index", path: "/save", methods: ["POST"], paramNames: [], handlers: { POST: handler }, methodRoutes: { POST: method },
     renderers: { bootstrap5: { pages: [], components: [], fragments: [] } },
@@ -42,7 +46,7 @@ export function statusService(options: {
     routes: [{ id: "save", kind: "api", path: "/save", serviceId: "service", viewId: route.viewId, enabled: true, operations: [method.operationId] }]
   } satisfies BetterPortalApp;
   const tenant: BetterPortalTenant = { id: "tenant", slug: "tenant", title: "Tenant", active: true, branding: {}, services: [], activatedPlatformServices: [] };
-  const app = createBetterPortalApp();
+  const app = options.app ?? createBetterPortalApp();
   app.use("/**", event => { (event as unknown as { __bpApp: BetterPortalApp }).__bpApp = appConfig; });
   createH3Router({ routes: [route] }, app, { serviceId: "service", resolveContext: () => ({ tenant, app: appConfig }) });
   return { app, calls: () => calls, request: (accept: string, query = "", name = "Synthetic") => app.fetch(new Request(`https://service.test/save${query}`, {

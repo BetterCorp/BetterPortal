@@ -12,6 +12,7 @@ export interface ScannedViewRenderer {
   method?: string;
   /** HTTP status code this renderer handles (e.g., 401, 404, 500). Undefined = default (200/success). */
   statusCode?: number;
+  hasPublicErrorRenderer?: boolean;
   fragmentLocation?: string;
   fragmentId?: string;
   relativePath: string;
@@ -164,6 +165,7 @@ const WELL_KNOWN_EXPORTS = [
   "demoScenarios",
   "InputSchema",
   "EventSchema",
+  "renderPublicError",
   // stream renderer exports (index.stream.tsx)
   "renderShell",
   "renderItem",
@@ -191,7 +193,7 @@ function detectExports(filePath: string): string[] {
     source,
     ts.ScriptTarget.ES2022,
     /* setParentNodes */ true,
-    ts.ScriptKind.TS,
+    filePath.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   );
 
   const detectable = new Set<string>(ALL_DETECTABLE);
@@ -766,6 +768,7 @@ function scanRendererDirectory(
       type: parsed.type,
       method: parsed.method,
       statusCode: parsed.statusCode,
+      hasPublicErrorRenderer: !!parsed.statusCode && parsed.statusCode >= 400 && detectExports(filePath).includes("renderPublicError"),
       fragmentLocation: parsed.fragmentLocation,
       fragmentId: parsed.fragmentId,
       relativePath: relativeFromGenerated(generatedDir, filePath),

@@ -42,7 +42,7 @@ internal static class ClientAdapter
                     results.Add(new { status = 200, output = await pending });
                 }
                 catch (OperationCanceledException) { results.Add(new { status = 499 }); }
-                catch (ClientException error) { results.Add(new { status = error.Status, error = error.Message }); }
+                catch (ClientException error) { results.Add(new { status = error.Status, error = error.Message, code = error.Code, publicMessage = error.PublicMessage }); }
                 catch (Exception error) when (error is AnyVali.ValidationError or ArgumentException or InvalidCastException) { results.Add(new { status = 400 }); }
             return new { results };
         }

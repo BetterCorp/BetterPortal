@@ -1,4 +1,6 @@
-import { H3, getRequestIP, getRequestURL, handleCors, toNodeHandler } from "h3";
+import { PublicFailure, standardFailure } from "./publicError.js";
+import { parseAcceptHeader } from "./media.js";
+import { H3, HTTPError, getRequestIP, getRequestURL, handleCors, toNodeHandler } from "h3";
 import { STATUS_CODES } from "node:http";
 import { JsonValue } from "../contracts/json.js";
 import {
@@ -17,8 +19,8 @@ export type BetterPortalEvent = import("h3").H3Event;
 export type BetterPortalH3App = import("h3").H3;
 type BetterPortalCorsOptions = import("h3").CorsOptions;
 type H3HTTPResponse = import("h3").HTTPResponse;
-type BetterPortalHandler = (event: BetterPortalEvent) => unknown;
-type BetterPortalRouteRegistrar = (path: string, handler: BetterPortalHandler) => BetterPortalH3App;
+type BetterPortalHandler = (event: BetterPortalEvent, ...args: unknown[]) => unknown;
+type BetterPortalRouteRegistrar = (path: string, handler: BetterPortalHandler, ...options: unknown[]) => BetterPortalH3App;
 type BetterPortalRouteRegistrarName = "get" | "post" | "put" | "patch" | "delete" | "options" | "use";
 
 export interface BetterPortalAppOptions {
@@ -144,6 +146,8 @@ export function getEventPeerIp(event: BetterPortalEvent): string | undefined {
 
 export function createBetterPortalApp(options: BetterPortalAppOptions = {}): BetterPortalH3App {
   const app = new H3({
+    // H3 also produces errors outside route dispatch, including route misses.
+    onError: (error, event) => handlerFailureResponse(event, error),
     onRequest: (event) => {
       const incomingTraceParent = event.req.headers.get("traceparent");
       const incoming = requestPropagation(event.req.headers);
@@ -222,6 +226,9 @@ export function createBetterPortalApp(options: BetterPortalAppOptions = {}): Bet
       });
     }
   });
+  // Catch before H3 normalizes thrown values. This covers middleware, route
+  // policies and registrations such as app.on and app.all as well as verbs.
+  app.use((event, next) => withHttpFailureHandling(event, next));
   return observeRegisteredHandlers(app);
 }
 
@@ -398,28 +405,80 @@ function roundedDuration(durationMs: number): number {
   return Math.round(durationMs * 100) / 100;
 }
 
+const HTTP_FAILURE_HEADERS = [
+  "allow", "retry-after", "www-authenticate", "proxy-authenticate", "content-range",
+  "accept-patch", "accept-post", "upgrade", "vary", "cache-control"
+];
+
+/** @internal Shared by the application and routers mounted on an existing H3 host. */
+export async function withHttpFailureHandling<T>(
+  event: BetterPortalEvent,
+  invoke: () => T | Promise<T>,
+  obs = eventObservability(event)
+): Promise<T | Response> {
+  try {
+    return await invoke();
+  } catch (error) {
+    return handlerFailureResponse(event, error, obs);
+  }
+}
+
+function handlerFailureResponse(event: BetterPortalEvent, error: unknown, obs = eventObservability(event)): Response {
+  if (error instanceof Response) return error;
+  const html = parseAcceptHeader(acceptHeaderFromEvent(event))
+    .find(entry => ["application/json", "*/*", "text/html"].includes(entry.mediaType))?.mediaType === "text/html";
+  if (error instanceof PublicFailure) {
+    ensureCoreHttpOutcome(event, { code: error.code, reason: error.message });
+    return html ? standardFailure(error.status) : jsonResponse(error.body, error.status);
+  }
+
+  // Only trust an actual intentional HTTPError, never status-like properties
+  // on arbitrary exceptions. The status phrase comes from the platform.
+  const http = error instanceof HTTPError && !error.unhandled && Number.isInteger(error.status)
+    && error.status >= 400 && error.status <= 599 ? error : undefined;
+  const status = http?.status ?? 500;
+  const response = html ? standardFailure(status) : jsonResponse({ error: STATUS_CODES[status] ?? "Request failed" }, status);
+  if (http) {
+    for (const name of HTTP_FAILURE_HEADERS) {
+      const value = http.headers?.get(name);
+      if (value) response.headers.set(name, value);
+    }
+  } else {
+    const failure = error instanceof Error ? error : new Error("Handler failed");
+    ensureCoreHttpOutcome(event, { code: "framework.exception", reason: failure.message });
+    if (obs) obs.error(failure);
+    else console.error("BetterPortal handler failed", error);
+  }
+  return response;
+}
+
 function observeRegisteredHandlers(app: BetterPortalH3App): BetterPortalH3App {
   const registrars = app as unknown as Record<BetterPortalRouteRegistrarName, BetterPortalRouteRegistrar>;
   const names: BetterPortalRouteRegistrarName[] = ["get", "post", "put", "patch", "delete", "options", "use"];
 
   for (const name of names) {
     const original = registrars[name].bind(app);
-    registrars[name] = (path, handler) => original(path, async (event) => {
-      const obs = eventObservability(event);
-      const response = obs
-        ? await withObservedEvent(event, obs, "bp.h3.handler", handler, {
-            "http.route": path,
-            "http.route.method": name.toUpperCase()
-          })
-        : await handler(event);
-      // h3 does not merge middleware-set headers into error Responses.
-      if (response instanceof Response && !response.ok) {
-        event.res.headers.forEach((value, header) => {
-          if (!response.headers.has(header)) response.headers.set(header, value);
-        });
-      }
-      return response;
-    });
+    registrars[name] = (path, handler, ...options) => {
+      // Preserve pathless middleware, mounted apps and H3 handler objects.
+      if (typeof path !== "string" || typeof handler !== "function") return original(path, handler, ...options);
+      return original(path, async (event, ...args) => {
+        const obs = eventObservability(event);
+        const invoke = () => withHttpFailureHandling(event, () => handler(event, ...args));
+        const response = obs
+          ? await withObservedEvent(event, obs, "bp.h3.handler", invoke, {
+              "http.route": path,
+              "http.route.method": name.toUpperCase()
+            })
+          : await invoke();
+        // h3 does not merge middleware-set headers into error Responses.
+        if (response instanceof Response && !response.ok) {
+          event.res.headers.forEach((value, header) => {
+            if (!response.headers.has(header)) response.headers.set(header, value);
+          });
+        }
+        return response;
+      }, ...options);
+    };
   }
 
   return app;
