@@ -26,18 +26,11 @@ type Access = ReturnType<typeof managedScope>;
 /** Return direct memberships only. Never expose unrelated roles, users or directory attributes. */
 export function listManaged(identity: IdentityService, { scope, prefix }: Access, after?: string) {
   return identity.storage.transaction(scope, async tx => {
-    const rows: { subject: string; roles: string[] }[] = [];
-    for (;;) {
-      const page = await tx.page<Assignment>("roles", scope, { after, limit: 500 });
-      for (const assignment of page) {
-        const roles = assignment.roles.filter(role => role.startsWith(prefix));
-        if (!roles.length || assignment.roles.includes("*")) continue;
-        rows.push({ subject: assignment.id, roles });
-        if (rows.length === 100) return { rows, next: assignment.id };
-      }
-      if (page.length < 500) return { rows, next: null };
-      after = page[page.length - 1].id;
-    }
+    const page = await tx.managedAssignments<Assignment>(scope, prefix, { after, limit: 101 });
+    const rows = page.slice(0, 100).map(assignment => ({
+      subject: assignment.id, roles: assignment.roles.filter(role => role.startsWith(prefix))
+    }));
+    return { rows, next: page.length > 100 ? rows[99].subject : null };
   });
 }
 

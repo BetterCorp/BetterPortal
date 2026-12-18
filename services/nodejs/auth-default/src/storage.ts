@@ -14,6 +14,7 @@ export interface AuthTransaction {
   list<T extends RecordValue>(kind: string, scope?: Scope): Promise<T[]>;
   page<T extends RecordValue>(kind: string, scope: Scope, options?: PageOptions): Promise<T[]>;
   pruneSessions(scope: Scope, now: number): Promise<void>;
+  managedAssignments<T extends RecordValue>(scope: Scope, prefix: string, options?: PageOptions): Promise<T[]>;
   activeSessions<T extends RecordValue>(scope: Scope, userId: string, now: number, options?: PageOptions): Promise<T[]>;
   failedMail<T extends RecordValue>(scope: Scope, options?: PageOptions): Promise<T[]>;
   dueMail<T extends RecordValue>(now: number, limit: number): Promise<T[]>;
@@ -126,6 +127,8 @@ export class JsonAuthStorage implements AuthStorage {
           const retained = draft.records.filter(row => row.kind !== "session" || !sameScope(row.scope, scope) || (row.value.revoked !== true && Number(row.value.expiresAt) > now));
           if (retained.length !== draft.records.length) { draft.records = retained; dirty = true; }
         },
+        managedAssignments: async <R extends RecordValue>(scope: Scope, prefix: string, options?: PageOptions) => filteredPage<R>("roles", scope, value =>
+          Array.isArray(value.roles) && !value.roles.includes("*") && value.roles.some(role => typeof role === "string" && role.startsWith(prefix)), options),
         activeSessions: async <R extends RecordValue>(scope: Scope, userId: string, now: number, options?: PageOptions) => filteredPage<R>("session", scope, value => value.userId === userId && value.revoked === false && Number(value.expiresAt) > now, options),
         failedMail: async <R extends RecordValue>(scope: Scope, options?: PageOptions) => filteredPage<R>("mail", scope, value => value.state === "failed", options),
         get: async <R extends RecordValue>(kind: string, id: string, scope: Scope) => structuredClone(draft.records.find(row => key(row.kind, row.value.id, row.scope) === key(kind, id, scope))?.value as R | undefined),
@@ -165,6 +168,10 @@ function pgTransaction(client: PoolClient, installationId: string): AuthTransact
       await client.query("DELETE FROM bp_auth_records WHERE installation=$1 AND tenant=$2 AND app=$3 AND kind='session' AND (value->>'expiresAt')::bigint <= $4", [installationId, scope.tenantId, scope.appId, now]);
       await client.query("DELETE FROM bp_auth_records WHERE installation=$1 AND tenant=$2 AND app=$3 AND kind='session' AND value->>'revoked'='true'", [installationId, scope.tenantId, scope.appId]);
     },
+    managedAssignments: <T extends RecordValue>(scope: Scope, prefix: string, options?: PageOptions) => filteredPage<T>(scope,
+      `kind='roles' AND NOT ((value->'roles') ? '*') AND EXISTS (
+         SELECT 1 FROM jsonb_array_elements_text(value->'roles') AS r(id) WHERE starts_with(r.id, $4)
+       )`, [prefix], options),
     activeSessions: <T extends RecordValue>(scope: Scope, userId: string, now: number, options?: PageOptions) => filteredPage<T>(scope, "kind='session' AND value->>'userId'=$4 AND value->>'revoked'='false' AND (value->>'expiresAt')::bigint > $5", [userId, now], options),
     failedMail: <T extends RecordValue>(scope: Scope, options?: PageOptions) => filteredPage<T>(scope, "kind='mail' AND value->>'state'='failed'", [], options),
     get: async <T extends RecordValue>(kind: string, id: string, scope: Scope) => {
