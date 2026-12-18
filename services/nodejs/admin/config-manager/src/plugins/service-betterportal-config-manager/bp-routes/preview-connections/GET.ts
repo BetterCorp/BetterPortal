@@ -2,7 +2,7 @@ import type { ApiAuthRequirement } from "@betterportal/framework";
 
 export const operationId = "admin.preview-connections.view";
 export const title = "View preview service connections";
-export const description = "Manage explicitly approved service connections within a selected preview deployment.";
+export const description = "Inspect service connection status within a selected preview deployment.";
 export const auth: ApiAuthRequirement = {
   required: true,
   permissions: [

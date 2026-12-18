@@ -31,14 +31,14 @@ export const M2MConnectionSchema = av.object({
   methods: av.array(av.string()).default([]),
   permissions: av.array(av.string()).default([]),
   optional: av.bool().default(false),
-  status: av.enum_(["connected", "pending", "choice", "unavailable", "stale"] as const),
+  status: av.enum_(["connected", "pending", "choice", "unavailable", "stale", "revoked"] as const),
   message: av.string().minLength(1),
   bindingId: av.optional(av.string().minLength(1)),
   targetServiceId: av.optional(av.string().minLength(1)),
   targetViewId: av.optional(av.string().minLength(1)),
   candidates: av.array(M2MConnectionCandidateSchema).default([])
 });
-export type M2MConnectionStatus = "connected" | "pending" | "choice" | "unavailable" | "stale";
+export type M2MConnectionStatus = av.Infer<typeof M2MConnectionSchema>["status"];
 
 export interface M2MConnectionCandidate {
   targetServiceId: string;
@@ -74,7 +74,15 @@ export interface M2MConnectionSelection {
   targetViewId?: string;
 }
 
-type M2MContext = ServiceRegistryContext & Pick<BetterPortalConfig, "apps" | "m2m">;
+type M2MContext = ServiceRegistryContext & Pick<BetterPortalConfig, "apps" | "m2m">
+  & Partial<Pick<BetterPortalConfig, "previewEnvironmentDeployments" | "manifestCache">>;
+
+function recordPreviewConnectionChange(config: M2MContext, app: BetterPortalApp, timestamp: string): void {
+  const deployment = config.previewEnvironmentDeployments?.find(candidate => candidate.appId === app.id && candidate.tenantId === app.tenantId);
+  if (!deployment) return;
+  deployment.connectionRevision = (deployment.connectionRevision ?? 0) + 1;
+  deployment.updatedAt = timestamp;
+}
 
 export class M2MConnectionError extends Error {
   constructor(message: string, readonly status: 400 | 404 | 409 = 409) {
@@ -99,8 +107,32 @@ function serviceDetails(config: M2MContext, serviceId: string): { title: string;
     : { title: serviceId, serviceId };
 }
 
-function requestsForManifest(manifest: CachedManifest | undefined): M2MRequestDescriptor[] {
-  return (manifest?.m2mRequests ?? []).flatMap((value) => {
+type ConnectionManifest = Pick<CachedManifest, "apiContracts" | "m2mRequests">;
+
+function connectionManifests(config: M2MContext, app: BetterPortalApp, cache: ReadonlyMap<string, CachedManifest>) {
+  const manifests = new Map<string, ConnectionManifest>();
+  const deployment = config.previewEnvironmentDeployments?.find(row => row.appId === app.id && row.tenantId === app.tenantId);
+  if (deployment) {
+    // Count only concrete, persisted peers. Plugin fallbacks and the process cache
+    // can describe a different deployment, even for an otherwise valid instance.
+    const tenant = config.tenants.find(row => row.id === deployment.tenantId && row.active);
+    const local = new Set(deployment.services.map(service => service.instanceId));
+    const stored = new Map(config.manifestCache?.map(entry => [entry.serviceId, entry]));
+    for (const service of tenant?.services ?? []) {
+      const manifest = stored.get(service.id);
+      if (service.enabled && local.has(service.id) && manifest) manifests.set(service.id, manifest);
+    }
+  } else {
+    for (const id of getAvailableServiceInstanceIdsForApp(config, app)) {
+      const manifest = getCachedManifestForService(config, id, cache);
+      if (manifest) manifests.set(id, manifest);
+    }
+  }
+  return { deployment, manifests };
+}
+
+function requestsForManifest(manifest: ConnectionManifest): M2MRequestDescriptor[] {
+  return (manifest.m2mRequests ?? []).flatMap((value) => {
     const parsed = M2MRequestDescriptorSchema.safeParse(value);
     return parsed.success ? [parsed.data] : [];
   });
@@ -108,15 +140,12 @@ function requestsForManifest(manifest: CachedManifest | undefined): M2MRequestDe
 
 function candidatesForRequest(
   config: M2MContext,
-  app: BetterPortalApp,
-  request: M2MRequestDescriptor,
-  cache: ReadonlyMap<string, CachedManifest>
+  manifests: ReadonlyMap<string, ConnectionManifest>,
+  request: M2MRequestDescriptor
 ): M2MConnectionCandidate[] {
   const candidates: M2MConnectionCandidate[] = [];
-  for (const targetServiceId of getAvailableServiceInstanceIdsForApp(config, app)) {
-    const manifest = getCachedManifestForService(config, targetServiceId, cache);
-    if (!manifest) continue;
-    for (const rawContract of manifest.apiContracts) {
+  for (const [targetServiceId, manifest] of manifests) {
+    for (const rawContract of manifest.apiContracts ?? []) {
       const parsed = ApiContractDescriptorSchema.safeParse(rawContract);
       if (!parsed.success) continue;
       const contract = parsed.data;
@@ -149,22 +178,21 @@ export function buildM2MConnectionModel(
 ): M2MConnectionView[] {
   const app = config.apps.find((candidate) => candidate.id === appId);
   if (!app) return [];
-  const available = getAvailableServiceInstanceIdsForApp(config, app);
+  const { deployment, manifests } = connectionManifests(config, app, cache);
   const rows: M2MConnectionView[] = [];
   const seenBindings = new Set<string>();
 
-  for (const sourceServiceId of available) {
-    const sourceManifest = getCachedManifestForService(config, sourceServiceId, cache);
+  for (const [sourceServiceId, sourceManifest] of manifests) {
     const source = serviceDetails(config, sourceServiceId);
     for (const request of requestsForManifest(sourceManifest)) {
-      const candidates = candidatesForRequest(config, app, request, cache);
-      const bindings = config.m2m.bindings.filter((binding) =>
-        binding.enabled
-        && binding.tenantId === app.tenantId
+      const candidates = candidatesForRequest(config, manifests, request);
+      const matching = config.m2m.bindings.filter((binding) =>
+        binding.tenantId === app.tenantId
         && binding.appId === app.id
         && binding.sourceServiceId === sourceServiceId
         && binding.requestId === request.id
       );
+      const bindings = matching.filter(binding => binding.enabled);
       bindings.forEach((binding) => seenBindings.add(binding.id));
       const binding = bindings[0];
       const grant = binding
@@ -183,8 +211,10 @@ export function buildM2MConnectionModel(
         && grantMatches;
       const status: M2MConnectionStatus = binding
         ? connected ? "connected" : "stale"
+        : deployment && matching.length ? "revoked"
         : candidates.length === 0 ? "unavailable" : candidates.length === 1 ? "pending" : "choice";
       const message = status === "connected" ? "Connected"
+        : status === "revoked" ? "Explicitly revoked. Automatic reconnection is disabled."
         : status === "stale" ? "Stored connection no longer matches the current manifests or grant"
         : status === "pending" ? "Ready for approval"
         : status === "choice" ? "Select a compatible provider"
@@ -312,14 +342,33 @@ export function approveM2MConnections(
     });
     created.push(bindingId);
   }
+  if (created.length) recordPreviewConnectionChange(config, app, createdAt);
   return { created, existing };
+}
+
+/** Approve only unambiguous requests between this deployment's own instances. */
+export function reconcilePreviewConnections(config: BetterPortalConfig, deploymentId: string): boolean {
+  const deployment = config.previewEnvironmentDeployments.find(candidate => candidate.id === deploymentId);
+  if (!deployment || !config.apps.some(app => app.id === deployment.appId && app.tenantId === deployment.tenantId)) return false;
+  const selections = buildM2MConnectionModel(config, deployment.appId)
+    .filter(row => row.status === "pending" && row.candidates.length === 1)
+    .map(row => ({ sourceServiceId: row.sourceServiceId, requestId: row.requestId,
+      targetServiceId: row.candidates[0].targetServiceId, targetViewId: row.candidates[0].targetViewId }));
+  return selections.length > 0 && approveM2MConnections(config, deployment.appId, selections).created.length > 0;
 }
 
 export function revokeM2MConnection(config: M2MContext, appId: string, bindingId: string): boolean {
   const app = config.apps.find((candidate) => candidate.id === appId);
   const binding = config.m2m.bindings.find((candidate) => candidate.id === bindingId);
   if (!app || !binding || binding.appId !== app.id || binding.tenantId !== app.tenantId) return false;
+  const preview = config.previewEnvironmentDeployments?.some(deployment => deployment.appId === app.id && deployment.tenantId === app.tenantId);
+  if (preview && !binding.enabled) return false;
   config.m2m.grants = config.m2m.grants.filter((grant) => grant.bindingId !== bindingId);
-  config.m2m.bindings = config.m2m.bindings.filter((candidate) => candidate.id !== bindingId);
+  if (preview) {
+    binding.enabled = false;
+    recordPreviewConnectionChange(config, app, new Date().toISOString());
+  } else {
+    config.m2m.bindings = config.m2m.bindings.filter((candidate) => candidate.id !== bindingId);
+  }
   return true;
 }

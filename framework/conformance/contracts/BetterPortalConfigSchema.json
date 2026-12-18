@@ -7582,6 +7582,13 @@
         "items": {
           "kind": "object",
           "properties": {
+            "connectionRevision": {
+              "kind": "optional",
+              "inner": {
+                "kind": "int",
+                "min": 0
+              }
+            },
             "effectiveConfig": {
               "kind": "optional",
               "inner": {

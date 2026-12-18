@@ -1,4 +1,4 @@
-// Generated from AnyVali documents; do not edit. SHA256: 512c8d3c81bc86af88198f36cfa322706e954c0c279ea313ab84f788c0b2070b
+// Generated from AnyVali documents; do not edit. SHA256: 6aed9577a077487027249bdfbf9551dc10816c56bae6aa670ae7b5002098797e
 #nullable enable
 using BetterPortal;
 using System.Collections.Generic;
@@ -7118,6 +7118,9 @@ public sealed record PluginManifestInput
 
 public sealed record PreviewEnvironmentDeployment
 {
+    [JsonPropertyName("connectionRevision")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<long> ConnectionRevision { get; init; }
     [JsonPropertyName("effectiveConfig")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<PreviewEnvironmentDeploymentEffectiveConfig> EffectiveConfig { get; init; }
@@ -7171,6 +7174,9 @@ public sealed record PreviewEnvironmentDeploymentEffectiveConfig
 
 public sealed record PreviewEnvironmentDeploymentInput
 {
+    [JsonPropertyName("connectionRevision")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<long> ConnectionRevision { get; init; }
     [JsonPropertyName("effectiveConfig")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<PreviewEnvironmentDeploymentInputEffectiveConfig> EffectiveConfig { get; init; }
