@@ -22,11 +22,6 @@ export function buildPreviewConnections(config: BetterPortalConfig, deploymentId
     deploymentId: deployment.id, name: deployment.name, hostname: deployment.hostname,
     tenantId: deployment.tenantId, appId: app.id,
     connections: buildM2MConnectionModel(config, app.id, new Map()).map(row => {
-      if (row.bindingId) return row;
-      const revoked = config.m2m.bindings.some(binding => !binding.enabled
-        && binding.appId === app.id && binding.tenantId === app.tenantId
-        && binding.sourceServiceId === row.sourceServiceId && binding.requestId === row.requestId);
-      if (revoked) return { ...row, message: "Explicitly revoked. Automatic reconnection is disabled." };
       if (row.status === "choice") return { ...row, message: "Multiple compatible providers. Automatic connection requires a unique provider." };
       if (row.status === "pending") return { ...row, message: "Waiting for reconciliation. Check that both instances have synced manifests in this deployment." };
       return row;

@@ -352,34 +352,27 @@ export class PostgresStorage extends BaseStorage {
           }
         }
       }
-      // Candidate uniqueness depends on every available provider, including
-      // absent cache entries and the fallback keys used by metadata reads.
-      // Keep these dependencies transaction-local so rotation can evict caches.
-      const approvals = new Map<string, BetterPortalConfig["previewEnvironmentDeployments"][number]>();
+      // A negative reconciliation decision also reads the other instances'
+      // manifests (including missing rows). Lock and compare them in the same
+      // order as writes so concurrent first submissions retry on a fresh snapshot.
+      // These dependencies must never become persistent references to caches.
+      const manifests = new Set<string>();
+      const approvals = new Set<string>();
       for (const key of changed) {
         const entity = proposed.get(key);
-        if (entity?.kind !== "bindings" || !entity.value.enabled) continue;
-        const deployment = parsed.previewEnvironmentDeployments.find(candidate =>
-          candidate.appId === entity.value.appId && candidate.tenantId === entity.value.tenantId);
-        if (!deployment) continue;
-        dependencies.add(entityKey("manifestCache", entity.value.sourceServiceId));
-        dependencies.add(entityKey("manifestCache", entity.value.targetServiceId));
-        if (approvals.has(deployment.id)) continue;
-        approvals.set(deployment.id, deployment);
-        const { tenantId, appId } = deployment;
-        // Registration writers already take a shared tenant lock. Serialize
-        // membership changes with this decision, including new registrations.
-        locks.set(entityKey("tenants", tenantId), true);
+        if (entity?.kind === "manifestCache") manifests.add(entity.id);
+        if (entity?.kind === "bindings" && entity.value.enabled && entity.value.appId) approvals.add(entity.value.appId);
+      }
+      for (const deployment of parsed.previewEnvironmentDeployments) {
+        if (!approvals.has(deployment.appId) && !deployment.services.some(service => manifests.has(service.instanceId))) continue;
         dependencies.add(entityKey("previewEnvironmentDeployments", deployment.id));
-        const tenant = parsed.tenants.find(candidate => candidate.id === tenantId);
-        for (const id of tenant?.activatedPlatformServices ?? []) dependencies.add(entityKey("platformServices", id));
-        for (const activation of parsed.sharedServiceActivations) {
-          if (activation.tenantId === tenantId && (!activation.appId || activation.appId === appId)) {
-            dependencies.add(entityKey("sharedServiceCatalog", activation.sharedServiceId));
-          }
+        dependencies.add(entityKey("tenants", deployment.tenantId));
+        for (const { instanceId } of deployment.services) {
+          const registration = entityKey("tenantServices", instanceId);
+          dependencies.add(registration);
+          // Metadata snapshots only fetch manifests for available registrations.
+          if (proposed.get(registration)?.value.enabled) dependencies.add(entityKey("manifestCache", instanceId));
         }
-        const available = getAvailableServiceInstanceIdsForApp(parsed, { id: appId, tenantId });
-        for (const id of manifestKeys(parsed, available)) dependencies.add(entityKey("manifestCache", id));
       }
       for (const ref of dependencies) if (!locks.has(ref)) locks.set(ref, false);
       for (const appId of appChanges) {
@@ -400,17 +393,6 @@ export class PostgresStorage extends BaseStorage {
           ordered.map(([, exclusive]) => exclusive)]);
       }
       const current = await this.readSnapshot(client);
-      // Include registrations first seen after the original snapshot. The
-      // tenant lock prevents further inserts while revisions are compared.
-      for (const deployment of approvals.values()) {
-        for (const entities of [baseline.entities, current.entities]) {
-          for (const [key, entity] of entities) {
-            if (entity.value.tenantId !== deployment.tenantId) continue;
-            if (entity.kind === "tenantServices" || (entity.kind === "sharedServiceActivations"
-              && (!entity.value.appId || entity.value.appId === deployment.appId))) dependencies.add(key);
-          }
-        }
-      }
       for (const key of new Set([...changed, ...dependencies])) {
         const expected = baseline.revisions.get(key) ?? 0;
         const actual = current.revisions.get(key) ?? 0;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
-import { pick, recordValues, stableContractDocument, unwrap } from "./schema-projection.mjs";
+import { contractReference, pick, recordValues, stableContractDocument, unwrap } from "./schema-projection.mjs";
 
 const document = name => JSON.parse(readFileSync(new URL(`contracts/${name}.json`, import.meta.url), "utf8"));
 
@@ -50,6 +50,18 @@ test("renderer projection removes only excess bare optional layers relative to i
   assert.deepEqual(root.properties.decorated, decorated);
   assert.equal(JSON.stringify(root.default), JSON.stringify(data));
   assert.equal(JSON.stringify(root.metadata), JSON.stringify(data));
+});
+
+test("unreadable snapshots are ignored while valid references retain redundant optional layers", () => {
+  const valid = document("ScopedAppSchema");
+  for (const invalid of ["{", "null", "{}", JSON.stringify({ ...valid, root: { kind: "optional" } })]) {
+    assert.equal(contractReference(invalid), undefined);
+  }
+  const source = structuredClone(valid);
+  const fields = unwrap(source.root.properties.auth).properties;
+  fields.loginViewId = fields.loginViewId.inner;
+  const reference = contractReference(JSON.stringify(valid));
+  assert.deepEqual(stableContractDocument(source, reference), valid);
 });
 
 test("checked optional depth preserves SDK names without overriding required fields", () => {

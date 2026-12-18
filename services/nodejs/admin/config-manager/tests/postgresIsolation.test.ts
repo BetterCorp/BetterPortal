@@ -13,7 +13,7 @@ import BetterportalConfigManagerClient from "../src/.bsb/clients/service-betterp
 import { PostgresStorage, ConfigRevisionConflictError } from "../src/plugins/service-betterportal-config-manager/storage/postgres.js";
 import { BaseStorage, hashApiKey } from "../src/plugins/service-betterportal-config-manager/storage/core.js";
 import { entityKey, splitConfig } from "../src/plugins/service-betterportal-config-manager/storage/entities.js";
-import { createPreviewGroup, provisionPreviewDeployment } from "../src/plugins/service-betterportal-config-manager/previewEnvironments.js";
+import { createPreviewGroup, provisionPreviewDeployment, reconcilePreviewService } from "../src/plugins/service-betterportal-config-manager/previewEnvironments.js";
 import { collectServiceDeleteBlockers, purgeServiceReferences, registerAdminApiRoutes } from "../src/plugins/service-betterportal-config-manager/adminApi.js";
 import { getCachedManifestForService, getManifestCache, registerSyncEndpoint, type CachedManifest } from "../src/plugins/service-betterportal-config-manager/syncApi.js";
 import { reconcilePreviewConnections, revokeM2MConnection } from "../src/plugins/service-betterportal-config-manager/m2mConnections.js";
@@ -74,6 +74,64 @@ function previewConnectionFixture(withAlternate = false) {
   } as never);
   return { config, deployment, source, target };
 }
+
+pgTest("simultaneous first preview registrations converge after two ordinary sync requests", async t => {
+  const { config, deployment, source, target } = previewConnectionFixture();
+  const tenant = config.tenants.find(row => row.id === deployment.tenantId)!;
+  const app = config.apps.find(row => row.id === deployment.appId)!;
+  // No shared route/menu writes to accidentally serialize the two submissions.
+  app.routes = [];
+  app.menu = [];
+  const manifests = config.manifestCache.splice(0);
+  const services = [source, target];
+  for (const service of services) {
+    tenant.services.find(row => row.id === service.instanceId)!.apiKeyHash = hashApiKey("fixture-" + service.instanceId);
+  }
+  const { makeStore } = await database(t, config);
+  const stores = services.map(() => makeStore());
+  await stores[0].initialize();
+  await stores[1].initialize();
+  let loads = 0;
+  let release!: () => void;
+  const bothLoaded = new Promise<void>(resolve => { release = resolve; });
+  const responses = await Promise.all(services.map(async ({ instanceId }, index) => {
+    const router = new H3();
+    const store = stores[index];
+    registerSyncEndpoint(router as never, store, {
+      loadMetadataConfig: async (id, budget) => {
+        const snapshot = await store.loadMetadataConfig(id, budget);
+        if (++loads <= 2) {
+          assert.equal(snapshot.manifestCache.length, 0);
+          if (loads === 2) release();
+          await bothLoaded;
+        }
+        return snapshot;
+      },
+      onManifestUpdated: (snapshot, ids, manifest) => {
+        for (const id of ids) reconcilePreviewService(snapshot, id, manifest);
+      }
+    });
+    const { apiContracts, m2mRequests } = manifests.find(row => row.serviceId === instanceId)!;
+    return router.fetch(new Request("https://config.example/.well-known/bp/sync/poll", {
+      method: "POST", headers: { authorization: "Bearer fixture-" + instanceId, "content-type": "application/json" },
+      body: JSON.stringify({ manifestVersion: "1", viewIndex: {}, apiContracts, m2mRequests })
+    }));
+  }));
+  assert.deepEqual(responses.map(response => response.status), [200, 200]);
+  const reader = makeStore();
+  const saved = await reader.loadConfig();
+  assert.deepEqual(new Set(saved.manifestCache.map(row => row.serviceId)), new Set(services.map(row => row.instanceId)));
+  assert.deepEqual(saved.m2m.bindings.map(row => [row.enabled, row.appId, row.sourceServiceId, row.targetServiceId]),
+    [[true, deployment.appId, source.instanceId, target.instanceId]]);
+  assert.equal(loads, 3, "one internal retry reads the first committed manifest");
+  const bindingId = saved.m2m.bindings[0].id;
+  assert.deepEqual(saved.m2m.grants.map(row => [row.enabled, row.bindingId, row.permissions]), [[true, bindingId, ["read"]]]);
+  for (const service of services) {
+    const scoped = await reader.getScopedConfig(service.instanceId, "tenant", tenant.id);
+    assert.deepEqual(scoped.m2m?.bindings.map(row => row.id), [bindingId]);
+  }
+});
+
 pgTest("concurrent automatic preview connections retry on a fresh policy revision and preserve revocation", async t => {
   const { config, deployment, source, target } = previewConnectionFixture();
   const { makeStore } = await database(t, config);

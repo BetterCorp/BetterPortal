@@ -18,7 +18,7 @@ import { auth as readAuth } from "../src/plugins/service-betterportal-config-man
 import { auth as approveAuth } from "../src/plugins/service-betterportal-config-manager/bp-routes/preview-connections/POST.js";
 import { auth as revokeAuth } from "../src/plugins/service-betterportal-config-manager/bp-routes/preview-connections/DELETE.js";
 import { setConfigManagerRouteContext } from "../src/plugins/service-betterportal-config-manager/routeContext.js";
-import { approveM2MConnections, revokeM2MConnection } from "../src/plugins/service-betterportal-config-manager/m2mConnections.js";
+import { approveM2MConnections, buildM2MConnectionModel, revokeM2MConnection } from "../src/plugins/service-betterportal-config-manager/m2mConnections.js";
 import { render } from "../src/plugins/service-betterportal-config-manager/bp-routes/preview-connections/_renderer.bootstrap5/panel.GET.js";
 import { render as renderList } from "../src/plugins/service-betterportal-config-manager/bp-routes/preview-environments/_renderer.bootstrap5/GET.js";
 const renderContext = { route: (input: { path?: string; query?: Record<string, string>; component?: string }) => {
@@ -115,7 +115,12 @@ test('automatic preview approval preserves explicit revocation across refresh an
   reconcilePreviewService(restored, source.serviceId, source);
   assert.equal(restored.m2m.bindings.find(row => row.id === bindingId)?.enabled, false);
   assert.equal(restored.m2m.grants.length, 0);
-  assert.match(buildPreviewConnections(restored, selected.id)!.connections[0].message, /Explicitly revoked/);
+  const revoked = PreviewConnectionsSchema.parse(buildPreviewConnections(restored, selected.id));
+  assert.equal(revoked.connections[0].status, 'revoked');
+  assert.match(revoked.connections[0].message, /Explicitly revoked/);
+  const html = String(render({ connections: revoked, actions: { approve: true, revoke: true } } as never, renderContext));
+  assert.match(html, />revoked</);
+  assert.doesNotMatch(html, /pending|Waiting for reconciliation|hx-post|hx-delete/);
   assert.equal(approveM2MConnections(restored, selected.appId, [request]).created.length, 1,
     'An operator can explicitly reconnect a revoked request');
   assert.equal(buildPreviewConnections(restored, selected.id)!.connections[0].status, 'connected');
@@ -131,9 +136,49 @@ test('automatic preview approval waits for the target instance manifest rather t
   const source = config.manifestCache.find(row => row.serviceId === selected.services.find(s => s.serviceId.endsWith('workbench'))!.instanceId)!;
   reconcilePreviewService(config, source.serviceId, source);
   assert.equal(config.m2m.bindings.length, 0);
+  const waiting = buildPreviewConnections(config, selected.id)!.connections[0];
+  assert.equal(waiting.status, 'unavailable');
+  assert.deepEqual(waiting.candidates, []);
   config.manifestCache.push(target);
   reconcilePreviewService(config, target.serviceId, target);
   assert.equal(buildPreviewConnections(config, selected.id)!.connections[0].status, 'connected');
+});
+
+test('only synced deployment members participate in preview diagnostics and approval', () => {
+  const { config, deployments, sourceAppId } = fixture();
+  const selected = deployments[0];
+  const tenant = config.tenants.find(t => t.id === selected.tenantId)!;
+  const ordinary = config.tenants.find(t => t.id === config.apps.find(a => a.id === sourceAppId)!.tenantId)!;
+  const target = tenant.services.find(service => service.serviceId === 'org.example.auth')!;
+  const provider = config.manifestCache.find(row => row.serviceId === target.id)!;
+  const caller = config.manifestCache.find(row => row.serviceId === tenant.services.find(s => s.serviceId === 'org.example.workbench')!.id)!;
+  const platform = { ...target, id: uuidv7(), title: 'Platform', serviceId: 'org.example.platform', hostname: 'https://platform.example' };
+  const shared = { ...platform, id: uuidv7(), serviceId: 'org.example.shared', baseUrl: 'https://shared.example' };
+  const extra = { ...target, id: uuidv7(), serviceId: 'org.example.extra', hostname: 'https://extra.example' };
+  tenant.services.push(extra);
+  config.platformServices.push(platform);
+  config.sharedServiceCatalog.push({ ...shared, supportedDeploymentModes: [], owner: 'bp', tags: [] });
+  for (const owner of [tenant, ordinary]) {
+    owner.activatedPlatformServices.push(platform.id);
+    config.sharedServiceActivations.push({ id: uuidv7(), tenantId: owner.id, sharedServiceId: shared.id,
+      enabled: true, activatedAt: new Date().toISOString() });
+  }
+  for (const serviceId of [platform.id, shared.id, extra.id]) config.manifestCache.push({ ...provider, serviceId });
+  config.manifestCache.push({ ...caller, serviceId: 'org.example.workbench' });
+  const preview = () => buildPreviewConnections(config, selected.id)!.connections;
+  assert.deepEqual(preview().map(row => row.candidates.map(c => c.targetServiceId)), [[target.id]]);
+  const normal = buildM2MConnectionModel(config, sourceAppId, new Map())[0];
+  assert.equal(normal.status, 'choice');
+  assert.deepEqual(normal.candidates.map(c => c.targetServiceId), [platform.id, config.sharedServiceActivations[1].id]);
+  config.manifestCache = config.manifestCache.filter(row => row !== caller);
+  assert.deepEqual(preview(), [], 'A plugin manifest cannot substitute for the calling instance');
+  config.manifestCache.push(caller);
+  target.enabled = false;
+  assert.equal(preview()[0].status, 'unavailable');
+  target.enabled = true;
+  reconcilePreviewService(config, caller.serviceId, caller);
+  assert.equal(preview()[0].status, 'connected');
+  assert.deepEqual(config.m2m.bindings.map(row => row.targetServiceId), [target.id]);
 });
 
 test('automatic preview approval leaves ambiguous and incompatible contracts unbound', () => {
@@ -300,6 +345,14 @@ test('Connections shows a synced deployment without an approval click', { timeou
   assert.equal(buildPreviewConnections(config, deployments[1].id)!.connections[0].status, 'pending');
   await page.locator('#bp-preview-connections .btn-close').click();
   await page.waitForSelector('#bp-preview-connections.show', { state: 'hidden' });
+  revokeM2MConnection(config, deployments[0].appId, config.m2m.bindings[0].id);
+  reconcilePreviewService(config, target.instanceId, manifest);
+  await page.getByRole('row').filter({ hasText: 'staging.example' }).getByRole('button', { name: 'Connections', exact: true }).click();
+  await drawer.getByText('revoked', { exact: true }).waitFor();
+  assert.equal(await drawer.locator('[hx-post], [hx-delete]').count(), 0);
+  assert.equal(config.m2m.grants.length, 0);
+  await page.locator('#bp-preview-connections .btn-close').click();
+  await page.waitForSelector('#bp-preview-connections.show', { state: 'hidden' });
   delayFirst = true;
   await page.getByRole('row').filter({ hasText: 'staging.example' }).getByRole('button', { name: 'Connections', exact: true }).click();
   await firstQueued;
@@ -339,7 +392,7 @@ test('native preview mutations retain deployment ownership and never write faile
   assert.ok((await handleDelete({ query: { deploymentId: other.id, bindingId } } as never)).error);
   assert.equal(saves, 1);
   const revoked = await handleDelete({ query: { deploymentId: selected.id, bindingId } } as never);
-  assert.equal(revoked.connections!.connections[0].status, 'pending');
+  assert.equal(revoked.connections!.connections[0].status, 'revoked');
   assert.equal(saves, 2);
   assert.equal(config.m2m.bindings.length, 1);
   assert.equal(config.m2m.bindings[0].enabled, false, 'A disabled preview binding prevents automatic reconnection');

@@ -1,3 +1,18 @@
+import { importSchema } from "anyvali";
+
+// Snapshots supply optional wrapper depth only. Invalid output from an interrupted
+// generation must be replaceable. The caller still compares raw bytes in --check.
+export function contractReference(content) {
+  if (!content) return undefined;
+  try {
+    const reference = JSON.parse(content);
+    importSchema(reference);
+    return reference;
+  } catch {
+    return undefined;
+  }
+}
+
 // Project owned schema documents without depending on an SDK wrapper's child key.
 export function unwrap(node) {
   while (node?.kind === "optional" || node?.kind === "nullable") {
