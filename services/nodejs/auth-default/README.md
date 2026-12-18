@@ -159,3 +159,14 @@ dotnet framework/dotnet/Conformance/bin/Debug/net10.0/Conformance.dll --elevatio
 Shared fixtures cover minimum assurance, freshness, expiry, token type and root behavior. Browser tests cover exact mutation replay, cancellation, memory-only elevation and app-specific credential migration. Storage tests exercise caps, isolation, default roles, challenge rollback/replay, TOTP/recovery, legacy migration and PostgreSQL replica races.
 
 WebAuthn tests use Chromium's virtual authenticator and verify enrollment, origin, ownership and replay. Social identity tests mock provider responses, and email delivery tests mock the HTTP transport. Live provider sign-ins, production delivery, deployment load and recovery procedures must be verified with the deployment's actual configuration.
+
+## Service-managed app roles
+
+An installed service can reconcile direct role memberships for existing app users. This is disabled by default. Reserve a distinct prefix for automation and keep manual, group and default roles outside it. Create the role definitions in the application first.
+
+1. Approve separate service-mode bindings for `auth.managedRoles.list` (GET, read) and `auth.managedRoles.replace` (PUT, update). Both use version 1, capability `auth.managedRoles` and view `auth.managedRoles`.
+2. Configure the auth service's server-side `managedRoleGrants` array with one entry per approved binding. Each entry contains `tenantId`, `appId`, `sourceServiceId`, `bindingId` (installed UUIDv7 identifiers) and `prefix` (for example `regional-`). Use the same prefix and source for both bindings. Overlapping prefixes across different services in one app are rejected.
+3. Call `GET /managed-roles?prefix=regional-` with a fresh service token. Each result contains up to 100 matching rows of `{subject, roles}`. Supply the returned `next` as `after` until null.
+4. Send `PUT /managed-roles` with `{"prefix":"regional-","subject":"<user id>","roles":["regional-clerk"]}`. Supply the entire desired subset, including an empty array to revoke it. Check HTTP success before reading `changed`. Retrying an identical request is safe.
+
+The management app, bootstrap users and wildcard assignments are protected. A user must have initialized app membership. Disabled users can only have their managed subset cleared. Updates retain unrelated direct roles and group memberships. A change writes an audit event. Removing a role revokes the user's refresh sessions for this app. Already-issued access tokens can remain valid until expiry, so callers requiring immediate enforcement must recheck current entitlement at the point of use.
