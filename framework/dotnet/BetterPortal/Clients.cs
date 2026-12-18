@@ -1,6 +1,7 @@
 using AnyVali;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Node = System.Collections.Generic.Dictionary<string, object?>;
 
 namespace BetterPortal;
@@ -8,6 +9,10 @@ namespace BetterPortal;
 public sealed class ClientException(int status, string message) : Exception(message)
 {
     public int Status { get; } = status;
+    public string? Code { get; }
+    public string? PublicMessage => Code is null ? null : Message;
+
+    internal ClientException(int status, string message, string code) : this(status, message) => Code = code;
 }
 
 public sealed record ClientOperationSchemas(IReadOnlyDictionary<string, Node> Inputs, IReadOnlySet<string> RequiredInputs, Node Output);
@@ -101,12 +106,44 @@ public sealed class ServiceClients : IAsyncDisposable
     internal ServiceClients(Service service) => Service = service;
     /// <summary>Background callers may use declared service-mode dependencies only.</summary>
     public RequestClients Scope(string tenantId, string appId) => new(this, tenantId, appId);
+    private static async Task<ClientException> HttpFailure(HttpResponseMessage response, CancellationToken cancellation)
+    {
+        var status = (int)response.StatusCode;
+        var fallback = new ClientException(status, "Dependency returned an unsuccessful status");
+        const int limit = 4096;
+        try
+        {
+            var headers = response.Content.Headers;
+            if (status is < 400 or > 599 || headers.ContentLength > limit ||
+                headers.ContentType?.MediaType?.ToLowerInvariant() != "application/json" ||
+                headers.ContentEncoding.Any(value => !value.Equals("identity", StringComparison.OrdinalIgnoreCase))) return fallback;
+
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellation);
+            var buffer = new byte[limit + 1];
+            var count = await stream.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, cancellationToken: cancellation);
+            if (count > limit) return fallback;
+            var text = new UTF8Encoding(false, true).GetString(buffer, 0, count);
+            if (Json.Read(text) is Node body && body.GetValueOrDefault("publicError") is Node approved &&
+                approved.GetValueOrDefault("code") is string code && code.Length <= 96 &&
+                Regex.IsMatch(code, @"\A[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z][A-Za-z0-9_-]*)+\z") &&
+                approved.GetValueOrDefault("message") is string message && message.Length <= 256 &&
+                !string.IsNullOrWhiteSpace(message) && !message.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029') &&
+                body.GetValueOrDefault("error") as string == message)
+                return new ClientException(status, message, code);
+        }
+        // Optional details may time out. Send checks explicit cancellation before using this fallback.
+        catch (Exception) { return fallback; }
+        return fallback;
+    }
+
     internal async Task<object?> Send(Client client, string identifier, object? values, CancellationToken cancellation)
     {
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (gate) { if (closed) throw new ClientException(503, "Dependency client is closed"); pending.Add(done); }
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation, Service.Stopping, client.Context.Cancellation, shutdown.Token);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        bool ExternallyCancelled() => cancellation.IsCancellationRequested || Service.Stopping.IsCancellationRequested ||
+            client.Context.Cancellation.IsCancellationRequested || shutdown.IsCancellationRequested;
         try
         {
             var (view, operation, parsed, path, variant, output) = client.Contract.Prepare(identifier, values);
@@ -141,7 +178,15 @@ public sealed class ServiceClients : IAsyncDisposable
             {
                 using var response = await http.Value.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
                 var status = (int)response.StatusCode;
-                if (!response.IsSuccessStatusCode) throw new ClientException(status, "Dependency returned an unsuccessful status");
+                if (!response.IsSuccessStatusCode)
+                {
+                    using var decode = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+                    decode.CancelAfter(TimeSpan.FromSeconds(1));
+                    var failure = await HttpFailure(response, decode.Token);
+                    if (ExternallyCancelled()) throw new OperationCanceledException(timeout.Token);
+                    client.Context.Current(state);
+                    throw failure;
+                }
                 if (status is not (204 or 205) && response.Content.Headers.ContentType?.MediaType?.ToLowerInvariant() != "application/json")
                     throw new ClientException(502, "Dependency did not return JSON");
                 if (response.Content.Headers.ContentEncoding.Any(value => !value.Equals("identity", StringComparison.OrdinalIgnoreCase)))
@@ -157,7 +202,7 @@ public sealed class ServiceClients : IAsyncDisposable
                 return Contracts.Parse(output, status is 204 or 205 && buffer.Length == 0 ? null : Json.Read(new UTF8Encoding(false, true).GetString(buffer.ToArray())));
             }
             catch (ClientException) { throw; }
-            catch (OperationCanceledException) when (cancellation.IsCancellationRequested || Service.Stopping.IsCancellationRequested || client.Context.Cancellation.IsCancellationRequested || shutdown.IsCancellationRequested) { throw; }
+            catch (OperationCanceledException) when (ExternallyCancelled()) { throw; }
             catch (Exception) { throw new ClientException(502, "Dependency request or response validation failed"); }
         }
         finally { lock (gate) pending.Remove(done); done.TrySetResult(); }

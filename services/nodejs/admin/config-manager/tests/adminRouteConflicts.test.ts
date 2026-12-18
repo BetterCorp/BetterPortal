@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { BetterPortalConfigSchema, createBetterPortalApp, uuidv7, type BetterPortalConfig } from "@betterportal/framework";
 import { BaseStorage, ConfigRevisionConflictError, hashApiKey } from "../src/plugins/service-betterportal-config-manager/storage/core.js";
+import { AppDataConflictError } from "../src/plugins/service-betterportal-config-manager/storage/appData.js";
 import { registerAdminApiRoutes } from "../src/plugins/service-betterportal-config-manager/adminApi.js";
 
 import { getManifestCache, type CachedManifest } from "../src/plugins/service-betterportal-config-manager/syncApi.js";
@@ -328,7 +329,16 @@ test("editing a route still rejects a duplicate frontend path", async () => {
 test("unrecovered same-entity conflicts are HTTP 409 through the framework", async () => {
   const app = createBetterPortalApp();
   app.get("/conflict", () => { throw new ConfigRevisionConflictError(1, 2, "app/test"); });
-  assert.equal((await app.fetch(new Request("https://config.example/conflict"))).status, 409);
+  app.get("/app-data", () => { throw new AppDataConflictError(); });
+  for (const path of ["/conflict", "/app-data"]) {
+    const url = "https://config.example" + path;
+    const response = await app.fetch(new Request(url));
+    assert.equal(response.status, 409);
+    assert.deepEqual(await response.json(), { error: "Conflict" });
+    const html = await app.fetch(new Request(url, { headers: { accept: "text/html" } }));
+    assert.equal(html.status, 409);
+    assert.equal(await html.text(), "Conflict");
+  }
 });
 
 for (const endpoint of ["roles/sync", "self-mutation"]) test(`${endpoint} authenticates before its transaction and checks current ownership`, async () => {

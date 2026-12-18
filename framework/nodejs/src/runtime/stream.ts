@@ -1,3 +1,4 @@
+import { PublicFailure } from "./publicError.js";
 import type { RouteHandlerContext } from "../contracts/route.js";
 import type { BpStreamHandler, StreamErrorFrame } from "../contracts/streaming.js";
 
@@ -28,12 +29,10 @@ export interface StreamDriverSink {
 }
 
 function toErrorFrame(error: unknown): StreamErrorFrame {
-  const err = error instanceof Error ? error : new Error(String(error));
-  return {
-    kind: "error",
-    error: err.name === "ValidationError" ? "item_validation_failed" : "stream_failed",
-    message: err.message || "stream failed"
-  };
+  if (error instanceof Error && error.name === "ValidationError") {
+    return { kind: "error", error: "item_validation_failed", message: "Stream payload validation failed" };
+  }
+  return { kind: "error", error: "stream_failed", message: error instanceof PublicFailure ? error.message : "Stream failed" };
 }
 
 /** Stop waiting on abort, while still observing late producer/sink rejections. */
@@ -63,6 +62,20 @@ export async function driveStream(
   ctx: AnyCtx,
   sink: StreamDriverSink
 ): Promise<void> {
+  try {
+    await runStream(handler, ctx, sink);
+  } catch (error) {
+    if (!ctx.signal?.aborted) await sink.onError(toErrorFrame(error));
+  }
+}
+
+// Only framed transports translate failures to frames. Buffered HTTP needs the
+// original exception for status selection and public error rendering.
+async function runStream(
+  handler: AnyStreamHandler,
+  ctx: AnyCtx,
+  sink: Omit<StreamDriverSink, "onError">
+): Promise<void> {
   const gen = handler.run(ctx);
   let count = 0;
   try {
@@ -91,7 +104,7 @@ export async function driveStream(
     } catch {
       // generator cleanup failure is not reportable past this point
     }
-    if (!ctx.signal?.aborted) await sink.onError(toErrorFrame(error));
+    if (!ctx.signal?.aborted) throw error;
   }
 }
 
@@ -107,20 +120,12 @@ export async function driveStreamBuffered(
 ): Promise<BufferedStreamResult> {
   const items: unknown[] = [];
   let summary: unknown;
-  let failure: StreamErrorFrame | undefined;
 
-  await driveStream(handler, ctx, {
+  await runStream(handler, ctx, {
     onItem: (item) => { items.push(item); },
     onSummary: (s) => { summary = s; },
-    onError: (frame) => { failure = frame; },
     onEnd: () => {}
   });
-
-  if (failure) {
-    const err = new Error(failure.message);
-    err.name = failure.error;
-    throw err;
-  }
 
   return summary !== undefined ? { items, summary } : { items };
 }

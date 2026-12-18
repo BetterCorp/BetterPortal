@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BetterPortalConfigSchema, uuidv7, type BetterPortalConfig } from "@betterportal/framework";
+import { BetterPortalConfigSchema, createBetterPortalApp, uuidv7, type BetterPortalConfig } from "@betterportal/framework";
+import deleteSource from "../src/plugins/service-betterportal-config-manager/bp-routes/tenants/DELETE.js";
+import { setConfigManagerRouteContext } from "../src/plugins/service-betterportal-config-manager/routeContext.js";
 import { BaseStorage, ConfigRevisionConflictError } from "../src/plugins/service-betterportal-config-manager/storage/core.js";
 import { createPreviewGroup } from "../src/plugins/service-betterportal-config-manager/previewEnvironments.js";
 import { registerPreviewDeploymentApi } from "../src/plugins/service-betterportal-config-manager/previewApi.js";
@@ -83,6 +85,39 @@ function fixture() {
     context: { params: { groupId, key: "123" } }
   } as never);
   return { storage, call, logs, apiKey, group };
+}
+
+for (const entity of ["tenant", "app"]) {
+  test(`deleting a preview source ${entity} returns 409 without disclosing group details`, async () => {
+    const { storage, group } = fixture();
+    const before = structuredClone(storage.current);
+    const serviceBaseUrl = "https://config.example";
+    setConfigManagerRouteContext({ storage, serviceBaseUrl, cpState: {} as never });
+    const app = createBetterPortalApp();
+    app.delete("/tenants", event => deleteSource({
+      rawEvent: event, query: Object.fromEntries(event.url.searchParams)
+    } as Parameters<typeof deleteSource>[0]));
+    const id = entity === "tenant" ? group.sourceTenantId : group.sourceAppId;
+    const remove = (accept: string) => app.fetch(new Request(`${serviceBaseUrl}/tenants?entity=${entity}&id=${id}`, {
+      method: "DELETE", headers: { accept }
+    }));
+
+    const json = await remove("application/json");
+    assert.equal(json.status, 409);
+    assert.deepEqual(await json.json(), { error: "Conflict" });
+    const html = await remove("text/html; mode=fragment");
+    assert.equal(html.status, 409);
+    assert.equal(await html.text(), "Conflict");
+    assert.equal(storage.saves, 0);
+    assert.deepEqual(storage.current, before);
+
+    storage.current.previewEnvironmentGroups = [];
+    storage.invalidate();
+    assert.equal((await remove("application/json")).status, 200);
+    assert.equal(storage.saves, 1);
+    assert.equal(storage.current.apps.length, 0);
+    assert.equal(storage.current.tenants.length, entity === "tenant" ? 0 : 1);
+  });
 }
 
 test("preview group key cannot submit an oversized streamed deployment", async () => {

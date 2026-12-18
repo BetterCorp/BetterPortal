@@ -1,3 +1,4 @@
+import { HTTPError } from "h3";
 import { effectiveUserAuth } from "../defaultRole.js";
 import { randomBytes, createHash } from "node:crypto";
 import type {
@@ -22,12 +23,9 @@ import type {
 export type StorageBackend = "file" | "postgres";
 
 /** A stale snapshot must be reloaded and its mutation reapplied, never saved over newer config. */
-export class ConfigRevisionConflictError extends Error {
-  readonly status = 409;
-  readonly statusCode = 409;
+export class ConfigRevisionConflictError extends HTTPError {
   constructor(expected: number, actual: number, entity = "platform") {
-    super(`Config ${entity} changed concurrently (loaded revision ${expected}, current revision ${actual})`);
-    this.name = "ConfigRevisionConflictError";
+    super(`Config ${entity} changed concurrently (loaded revision ${expected}, current revision ${actual})`, { status: 409 });
   }
 }
 

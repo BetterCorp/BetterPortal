@@ -43,7 +43,7 @@ RUNNERS["finite"] = run_finite
 RUNNERS["feeds"] = run_feeds
 RUNNERS["hostname"] = run_hostname
 RUNNERS["clients"] = run_clients
-SUITES = ["schema", *RUNNERS, "all"]
+SUITES = ["schema", *RUNNERS, "public-errors", "all"]
 
 
 def main():
@@ -92,7 +92,10 @@ def main():
             if not result["passed"]:
                 failures.append(f'{label} {case["id"]}: {result["error"]}')
             results.append(result)
-    for name, runner in RUNNERS.items():
+    runners = RUNNERS
+    if args.suite == "public-errors":
+        runners = {"public-errors": lambda urls, labels: run_clients(urls, labels, public_errors_only=True)}
+    for name, runner in runners.items():
         if args.suite in (name, "all"):
             outcomes = runner(args.urls, args.labels or args.urls)
             print(f"{name}: {sum(row['passed'] for row in outcomes)}/{len(outcomes)}", flush=True)

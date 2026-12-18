@@ -315,6 +315,9 @@ function emitRendererLiteral(route: ScannedRoute, item: { renderer: ScannedViewR
   if (item.renderer.fragmentId) props.push(`fragmentId: ${JSON.stringify(item.renderer.fragmentId)}`);
   const handler = `${methodImportName(route.viewId, item.renderer.method!)}.default`;
   props.push(`render: (${item.importName}.render satisfies ViewRendererFor<typeof ${handler}>)`);
+  if (item.renderer.hasPublicErrorRenderer) {
+    props.push(`renderPublicError: (${item.importName}.renderPublicError satisfies PublicErrorRenderer)`);
+  }
   return `{ ${props.join(", ")} }`;
 }
 
@@ -501,6 +504,9 @@ export function emitRegistry(scanResult: ScanResult): string {
   }
   if (scanResult.routes.some((route) => route.renderers.length > 0)) {
     frameworkTypes.push("ViewRendererFor");
+    if (scanResult.routes.some(route => route.renderers.some(renderer => renderer.hasPublicErrorRenderer))) {
+      frameworkTypes.push("PublicErrorRenderer");
+    }
   }
   lines.push(`import type { ${frameworkTypes.join(", ")} } from "@betterportal/framework";`);
   lines.push("");
@@ -601,6 +607,7 @@ export function emitRouteRuntime(scanResult: ScanResult): string {
   }
 
   lines.push("");
+  lines.push('export { publicError } from "@betterportal/framework";');
   lines.push("export const createHandler = baseCreateHandler.forContext<PluginFeature, ServiceConfig>();");
   lines.push("export const createRawHandler = baseCreateRawHandler.forContext<PluginFeature, ServiceConfig>();");
   lines.push("export const createSse = baseCreateSse.forContext<PluginFeature, ServiceConfig>();");
