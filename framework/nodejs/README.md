@@ -66,12 +66,13 @@ The second example returns HTTP 422 with this JSON body.
 
 The HTTP status is authoritative. Existing validation responses retain their
 `error` and `issues` fields. Returning a raw `Response` or calling `ctx.setStatus`
-continues to use the existing response path. This helper does not change SSE or
-NDJSON frames.
+continues to use the existing response path. Buffered stream handlers use the same
+HTTP error responses. Once SSE or NDJSON starts, failures use a terminal error
+frame with the existing stream error code and no change of HTTP status.
 
-HTML requests get the standard HTTP reason phrase unless the matching status
-view explicitly exports `renderPublicError`. Keep the method's existing `render`
-function and its response-schema input. Add this export beside it, for example
+HTML requests get the escaped public message and code. To customize this markup,
+export `renderPublicError` on the matching status view. Keep the method's existing
+`render` function and its response-schema input. Add this export beside it, for example
 in `POST.422.tsx`, then rerun `bp-codegen`.
 
 ```tsx

@@ -1,4 +1,4 @@
-import { PublicFailure, standardFailure } from "../runtime/publicError.js";
+import { PublicFailure } from "../runtime/publicError.js";
 import * as av from "anyvali";
 import { matchesAppAudience } from "../runtime/auth/appAudience.js";
 import { effectiveRouteAuth, hasRoutePermissions, resolvePermissionServiceId } from "../runtime/auth/routePolicy.js";
@@ -1395,38 +1395,29 @@ async function handleRouteRequest(
 
   let rawData: unknown;
   try {
-  if (isStreamHandler(handler)) {
-    // Streamed representations (NDJSON, themed streaming shell) respond
-    // directly; buffered representations fall through to the standard
-    // negotiation over the derived { items, summary? } shape.
-    const streamed = await handleStreamRepresentation(route, handler, ctx, event, url, method, obs, dependencyAliases);
-    if (streamed) {
-      applyBpHeadersToEvent(event, bpHeaders);
-      return streamed;
+    const streaming = isStreamHandler(handler);
+    if (streaming) {
+      // Only buffered representations can still choose an HTTP error status.
+      const streamed = await handleStreamRepresentation(route, handler, ctx, event, url, method, obs, dependencyAliases);
+      if (streamed) {
+        applyBpHeadersToEvent(event, bpHeaders);
+        return streamed;
+      }
     }
     rawData = await withCoreFailure(event, "handler.exception", () => withSpan(obs, "bp.route.handler", {
       "bp.route.view_id": route.viewId,
       "bp.route.operation_id": methodRoute.operationId,
       "bp.route.path": route.path,
       "http.request.method": method,
-      "bp.route.stream_buffered": true
-    }, () => driveStreamBuffered(handler, ctx)));
-  } else {
-    rawData = await withCoreFailure(event, "handler.exception", () => withSpan(obs, "bp.route.handler", {
-      "bp.route.view_id": route.viewId,
-      "bp.route.operation_id": methodRoute.operationId,
-      "bp.route.path": route.path,
-      "http.request.method": method
+      ...(streaming ? { "bp.route.stream_buffered": true } : {})
     }, async () => {
       try {
-        return await (handler as RouteHandler)(ctx);
+        return streaming ? await driveStreamBuffered(handler, ctx) : await (handler as RouteHandler)(ctx);
       } catch (error) {
         if (error instanceof PublicFailure) return error;
         throw error;
       }
     }));
-  }
-
   } catch (error) {
     if (error instanceof ElevationRequired) {
       if (!authResult.user || !authResolved || authResult.callerMode === "service") return jsonResponse({ error: "Authentication required" }, authResult.callerMode === "service" ? 403 : 401);
@@ -1520,9 +1511,16 @@ async function handleRouteRequest(
     return jsonResponse(data as JsonValue, handlerStatus);
   }
 
+  // Determine the renderer kind requested
+  const fragmentKey = url.searchParams.get("_f") ?? fragmentFromAcceptHeader(acceptHeader);
+  const componentId = url.searchParams.get("_c");
+  const requestedKind: "page" | "component" | "fragment" =
+    fragmentKey ? "fragment" : componentId ? "component" : "page";
+  const requestedKey = fragmentKey ?? componentId ?? undefined;
+  const statusMode = representation.mode === "fragment" || requestedKind !== "page" ? "fragment" : "status";
   const renderer = rendererFromEvent(event);
   if (!renderer) {
-    if (failure) return standardFailure(handlerStatus);
+    if (failure) return htmlResponse(failure.html, handlerStatus, htmlContentType(statusMode, methodRoute.chrome));
     logNegotiationFailure(obs, route, method, "renderer_not_resolved", {
       "http.request.accept": acceptHeader ?? "",
       "bp.representation.kind": representation.kind
@@ -1535,18 +1533,14 @@ async function handleRouteRequest(
     );
   }
 
-  // Determine the renderer kind requested
-  const fragmentKey = url.searchParams.get("_f") ?? fragmentFromAcceptHeader(acceptHeader);
-  const componentId = url.searchParams.get("_c");
-  const requestedKind: "page" | "component" | "fragment" =
-    fragmentKey ? "fragment" : componentId ? "component" : "page";
-  const requestedKey = fragmentKey ?? componentId ?? undefined;
   const renderContext = createViewRenderContext(route, ctx, dependencyAliases, renderer, representation.mode ?? "page", requestedKind, requestedKey, handlerStatus);
 
   // Status-specific renderer lookup (any non-undefined status code)
   if (handlerStatus !== 200) {
     const statusRenderer = resolveStatusRenderer(route, renderer, handlerStatus, requestedKind, requestedKey, method);
-    if (failure && !statusRenderer?.renderPublicError) return standardFailure(handlerStatus);
+    if (failure && !statusRenderer?.renderPublicError) {
+      return htmlResponse(failure.html, handlerStatus, htmlContentType(statusMode, methodRoute.chrome));
+    }
     if (statusRenderer) {
       if (handlerStatus < 200 || handlerStatus >= 400) {
         ensureCoreHttpOutcome(event, {
@@ -1565,8 +1559,7 @@ async function handleRouteRequest(
         : statusRenderer.render(data, renderContext)));
       // A declared service validation renderer can supply a local fragment.
       // Framework-owned/auth error pages use their separate status response path.
-      const mode = representation.mode === "fragment" || requestedKind !== "page" ? "fragment" : "status";
-      return htmlResponse(toHtmlString(html), handlerStatus, htmlContentType(mode, methodRoute.chrome));
+      return htmlResponse(toHtmlString(html), handlerStatus, htmlContentType(statusMode, methodRoute.chrome));
     }
     // No specific renderer found.
     if (!shouldFallThroughToDefaultRenderer(handlerStatus)) {

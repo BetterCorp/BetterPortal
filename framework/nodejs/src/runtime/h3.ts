@@ -429,7 +429,7 @@ function handlerFailureResponse(event: BetterPortalEvent, error: unknown, obs = 
     .find(entry => ["application/json", "*/*", "text/html"].includes(entry.mediaType))?.mediaType === "text/html";
   if (error instanceof PublicFailure) {
     ensureCoreHttpOutcome(event, { code: error.code, reason: error.message });
-    return html ? standardFailure(error.status) : jsonResponse(error.body, error.status);
+    return html ? htmlResponse(error.html, error.status) : jsonResponse(error.body, error.status);
   }
 
   // Only trust an actual intentional HTTPError, never status-like properties

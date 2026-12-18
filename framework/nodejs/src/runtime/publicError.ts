@@ -1,4 +1,5 @@
 import { STATUS_CODES } from "node:http";
+import { jsx } from "../jsx-runtime.js";
 
 export const referencePattern = /^[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z][A-Za-z0-9_-]*)+$/;
 export const invalidText = /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u;
@@ -17,6 +18,10 @@ export class PublicFailure extends Error {
     this.status = status;
     this.code = code;
     Object.freeze(this);
+  }
+
+  get html(): string {
+    return jsx("p", { role: "alert", children: [this.message, " (", jsx("code", { children: this.code }), ")"] }).toString();
   }
 
   get body() {

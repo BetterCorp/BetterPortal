@@ -1,3 +1,4 @@
+import { HTTPError } from "h3";
 import { isDeepStrictEqual } from "node:util";
 import type { PoolClient } from "pg";
 import type { BetterPortalApp, BetterPortalMenuItem, BetterPortalRouteMount } from "@betterportal/framework";
@@ -6,10 +7,10 @@ import { appRoutePatternKey, isApiRoute } from "../routeMounts.js";
 type Row = Record<string, any>;
 type App = BetterPortalApp;
 
-export class AppDataConflictError extends Error {
-  readonly status = 409;
-  readonly statusCode = 409;
-  constructor() { super("App data changed concurrently; reload before replacing the same record"); }
+export class AppDataConflictError extends HTTPError {
+  constructor() {
+    super("App data changed concurrently; reload before replacing the same record", { status: 409 });
+  }
 }
 
 /** The versioned app document contains settings, not operational collections. */
