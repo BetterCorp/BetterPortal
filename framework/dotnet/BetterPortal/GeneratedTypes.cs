@@ -1,4 +1,4 @@
-// Generated from AnyVali documents; do not edit. SHA256: 512c8d3c81bc86af88198f36cfa322706e954c0c279ea313ab84f788c0b2070b
+// Generated from AnyVali documents; do not edit. SHA256: afd74f3140dc6e36661b7984808d0f1b341caf27511e6c456484618bcd63c0f4
 #nullable enable
 using BetterPortal;
 using System.Collections.Generic;
@@ -7118,6 +7118,9 @@ public sealed record PluginManifestInput
 
 public sealed record PreviewEnvironmentDeployment
 {
+    [JsonPropertyName("connectionRevision")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<long> ConnectionRevision { get; init; }
     [JsonPropertyName("effectiveConfig")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<PreviewEnvironmentDeploymentEffectiveConfig> EffectiveConfig { get; init; }
@@ -7171,6 +7174,9 @@ public sealed record PreviewEnvironmentDeploymentEffectiveConfig
 
 public sealed record PreviewEnvironmentDeploymentInput
 {
+    [JsonPropertyName("connectionRevision")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<long> ConnectionRevision { get; init; }
     [JsonPropertyName("effectiveConfig")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<PreviewEnvironmentDeploymentInputEffectiveConfig> EffectiveConfig { get; init; }
@@ -7782,25 +7788,25 @@ public sealed record ScopedApp
     [JsonPropertyName("refererOverrides")]
     public required IReadOnlyList<string> RefererOverrides { get; init; }
     [JsonPropertyName("themeConfig")]
-    public required ScopedAppThemeConfig ThemeConfig { get; init; }
+    public required BetterPortalThemeConfig ThemeConfig { get; init; }
     [JsonPropertyName("defaultRoute")]
     public required string DefaultRoute { get; init; }
     [JsonPropertyName("seo")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedAppSeo> Seo { get; init; }
+    public Optional<BetterPortalSeoConfig> Seo { get; init; }
     [JsonPropertyName("routes")]
-    public required IReadOnlyList<ScopedAppRoutesItem> Routes { get; init; }
+    public required IReadOnlyList<BetterPortalRouteMount> Routes { get; init; }
     [JsonPropertyName("menu")]
     public required IReadOnlyList<ScopedAppMenuItem> Menu { get; init; }
     [JsonPropertyName("slots")]
-    public required IReadOnlyList<ScopedAppSlotsItem> Slots { get; init; }
+    public required IReadOnlyList<BetterPortalSlotAssignment> Slots { get; init; }
     [JsonPropertyName("fragments")]
-    public required IReadOnlyDictionary<string, IReadOnlyList<ScopedAppFragmentsItemItem>> Fragments { get; init; }
+    public required IReadOnlyDictionary<string, IReadOnlyList<BetterPortalFragmentAssignment>> Fragments { get; init; }
     [JsonPropertyName("shellFragments")]
     public required IReadOnlyDictionary<string, IReadOnlyDictionary<string, BetterPortalShellFragmentSetting>> ShellFragments { get; init; }
     [JsonPropertyName("auth")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedAppAuth> Auth { get; init; }
+    public Optional<AppAuthConfig> Auth { get; init; }
     [JsonPropertyName("managementAuthServiceOrigins")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<IReadOnlyDictionary<string, string>> ManagementAuthServiceOrigins { get; init; }
@@ -7813,108 +7819,6 @@ public sealed record ScopedApp
     [JsonPropertyName("appFragments")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<IReadOnlyDictionary<string, IReadOnlyList<BetterPortalFragmentAssignment>>> AppFragments { get; init; }
-}
-
-public sealed record ScopedAppAuth
-{
-    [JsonPropertyName("serviceId")]
-    public required string ServiceId { get; init; }
-    [JsonPropertyName("provider")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<Variant<DefaultAuthProviderConfig, ScopedAppAuthProviderVariant2>> Provider { get; init; }
-    [JsonPropertyName("roleAuthority")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<AuthRoleAuthority> RoleAuthority { get; init; }
-    [JsonPropertyName("loginViewId")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> LoginViewId { get; init; }
-    [JsonPropertyName("logoutViewId")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> LogoutViewId { get; init; }
-    [JsonPropertyName("refreshViewId")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> RefreshViewId { get; init; }
-    [JsonPropertyName("redirects")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedAppAuthRedirects> Redirects { get; init; }
-    [JsonPropertyName("expectedIssuer")]
-    public required string ExpectedIssuer { get; init; }
-    [JsonPropertyName("expectedAudience")]
-    public required string ExpectedAudience { get; init; }
-    [JsonPropertyName("jwksUri")]
-    public required string JwksUri { get; init; }
-    [JsonPropertyName("publicKeys")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<PublicJwks> PublicKeys { get; init; }
-    [JsonPropertyName("roles")]
-    public required IReadOnlyList<ScopedAppAuthRolesItem> Roles { get; init; }
-}
-
-public sealed record ScopedAppAuthProviderVariant2
-{
-    [JsonPropertyName("kind")]
-    public required AuthressProviderConfigKind Kind { get; init; }
-    [JsonPropertyName("roleClaimPath")]
-    public required string RoleClaimPath { get; init; }
-    [JsonPropertyName("subjectClaimPath")]
-    public required string SubjectClaimPath { get; init; }
-    [JsonPropertyName("nameClaimPath")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> NameClaimPath { get; init; }
-    [JsonPropertyName("emailClaimPath")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> EmailClaimPath { get; init; }
-    [JsonPropertyName("pictureClaimPath")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> PictureClaimPath { get; init; }
-}
-
-public sealed record ScopedAppAuthRedirects
-{
-    [JsonPropertyName("afterLogin")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<AppAuthViewReference> AfterLogin { get; init; }
-    [JsonPropertyName("afterLogout")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<AppAuthViewReference> AfterLogout { get; init; }
-}
-
-public sealed record ScopedAppAuthRolesItem
-{
-    [JsonPropertyName("id")]
-    public required string Id { get; init; }
-    [JsonPropertyName("title")]
-    public required string Title { get; init; }
-    [JsonPropertyName("description")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Description { get; init; }
-    [JsonPropertyName("permissions")]
-    public required IReadOnlyList<AppAuthPermissionGrant> Permissions { get; init; }
-}
-
-public sealed record ScopedAppFragmentsItemItem
-{
-    [JsonPropertyName("resolvedPolicy")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedAppFragmentsItemItemResolvedPolicy> ResolvedPolicy { get; init; }
-    [JsonPropertyName("serviceId")]
-    public required string ServiceId { get; init; }
-    [JsonPropertyName("fragmentId")]
-    public required string FragmentId { get; init; }
-    [JsonPropertyName("targetPath")]
-    public required string TargetPath { get; init; }
-    [JsonPropertyName("enabled")]
-    public required bool Enabled { get; init; }
-}
-
-public sealed record ScopedAppFragmentsItemItemResolvedPolicy
-{
-    [JsonPropertyName("viewId")]
-    public required string ViewId { get; init; }
-    [JsonPropertyName("operationId")]
-    public required string OperationId { get; init; }
-    [JsonPropertyName("auth")]
-    public required ScopedAppRoutesItemResolvedAuthItemAuth Auth { get; init; }
 }
 
 public sealed record ScopedAppInput
@@ -7940,31 +7844,31 @@ public sealed record ScopedAppInput
     public Optional<IReadOnlyList<string>> RefererOverrides { get; init; }
     [JsonPropertyName("themeConfig")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedAppInputThemeConfig> ThemeConfig { get; init; }
+    public Optional<BetterPortalThemeConfigInput> ThemeConfig { get; init; }
     [JsonPropertyName("defaultRoute")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<string> DefaultRoute { get; init; }
     [JsonPropertyName("seo")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedAppInputSeo> Seo { get; init; }
+    public Optional<BetterPortalSeoConfigInput> Seo { get; init; }
     [JsonPropertyName("routes")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<IReadOnlyList<ScopedAppInputRoutesItem>> Routes { get; init; }
+    public Optional<IReadOnlyList<BetterPortalRouteMountInput>> Routes { get; init; }
     [JsonPropertyName("menu")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<IReadOnlyList<ScopedAppInputMenuItem>> Menu { get; init; }
     [JsonPropertyName("slots")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<IReadOnlyList<ScopedAppInputSlotsItem>> Slots { get; init; }
+    public Optional<IReadOnlyList<BetterPortalSlotAssignmentInput>> Slots { get; init; }
     [JsonPropertyName("fragments")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<IReadOnlyDictionary<string, IReadOnlyList<ScopedAppInputFragmentsItemItem>>> Fragments { get; init; }
+    public Optional<IReadOnlyDictionary<string, IReadOnlyList<BetterPortalFragmentAssignmentInput>>> Fragments { get; init; }
     [JsonPropertyName("shellFragments")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<IReadOnlyDictionary<string, IReadOnlyDictionary<string, BetterPortalShellFragmentSettingInput>>> ShellFragments { get; init; }
     [JsonPropertyName("auth")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedAppInputAuth> Auth { get; init; }
+    public Optional<AppAuthConfigInput> Auth { get; init; }
     [JsonPropertyName("managementAuthServiceOrigins")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<IReadOnlyDictionary<string, string>> ManagementAuthServiceOrigins { get; init; }
@@ -7977,113 +7881,6 @@ public sealed record ScopedAppInput
     [JsonPropertyName("appFragments")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<IReadOnlyDictionary<string, IReadOnlyList<BetterPortalFragmentAssignmentInput>>> AppFragments { get; init; }
-}
-
-public sealed record ScopedAppInputAuth
-{
-    [JsonPropertyName("serviceId")]
-    public required string ServiceId { get; init; }
-    [JsonPropertyName("provider")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<Variant<DefaultAuthProviderConfigInput, ScopedAppInputAuthProviderVariant2>> Provider { get; init; }
-    [JsonPropertyName("roleAuthority")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<AuthRoleAuthorityInput> RoleAuthority { get; init; }
-    [JsonPropertyName("loginViewId")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> LoginViewId { get; init; }
-    [JsonPropertyName("logoutViewId")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> LogoutViewId { get; init; }
-    [JsonPropertyName("refreshViewId")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> RefreshViewId { get; init; }
-    [JsonPropertyName("redirects")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedAppInputAuthRedirects> Redirects { get; init; }
-    [JsonPropertyName("expectedIssuer")]
-    public required string ExpectedIssuer { get; init; }
-    [JsonPropertyName("expectedAudience")]
-    public required string ExpectedAudience { get; init; }
-    [JsonPropertyName("jwksUri")]
-    public required string JwksUri { get; init; }
-    [JsonPropertyName("publicKeys")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<PublicJwksInput> PublicKeys { get; init; }
-    [JsonPropertyName("roles")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<IReadOnlyList<ScopedAppInputAuthRolesItem>> Roles { get; init; }
-}
-
-public sealed record ScopedAppInputAuthProviderVariant2
-{
-    [JsonPropertyName("kind")]
-    public required AuthressProviderConfigInputKind Kind { get; init; }
-    [JsonPropertyName("roleClaimPath")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> RoleClaimPath { get; init; }
-    [JsonPropertyName("subjectClaimPath")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> SubjectClaimPath { get; init; }
-    [JsonPropertyName("nameClaimPath")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> NameClaimPath { get; init; }
-    [JsonPropertyName("emailClaimPath")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> EmailClaimPath { get; init; }
-    [JsonPropertyName("pictureClaimPath")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> PictureClaimPath { get; init; }
-}
-
-public sealed record ScopedAppInputAuthRedirects
-{
-    [JsonPropertyName("afterLogin")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<AppAuthViewReferenceInput> AfterLogin { get; init; }
-    [JsonPropertyName("afterLogout")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<AppAuthViewReferenceInput> AfterLogout { get; init; }
-}
-
-public sealed record ScopedAppInputAuthRolesItem
-{
-    [JsonPropertyName("id")]
-    public required string Id { get; init; }
-    [JsonPropertyName("title")]
-    public required string Title { get; init; }
-    [JsonPropertyName("description")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Description { get; init; }
-    [JsonPropertyName("permissions")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<IReadOnlyList<AppAuthPermissionGrantInput>> Permissions { get; init; }
-}
-
-public sealed record ScopedAppInputFragmentsItemItem
-{
-    [JsonPropertyName("resolvedPolicy")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedAppInputFragmentsItemItemResolvedPolicy> ResolvedPolicy { get; init; }
-    [JsonPropertyName("serviceId")]
-    public required string ServiceId { get; init; }
-    [JsonPropertyName("fragmentId")]
-    public required string FragmentId { get; init; }
-    [JsonPropertyName("targetPath")]
-    public required string TargetPath { get; init; }
-    [JsonPropertyName("enabled")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<bool> Enabled { get; init; }
-}
-
-public sealed record ScopedAppInputFragmentsItemItemResolvedPolicy
-{
-    [JsonPropertyName("viewId")]
-    public required string ViewId { get; init; }
-    [JsonPropertyName("operationId")]
-    public required string OperationId { get; init; }
-    [JsonPropertyName("auth")]
-    public required ScopedAppInputRoutesItemResolvedAuthItemAuth Auth { get; init; }
 }
 
 public sealed record ScopedAppInputMenuItem
@@ -9334,175 +9131,6 @@ public sealed record ScopedAppInputMenuItemChildrenItemChildrenItemChildrenItemC
     public Optional<IReadOnlyList<Never>> Children { get; init; }
 }
 
-public sealed record ScopedAppInputRoutesItem
-{
-    [JsonPropertyName("id")]
-    public required string Id { get; init; }
-    [JsonPropertyName("kind")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<BetterPortalRouteMountInputKind> Kind { get; init; }
-    [JsonPropertyName("path")]
-    public required string Path { get; init; }
-    [JsonPropertyName("serviceId")]
-    public required string ServiceId { get; init; }
-    [JsonPropertyName("viewId")]
-    public required string ViewId { get; init; }
-    [JsonPropertyName("servicePathVariant")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> ServicePathVariant { get; init; }
-    [JsonPropertyName("fixedParams")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<IReadOnlyDictionary<string, string>> FixedParams { get; init; }
-    [JsonPropertyName("resolvedAuth")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<IReadOnlyList<ScopedAppInputRoutesItemResolvedAuthItem>> ResolvedAuth { get; init; }
-    [JsonPropertyName("authRequired")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<bool> AuthRequired { get; init; }
-    [JsonPropertyName("menuPermissions")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<IReadOnlyList<BetterPortalRouteMountInputMenuPermissionsItem>> MenuPermissions { get; init; }
-    [JsonPropertyName("sitemap")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedAppInputRoutesItemSitemap> Sitemap { get; init; }
-    [JsonPropertyName("robots")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<IReadOnlyList<ScopedAppInputRoutesItemRobotsItem>> Robots { get; init; }
-    [JsonPropertyName("targetPath")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> TargetPath { get; init; }
-    [JsonPropertyName("resolvedServicePath")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> ResolvedServicePath { get; init; }
-    [JsonPropertyName("resolvedMethods")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<IReadOnlyList<HttpMethodInput>> ResolvedMethods { get; init; }
-    [JsonPropertyName("query")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Query { get; init; }
-    [JsonPropertyName("title")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Title { get; init; }
-    [JsonPropertyName("icon")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Icon { get; init; }
-    [JsonPropertyName("enabled")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<bool> Enabled { get; init; }
-    [JsonPropertyName("enablement")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<BetterPortalRouteMountInputEnablement> Enablement { get; init; }
-    [JsonPropertyName("operations")]
-    public required IReadOnlyList<string> Operations { get; init; }
-    [JsonPropertyName("menu")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<bool> Menu { get; init; }
-    [JsonPropertyName("chrome")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedAppInputRoutesItemChromeFields> Chrome { get; init; }
-}
-
-public sealed record ScopedAppInputRoutesItemChromeFields
-{
-    [JsonPropertyName("hideMenu")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<bool> HideMenu { get; init; }
-    [JsonPropertyName("hideHeader")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<bool> HideHeader { get; init; }
-    [JsonPropertyName("hideFooter")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<bool> HideFooter { get; init; }
-    [JsonPropertyName("fullScreen")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<bool> FullScreen { get; init; }
-    [JsonPropertyName("title")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Title { get; init; }
-    [JsonPropertyName("parents")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<IReadOnlyList<string>> Parents { get; init; }
-    [JsonExtensionData]
-    public Dictionary<string, System.Text.Json.JsonElement>? AdditionalProperties { get; init; }
-}
-
-public sealed record ScopedAppInputRoutesItemResolvedAuthItem
-{
-    [JsonPropertyName("operationId")]
-    public required string OperationId { get; init; }
-    [JsonPropertyName("method")]
-    public required HttpMethodInput Method { get; init; }
-    [JsonPropertyName("auth")]
-    public required ScopedAppInputRoutesItemResolvedAuthItemAuth Auth { get; init; }
-}
-
-public sealed record ScopedAppInputRoutesItemResolvedAuthItemAuth
-{
-    [JsonPropertyName("required")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<bool> Required { get; init; }
-    [JsonPropertyName("elevation")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedAppInputRoutesItemResolvedAuthItemAuthElevation> Elevation { get; init; }
-    [JsonPropertyName("callers")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<IReadOnlyList<ApiCallerModeInput>> Callers { get; init; }
-    [JsonPropertyName("permissions")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<IReadOnlyList<ApiAuthRequirementInputPermissionsItem>> Permissions { get; init; }
-}
-
-public sealed record ScopedAppInputRoutesItemResolvedAuthItemAuthElevation
-{
-    [JsonPropertyName("minimum")]
-    public required ElevationRequirementInputMinimum Minimum { get; init; }
-    [JsonPropertyName("maxAgeSeconds")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<long> MaxAgeSeconds { get; init; }
-}
-
-public sealed record ScopedAppInputRoutesItemRobotsItem
-{
-    [JsonPropertyName("userAgent")]
-    public required string UserAgent { get; init; }
-    [JsonPropertyName("access")]
-    public required BetterPortalRouteMountInputRobotsItemAccess Access { get; init; }
-    [JsonPropertyName("crawlDelaySeconds")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<long> CrawlDelaySeconds { get; init; }
-}
-
-public sealed record ScopedAppInputRoutesItemSitemap
-{
-    [JsonPropertyName("kind")]
-    public required BetterPortalRouteMountInputSitemapKind Kind { get; init; }
-    [JsonPropertyName("lastModified")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> LastModified { get; init; }
-    [JsonPropertyName("changeFrequency")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<BetterPortalRouteMountInputSitemapChangeFrequency> ChangeFrequency { get; init; }
-    [JsonPropertyName("priority")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<double> Priority { get; init; }
-}
-
-public sealed record ScopedAppInputSeo
-{
-    [JsonPropertyName("visibility")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<BetterPortalSeoConfigInputVisibility> Visibility { get; init; }
-    [JsonPropertyName("serviceFailure")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<BetterPortalSeoConfigInputServiceFailure> ServiceFailure { get; init; }
-    [JsonPropertyName("serviceCache")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<BetterPortalSeoConfigInputServiceCache> ServiceCache { get; init; }
-    [JsonPropertyName("canonicalOrigin")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> CanonicalOrigin { get; init; }
-}
-
 public sealed record ScopedAppInputShell
 {
     [JsonPropertyName("serviceId")]
@@ -9511,106 +9139,6 @@ public sealed record ScopedAppInputShell
     public required string Service { get; init; }
     [JsonPropertyName("renderer")]
     public required string Renderer { get; init; }
-}
-
-public sealed record ScopedAppInputSlotsItem
-{
-    [JsonPropertyName("slotId")]
-    public required string SlotId { get; init; }
-    [JsonPropertyName("serviceId")]
-    public required string ServiceId { get; init; }
-    [JsonPropertyName("viewId")]
-    public required string ViewId { get; init; }
-    [JsonPropertyName("renderer")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Renderer { get; init; }
-    [JsonPropertyName("enabled")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<bool> Enabled { get; init; }
-}
-
-public sealed record ScopedAppInputThemeConfig
-{
-    [JsonPropertyName("brandName")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> BrandName { get; init; }
-    [JsonPropertyName("documentTitle")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> DocumentTitle { get; init; }
-    [JsonPropertyName("lightLogoUrl")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> LightLogoUrl { get; init; }
-    [JsonPropertyName("darkLogoUrl")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> DarkLogoUrl { get; init; }
-    [JsonPropertyName("faviconUrl")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> FaviconUrl { get; init; }
-    [JsonPropertyName("mode")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<BetterPortalThemeConfigInputMode> Mode { get; init; }
-    [JsonPropertyName("bootstrap")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedAppInputThemeConfigBootstrap> Bootstrap { get; init; }
-    [JsonPropertyName("light")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedAppInputThemeConfigLight> Light { get; init; }
-    [JsonPropertyName("dark")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedAppInputThemeConfigLight> Dark { get; init; }
-}
-
-public sealed record ScopedAppInputThemeConfigBootstrap
-{
-    [JsonPropertyName("primary")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Primary { get; init; }
-    [JsonPropertyName("secondary")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Secondary { get; init; }
-    [JsonPropertyName("success")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Success { get; init; }
-    [JsonPropertyName("info")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Info { get; init; }
-    [JsonPropertyName("warning")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Warning { get; init; }
-    [JsonPropertyName("danger")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Danger { get; init; }
-    [JsonPropertyName("light")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Light { get; init; }
-    [JsonPropertyName("dark")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Dark { get; init; }
-}
-
-public sealed record ScopedAppInputThemeConfigLight
-{
-    [JsonPropertyName("background")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Background { get; init; }
-    [JsonPropertyName("surface")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Surface { get; init; }
-    [JsonPropertyName("surfaceAlt")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> SurfaceAlt { get; init; }
-    [JsonPropertyName("text")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Text { get; init; }
-    [JsonPropertyName("textSoft")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> TextSoft { get; init; }
-    [JsonPropertyName("border")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Border { get; init; }
-    [JsonPropertyName("accentSoft")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> AccentSoft { get; init; }
 }
 
 public sealed record ScopedAppMenuItem
@@ -10701,167 +10229,6 @@ public sealed record ScopedAppMenuItemChildrenItemChildrenItemChildrenItemChildr
     public required IReadOnlyList<Never> Children { get; init; }
 }
 
-public sealed record ScopedAppRoutesItem
-{
-    [JsonPropertyName("id")]
-    public required string Id { get; init; }
-    [JsonPropertyName("kind")]
-    public required BetterPortalRouteMountKind Kind { get; init; }
-    [JsonPropertyName("path")]
-    public required string Path { get; init; }
-    [JsonPropertyName("serviceId")]
-    public required string ServiceId { get; init; }
-    [JsonPropertyName("viewId")]
-    public required string ViewId { get; init; }
-    [JsonPropertyName("servicePathVariant")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> ServicePathVariant { get; init; }
-    [JsonPropertyName("fixedParams")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<IReadOnlyDictionary<string, string>> FixedParams { get; init; }
-    [JsonPropertyName("resolvedAuth")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<IReadOnlyList<ScopedAppRoutesItemResolvedAuthItem>> ResolvedAuth { get; init; }
-    [JsonPropertyName("authRequired")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<bool> AuthRequired { get; init; }
-    [JsonPropertyName("menuPermissions")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<IReadOnlyList<BetterPortalRouteMountMenuPermissionsItem>> MenuPermissions { get; init; }
-    [JsonPropertyName("sitemap")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedAppRoutesItemSitemap> Sitemap { get; init; }
-    [JsonPropertyName("robots")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<IReadOnlyList<ScopedAppRoutesItemRobotsItem>> Robots { get; init; }
-    [JsonPropertyName("targetPath")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> TargetPath { get; init; }
-    [JsonPropertyName("resolvedServicePath")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> ResolvedServicePath { get; init; }
-    [JsonPropertyName("resolvedMethods")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<IReadOnlyList<HttpMethod>> ResolvedMethods { get; init; }
-    [JsonPropertyName("query")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Query { get; init; }
-    [JsonPropertyName("title")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Title { get; init; }
-    [JsonPropertyName("icon")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Icon { get; init; }
-    [JsonPropertyName("enabled")]
-    public required bool Enabled { get; init; }
-    [JsonPropertyName("enablement")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<BetterPortalRouteMountEnablement> Enablement { get; init; }
-    [JsonPropertyName("operations")]
-    public required IReadOnlyList<string> Operations { get; init; }
-    [JsonPropertyName("menu")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<bool> Menu { get; init; }
-    [JsonPropertyName("chrome")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedAppRoutesItemChromeFields> Chrome { get; init; }
-}
-
-public sealed record ScopedAppRoutesItemChromeFields
-{
-    [JsonPropertyName("hideMenu")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<bool> HideMenu { get; init; }
-    [JsonPropertyName("hideHeader")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<bool> HideHeader { get; init; }
-    [JsonPropertyName("hideFooter")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<bool> HideFooter { get; init; }
-    [JsonPropertyName("fullScreen")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<bool> FullScreen { get; init; }
-    [JsonPropertyName("title")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Title { get; init; }
-    [JsonPropertyName("parents")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<IReadOnlyList<string>> Parents { get; init; }
-    [JsonExtensionData]
-    public Dictionary<string, System.Text.Json.JsonElement>? AdditionalProperties { get; init; }
-}
-
-public sealed record ScopedAppRoutesItemResolvedAuthItem
-{
-    [JsonPropertyName("operationId")]
-    public required string OperationId { get; init; }
-    [JsonPropertyName("method")]
-    public required HttpMethod Method { get; init; }
-    [JsonPropertyName("auth")]
-    public required ScopedAppRoutesItemResolvedAuthItemAuth Auth { get; init; }
-}
-
-public sealed record ScopedAppRoutesItemResolvedAuthItemAuth
-{
-    [JsonPropertyName("required")]
-    public required bool Required { get; init; }
-    [JsonPropertyName("elevation")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedAppRoutesItemResolvedAuthItemAuthElevation> Elevation { get; init; }
-    [JsonPropertyName("callers")]
-    public required IReadOnlyList<ApiCallerMode> Callers { get; init; }
-    [JsonPropertyName("permissions")]
-    public required IReadOnlyList<ApiAuthRequirementPermissionsItem> Permissions { get; init; }
-}
-
-public sealed record ScopedAppRoutesItemResolvedAuthItemAuthElevation
-{
-    [JsonPropertyName("minimum")]
-    public required ElevationRequirementMinimum Minimum { get; init; }
-    [JsonPropertyName("maxAgeSeconds")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<long> MaxAgeSeconds { get; init; }
-}
-
-public sealed record ScopedAppRoutesItemRobotsItem
-{
-    [JsonPropertyName("userAgent")]
-    public required string UserAgent { get; init; }
-    [JsonPropertyName("access")]
-    public required BetterPortalRouteMountRobotsItemAccess Access { get; init; }
-    [JsonPropertyName("crawlDelaySeconds")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<long> CrawlDelaySeconds { get; init; }
-}
-
-public sealed record ScopedAppRoutesItemSitemap
-{
-    [JsonPropertyName("kind")]
-    public required BetterPortalRouteMountSitemapKind Kind { get; init; }
-    [JsonPropertyName("lastModified")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> LastModified { get; init; }
-    [JsonPropertyName("changeFrequency")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<BetterPortalRouteMountSitemapChangeFrequency> ChangeFrequency { get; init; }
-    [JsonPropertyName("priority")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<double> Priority { get; init; }
-}
-
-public sealed record ScopedAppSeo
-{
-    [JsonPropertyName("visibility")]
-    public required BetterPortalSeoConfigVisibility Visibility { get; init; }
-    [JsonPropertyName("serviceFailure")]
-    public required BetterPortalSeoConfigServiceFailure ServiceFailure { get; init; }
-    [JsonPropertyName("serviceCache")]
-    public required BetterPortalSeoConfigServiceCache ServiceCache { get; init; }
-    [JsonPropertyName("canonicalOrigin")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> CanonicalOrigin { get; init; }
-}
-
 public sealed record ScopedAppShell
 {
     [JsonPropertyName("serviceId")]
@@ -10870,101 +10237,6 @@ public sealed record ScopedAppShell
     public required string Service { get; init; }
     [JsonPropertyName("renderer")]
     public required string Renderer { get; init; }
-}
-
-public sealed record ScopedAppSlotsItem
-{
-    [JsonPropertyName("slotId")]
-    public required string SlotId { get; init; }
-    [JsonPropertyName("serviceId")]
-    public required string ServiceId { get; init; }
-    [JsonPropertyName("viewId")]
-    public required string ViewId { get; init; }
-    [JsonPropertyName("renderer")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Renderer { get; init; }
-    [JsonPropertyName("enabled")]
-    public required bool Enabled { get; init; }
-}
-
-public sealed record ScopedAppThemeConfig
-{
-    [JsonPropertyName("brandName")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> BrandName { get; init; }
-    [JsonPropertyName("documentTitle")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> DocumentTitle { get; init; }
-    [JsonPropertyName("lightLogoUrl")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> LightLogoUrl { get; init; }
-    [JsonPropertyName("darkLogoUrl")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> DarkLogoUrl { get; init; }
-    [JsonPropertyName("faviconUrl")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> FaviconUrl { get; init; }
-    [JsonPropertyName("mode")]
-    public required BetterPortalThemeConfigMode Mode { get; init; }
-    [JsonPropertyName("bootstrap")]
-    public required ScopedAppThemeConfigBootstrap Bootstrap { get; init; }
-    [JsonPropertyName("light")]
-    public required ScopedAppThemeConfigLight Light { get; init; }
-    [JsonPropertyName("dark")]
-    public required ScopedAppThemeConfigLight Dark { get; init; }
-}
-
-public sealed record ScopedAppThemeConfigBootstrap
-{
-    [JsonPropertyName("primary")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Primary { get; init; }
-    [JsonPropertyName("secondary")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Secondary { get; init; }
-    [JsonPropertyName("success")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Success { get; init; }
-    [JsonPropertyName("info")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Info { get; init; }
-    [JsonPropertyName("warning")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Warning { get; init; }
-    [JsonPropertyName("danger")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Danger { get; init; }
-    [JsonPropertyName("light")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Light { get; init; }
-    [JsonPropertyName("dark")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Dark { get; init; }
-}
-
-public sealed record ScopedAppThemeConfigLight
-{
-    [JsonPropertyName("background")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Background { get; init; }
-    [JsonPropertyName("surface")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Surface { get; init; }
-    [JsonPropertyName("surfaceAlt")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> SurfaceAlt { get; init; }
-    [JsonPropertyName("text")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Text { get; init; }
-    [JsonPropertyName("textSoft")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> TextSoft { get; init; }
-    [JsonPropertyName("border")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Border { get; init; }
-    [JsonPropertyName("accentSoft")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> AccentSoft { get; init; }
 }
 
 public sealed record ScopedServiceConfig
@@ -10984,7 +10256,7 @@ public sealed record ScopedServiceConfig
     [JsonPropertyName("managementOrigins")]
     public required IReadOnlyList<string> ManagementOrigins { get; init; }
     [JsonPropertyName("tenants")]
-    public required IReadOnlyList<ScopedServiceConfigConfigManagementContextTenant> Tenants { get; init; }
+    public required IReadOnlyList<ScopedTenant> Tenants { get; init; }
     [JsonPropertyName("configApps")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<IReadOnlyList<ScopedServiceConfigConfigAppsItem>> ConfigApps { get; init; }
@@ -11018,143 +10290,9 @@ public sealed record ScopedServiceConfigConfigManagement
 public sealed record ScopedServiceConfigConfigManagementContext
 {
     [JsonPropertyName("tenant")]
-    public required ScopedServiceConfigConfigManagementContextTenant Tenant { get; init; }
+    public required ScopedTenant Tenant { get; init; }
     [JsonPropertyName("app")]
     public required ScopedApp App { get; init; }
-}
-
-public sealed record ScopedServiceConfigConfigManagementContextTenant
-{
-    [JsonPropertyName("id")]
-    public required string Id { get; init; }
-    [JsonPropertyName("slug")]
-    public required string Slug { get; init; }
-    [JsonPropertyName("title")]
-    public required string Title { get; init; }
-    [JsonPropertyName("active")]
-    public required bool Active { get; init; }
-    [JsonPropertyName("defaultRoleEnabled")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<bool> DefaultRoleEnabled { get; init; }
-    [JsonPropertyName("branding")]
-    public required ScopedServiceConfigConfigManagementContextTenantBranding Branding { get; init; }
-    [JsonPropertyName("activatedPlatformServices")]
-    public required IReadOnlyList<string> ActivatedPlatformServices { get; init; }
-    [JsonPropertyName("services")]
-    public required IReadOnlyList<ScopedServiceConfigConfigManagementContextTenantServicesItem> Services { get; init; }
-}
-
-public sealed record ScopedServiceConfigConfigManagementContextTenantBranding
-{
-    [JsonPropertyName("brandName")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> BrandName { get; init; }
-    [JsonPropertyName("logoUrl")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> LogoUrl { get; init; }
-    [JsonPropertyName("primaryColor")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> PrimaryColor { get; init; }
-    [JsonPropertyName("secondaryColor")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> SecondaryColor { get; init; }
-}
-
-public sealed record ScopedServiceConfigConfigManagementContextTenantServicesItem
-{
-    [JsonPropertyName("id")]
-    public required string Id { get; init; }
-    [JsonPropertyName("hostname")]
-    public required string Hostname { get; init; }
-    [JsonPropertyName("publicKeyPem")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> PublicKeyPem { get; init; }
-    [JsonPropertyName("keyId")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> KeyId { get; init; }
-    [JsonPropertyName("authProvider")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedServiceConfigConfigManagementContextTenantServicesItemAuthProvider> AuthProvider { get; init; }
-    [JsonPropertyName("capabilities")]
-    public required IReadOnlyList<string> Capabilities { get; init; }
-    [JsonPropertyName("title")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Title { get; init; }
-    [JsonPropertyName("description")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Description { get; init; }
-    [JsonPropertyName("deploymentMode")]
-    public required ScopedServiceConfigConfigManagementContextTenantServicesItemDeploymentMode DeploymentMode { get; init; }
-    [JsonPropertyName("createdAt")]
-    public required string CreatedAt { get; init; }
-    [JsonPropertyName("lastSeenAt")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> LastSeenAt { get; init; }
-    [JsonPropertyName("lastSyncAt")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> LastSyncAt { get; init; }
-    [JsonPropertyName("enabled")]
-    public required bool Enabled { get; init; }
-    [JsonPropertyName("serviceId")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> ServiceId { get; init; }
-    [JsonPropertyName("source")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedServiceConfigConfigManagementContextTenantServicesItemSource> Source { get; init; }
-    [JsonPropertyName("sharedServiceId")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> SharedServiceId { get; init; }
-    [JsonPropertyName("baseUrl")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> BaseUrl { get; init; }
-    [JsonPropertyName("logoUrl")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> LogoUrl { get; init; }
-    [JsonPropertyName("category")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Category { get; init; }
-    [JsonPropertyName("tags")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<IReadOnlyList<string>> Tags { get; init; }
-}
-
-public sealed record ScopedServiceConfigConfigManagementContextTenantServicesItemAuthProvider
-{
-    [JsonPropertyName("issuer")]
-    public required string Issuer { get; init; }
-    [JsonPropertyName("audience")]
-    public required string Audience { get; init; }
-    [JsonPropertyName("jwksUri")]
-    public required string JwksUri { get; init; }
-    [JsonPropertyName("publicKeys")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<PublicJwks> PublicKeys { get; init; }
-}
-
-[JsonConverter(typeof(JsonStringEnumConverter<ScopedServiceConfigConfigManagementContextTenantServicesItemDeploymentMode>))]
-public enum ScopedServiceConfigConfigManagementContextTenantServicesItemDeploymentMode
-{
-    [JsonStringEnumMemberName("bp-hosted")]
-    BpHosted,
-    [JsonStringEnumMemberName("customer-hosted")]
-    CustomerHosted,
-    [JsonStringEnumMemberName("third-party-saas")]
-    ThirdPartySaas,
-    [JsonStringEnumMemberName("self-hosted")]
-    SelfHosted,
-    [JsonStringEnumMemberName("saas-managed")]
-    SaasManaged,
-}
-
-[JsonConverter(typeof(JsonStringEnumConverter<ScopedServiceConfigConfigManagementContextTenantServicesItemSource>))]
-public enum ScopedServiceConfigConfigManagementContextTenantServicesItemSource
-{
-    [JsonStringEnumMemberName("tenant")]
-    Tenant,
-    [JsonStringEnumMemberName("platform")]
-    Platform,
-    [JsonStringEnumMemberName("shared")]
-    Shared,
 }
 
 public sealed record ScopedServiceConfigInput
@@ -11174,7 +10312,7 @@ public sealed record ScopedServiceConfigInput
     [JsonPropertyName("managementOrigins")]
     public required IReadOnlyList<string> ManagementOrigins { get; init; }
     [JsonPropertyName("tenants")]
-    public required IReadOnlyList<ScopedServiceConfigInputConfigManagementContextTenant> Tenants { get; init; }
+    public required IReadOnlyList<ScopedTenantInput> Tenants { get; init; }
     [JsonPropertyName("configApps")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<IReadOnlyList<ScopedServiceConfigInputConfigAppsItem>> ConfigApps { get; init; }
@@ -11208,149 +10346,9 @@ public sealed record ScopedServiceConfigInputConfigManagement
 public sealed record ScopedServiceConfigInputConfigManagementContext
 {
     [JsonPropertyName("tenant")]
-    public required ScopedServiceConfigInputConfigManagementContextTenant Tenant { get; init; }
+    public required ScopedTenantInput Tenant { get; init; }
     [JsonPropertyName("app")]
     public required ScopedAppInput App { get; init; }
-}
-
-public sealed record ScopedServiceConfigInputConfigManagementContextTenant
-{
-    [JsonPropertyName("id")]
-    public required string Id { get; init; }
-    [JsonPropertyName("slug")]
-    public required string Slug { get; init; }
-    [JsonPropertyName("title")]
-    public required string Title { get; init; }
-    [JsonPropertyName("active")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<bool> Active { get; init; }
-    [JsonPropertyName("defaultRoleEnabled")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<bool> DefaultRoleEnabled { get; init; }
-    [JsonPropertyName("branding")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedServiceConfigInputConfigManagementContextTenantBranding> Branding { get; init; }
-    [JsonPropertyName("activatedPlatformServices")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<IReadOnlyList<string>> ActivatedPlatformServices { get; init; }
-    [JsonPropertyName("services")]
-    public required IReadOnlyList<ScopedServiceConfigInputConfigManagementContextTenantServicesItem> Services { get; init; }
-}
-
-public sealed record ScopedServiceConfigInputConfigManagementContextTenantBranding
-{
-    [JsonPropertyName("brandName")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> BrandName { get; init; }
-    [JsonPropertyName("logoUrl")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> LogoUrl { get; init; }
-    [JsonPropertyName("primaryColor")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> PrimaryColor { get; init; }
-    [JsonPropertyName("secondaryColor")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> SecondaryColor { get; init; }
-}
-
-public sealed record ScopedServiceConfigInputConfigManagementContextTenantServicesItem
-{
-    [JsonPropertyName("id")]
-    public required string Id { get; init; }
-    [JsonPropertyName("hostname")]
-    public required string Hostname { get; init; }
-    [JsonPropertyName("publicKeyPem")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> PublicKeyPem { get; init; }
-    [JsonPropertyName("keyId")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> KeyId { get; init; }
-    [JsonPropertyName("authProvider")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedServiceConfigInputConfigManagementContextTenantServicesItemAuthProvider> AuthProvider { get; init; }
-    [JsonPropertyName("capabilities")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<IReadOnlyList<string>> Capabilities { get; init; }
-    [JsonPropertyName("title")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Title { get; init; }
-    [JsonPropertyName("description")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Description { get; init; }
-    [JsonPropertyName("deploymentMode")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedServiceConfigInputConfigManagementContextTenantServicesItemDeploymentMode> DeploymentMode { get; init; }
-    [JsonPropertyName("createdAt")]
-    public required string CreatedAt { get; init; }
-    [JsonPropertyName("lastSeenAt")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> LastSeenAt { get; init; }
-    [JsonPropertyName("lastSyncAt")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> LastSyncAt { get; init; }
-    [JsonPropertyName("enabled")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<bool> Enabled { get; init; }
-    [JsonPropertyName("serviceId")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> ServiceId { get; init; }
-    [JsonPropertyName("source")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedServiceConfigInputConfigManagementContextTenantServicesItemSource> Source { get; init; }
-    [JsonPropertyName("sharedServiceId")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> SharedServiceId { get; init; }
-    [JsonPropertyName("baseUrl")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> BaseUrl { get; init; }
-    [JsonPropertyName("logoUrl")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> LogoUrl { get; init; }
-    [JsonPropertyName("category")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<string> Category { get; init; }
-    [JsonPropertyName("tags")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<IReadOnlyList<string>> Tags { get; init; }
-}
-
-public sealed record ScopedServiceConfigInputConfigManagementContextTenantServicesItemAuthProvider
-{
-    [JsonPropertyName("issuer")]
-    public required string Issuer { get; init; }
-    [JsonPropertyName("audience")]
-    public required string Audience { get; init; }
-    [JsonPropertyName("jwksUri")]
-    public required string JwksUri { get; init; }
-    [JsonPropertyName("publicKeys")]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<PublicJwksInput> PublicKeys { get; init; }
-}
-
-[JsonConverter(typeof(JsonStringEnumConverter<ScopedServiceConfigInputConfigManagementContextTenantServicesItemDeploymentMode>))]
-public enum ScopedServiceConfigInputConfigManagementContextTenantServicesItemDeploymentMode
-{
-    [JsonStringEnumMemberName("bp-hosted")]
-    BpHosted,
-    [JsonStringEnumMemberName("customer-hosted")]
-    CustomerHosted,
-    [JsonStringEnumMemberName("third-party-saas")]
-    ThirdPartySaas,
-    [JsonStringEnumMemberName("self-hosted")]
-    SelfHosted,
-    [JsonStringEnumMemberName("saas-managed")]
-    SaasManaged,
-}
-
-[JsonConverter(typeof(JsonStringEnumConverter<ScopedServiceConfigInputConfigManagementContextTenantServicesItemSource>))]
-public enum ScopedServiceConfigInputConfigManagementContextTenantServicesItemSource
-{
-    [JsonStringEnumMemberName("tenant")]
-    Tenant,
-    [JsonStringEnumMemberName("platform")]
-    Platform,
-    [JsonStringEnumMemberName("shared")]
-    Shared,
 }
 
 public sealed record ScopedServiceConfigInputM2m
@@ -11524,7 +10522,7 @@ public sealed record ScopedTenantService
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<string> Description { get; init; }
     [JsonPropertyName("deploymentMode")]
-    public required ScopedServiceConfigConfigManagementContextTenantServicesItemDeploymentMode DeploymentMode { get; init; }
+    public required ScopedTenantServiceDeploymentMode DeploymentMode { get; init; }
     [JsonPropertyName("createdAt")]
     public required string CreatedAt { get; init; }
     [JsonPropertyName("lastSeenAt")]
@@ -11540,7 +10538,7 @@ public sealed record ScopedTenantService
     public Optional<string> ServiceId { get; init; }
     [JsonPropertyName("source")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedServiceConfigConfigManagementContextTenantServicesItemSource> Source { get; init; }
+    public Optional<ScopedTenantServiceSource> Source { get; init; }
     [JsonPropertyName("sharedServiceId")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<string> SharedServiceId { get; init; }
@@ -11556,6 +10554,21 @@ public sealed record ScopedTenantService
     [JsonPropertyName("tags")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<IReadOnlyList<string>> Tags { get; init; }
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<ScopedTenantServiceDeploymentMode>))]
+public enum ScopedTenantServiceDeploymentMode
+{
+    [JsonStringEnumMemberName("bp-hosted")]
+    BpHosted,
+    [JsonStringEnumMemberName("customer-hosted")]
+    CustomerHosted,
+    [JsonStringEnumMemberName("third-party-saas")]
+    ThirdPartySaas,
+    [JsonStringEnumMemberName("self-hosted")]
+    SelfHosted,
+    [JsonStringEnumMemberName("saas-managed")]
+    SaasManaged,
 }
 
 public sealed record ScopedTenantServiceInput
@@ -11584,7 +10597,7 @@ public sealed record ScopedTenantServiceInput
     public Optional<string> Description { get; init; }
     [JsonPropertyName("deploymentMode")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedServiceConfigInputConfigManagementContextTenantServicesItemDeploymentMode> DeploymentMode { get; init; }
+    public Optional<ScopedTenantServiceInputDeploymentMode> DeploymentMode { get; init; }
     [JsonPropertyName("createdAt")]
     public required string CreatedAt { get; init; }
     [JsonPropertyName("lastSeenAt")]
@@ -11601,7 +10614,7 @@ public sealed record ScopedTenantServiceInput
     public Optional<string> ServiceId { get; init; }
     [JsonPropertyName("source")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedServiceConfigInputConfigManagementContextTenantServicesItemSource> Source { get; init; }
+    public Optional<ScopedTenantServiceInputSource> Source { get; init; }
     [JsonPropertyName("sharedServiceId")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<string> SharedServiceId { get; init; }
@@ -11617,6 +10630,43 @@ public sealed record ScopedTenantServiceInput
     [JsonPropertyName("tags")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<IReadOnlyList<string>> Tags { get; init; }
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<ScopedTenantServiceInputDeploymentMode>))]
+public enum ScopedTenantServiceInputDeploymentMode
+{
+    [JsonStringEnumMemberName("bp-hosted")]
+    BpHosted,
+    [JsonStringEnumMemberName("customer-hosted")]
+    CustomerHosted,
+    [JsonStringEnumMemberName("third-party-saas")]
+    ThirdPartySaas,
+    [JsonStringEnumMemberName("self-hosted")]
+    SelfHosted,
+    [JsonStringEnumMemberName("saas-managed")]
+    SaasManaged,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<ScopedTenantServiceInputSource>))]
+public enum ScopedTenantServiceInputSource
+{
+    [JsonStringEnumMemberName("tenant")]
+    Tenant,
+    [JsonStringEnumMemberName("platform")]
+    Platform,
+    [JsonStringEnumMemberName("shared")]
+    Shared,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<ScopedTenantServiceSource>))]
+public enum ScopedTenantServiceSource
+{
+    [JsonStringEnumMemberName("tenant")]
+    Tenant,
+    [JsonStringEnumMemberName("platform")]
+    Platform,
+    [JsonStringEnumMemberName("shared")]
+    Shared,
 }
 
 [JsonConverter(typeof(WireValueConverterFactory))]
@@ -12949,7 +11999,7 @@ public sealed record TenantServiceRegistration
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<string> Description { get; init; }
     [JsonPropertyName("deploymentMode")]
-    public required ScopedServiceConfigConfigManagementContextTenantServicesItemDeploymentMode DeploymentMode { get; init; }
+    public required ScopedTenantServiceDeploymentMode DeploymentMode { get; init; }
     [JsonPropertyName("createdAt")]
     public required string CreatedAt { get; init; }
     [JsonPropertyName("lastSeenAt")]
@@ -12994,7 +12044,7 @@ public sealed record TenantServiceRegistrationInput
     public Optional<string> Description { get; init; }
     [JsonPropertyName("deploymentMode")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public Optional<ScopedServiceConfigInputConfigManagementContextTenantServicesItemDeploymentMode> DeploymentMode { get; init; }
+    public Optional<ScopedTenantServiceInputDeploymentMode> DeploymentMode { get; init; }
     [JsonPropertyName("createdAt")]
     public required string CreatedAt { get; init; }
     [JsonPropertyName("lastSeenAt")]
