@@ -52,13 +52,19 @@ declaration("OperationDeclarationSchema", "ViewOperationMetadataSchema",
 declaration("ManifestDeclarationSchema", "PluginManifestSchema",
   ["protocolVersion", "supportedRenderers", "supportedRenderModes", "views"], { category: "service", deploymentModes: ["self-hosted"] });
 
+// Both generation and --check must retain the same redundant optional layers.
+// Changing their depth changes the structural identities used for SDK names.
+async function checkedContract(name) {
+  try { return await readFile(new URL(`${name}.json`, output), "utf8"); }
+  catch (error) { if (error.code !== "ENOENT") throw error; }
+}
+
 // The renderer's serializable data follows ViewRenderContext in contracts/registry.ts.
 // Project presentation fields from platform contracts so auth/config never reaches it.
 async function presentation(name, source, fields) {
   const document = JSON.parse(names.get(source));
-  let reference;
-  try { reference = JSON.parse(await readFile(new URL(`${name}.json`, output), "utf8")); }
-  catch (error) { if (error.code !== "ENOENT") throw error; }
+  const checked = await checkedContract(name);
+  const reference = checked ? JSON.parse(checked) : undefined;
   pick(document.root, fields, reference?.root);
   names.set(name, JSON.stringify(document, null, 2) + "\n");
   return { document, reference };
@@ -199,7 +205,8 @@ portable("ResolvedBPRouteReferenceSchema", objectNode({ url: node(av.optional(av
 
 for (const [name, exported] of [...names].sort(([a], [b]) => a.localeCompare(b))) {
   const target = new URL(`${name}.json`, output);
-  const checked = check ? await readFile(target, "utf8") : undefined;
+  const checked = await checkedContract(name);
+  if (check && checked === undefined) throw new Error(`Missing contract: ${fileURLToPath(target)}`);
   const reference = checked ? JSON.parse(checked) : undefined;
   const content = JSON.stringify(stableContractDocument(JSON.parse(exported), reference), null, 2) + "\n";
   if (check) {

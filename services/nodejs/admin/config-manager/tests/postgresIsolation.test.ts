@@ -16,6 +16,7 @@ import { entityKey, splitConfig } from "../src/plugins/service-betterportal-conf
 import { createPreviewGroup, provisionPreviewDeployment } from "../src/plugins/service-betterportal-config-manager/previewEnvironments.js";
 import { collectServiceDeleteBlockers, purgeServiceReferences, registerAdminApiRoutes } from "../src/plugins/service-betterportal-config-manager/adminApi.js";
 import { getCachedManifestForService, getManifestCache, registerSyncEndpoint, type CachedManifest } from "../src/plugins/service-betterportal-config-manager/syncApi.js";
+import { reconcilePreviewConnections, revokeM2MConnection } from "../src/plugins/service-betterportal-config-manager/m2mConnections.js";
 
 const connectionString = process.env.BP_CONFIG_TEST_POSTGRES;
 const pgTest = (name: string, fn: (t: TestContext) => Promise<void>) => test(name, { skip: !connectionString, timeout: 20000 }, fn);
@@ -47,6 +48,112 @@ async function database(t: TestContext, config = fixture()) {
   const makeStore = () => { const store = new PostgresStorage({ backend: "postgres", connectionString: scopedUrl }); stores.push(store); return store; };
   return { pool, makeStore, config };
 }
+function previewConnectionFixture(withAlternate = false) {
+  const config = fixture(), sourceTenant = config.tenants[0], sourceApp = config.apps[0];
+  sourceApp.routes.push({ id: uuidv7(), path: '/owner', serviceId: sourceTenant.services[1].id,
+    viewId: 'home', operations: ['home.view'], enabled: true });
+  if (withAlternate) {
+    const alternate = { ...sourceTenant.services[1], id: uuidv7(), serviceId: 'org.example.alternate',
+      hostname: 'https://alternate.tenant0.example', apiKeyHash: 'test-alternate' };
+    sourceTenant.services.push(alternate);
+    sourceApp.routes.push({ ...sourceApp.routes[1], id: uuidv7(), path: '/alternate', serviceId: alternate.id });
+  }
+  const { group } = createPreviewGroup(config, { name: 'Synthetic previews', sourceTenantId: sourceTenant.id,
+    sourceAppId: sourceApp.id, expiresInDays: 7 });
+  const { deployment } = provisionPreviewDeployment(config, group.id, { key: 'synthetic', hostname: 'preview.example',
+    services: sourceTenant.services.map(service => ({ serviceId: service.serviceId!, url: service.hostname.replace('tenant0', 'preview') }))
+  }, 'https://config.example');
+  const source = deployment.services.find(service => service.serviceId.endsWith('service0'))!;
+  const target = deployment.services.find(service => service.serviceId.endsWith('service1'))!;
+  for (const service of deployment.services) config.manifestCache.push({
+    serviceId: service.instanceId, manifestVersion: '1', fetchedAt: new Date().toISOString(), viewIndex: {},
+    m2mRequests: service === source ? [{ id: 'example.read', title: 'Read example', contractId: 'example.read',
+      methods: ['POST'], permissions: ['read'], mode: 'delegated' }] : [],
+    apiContracts: service === target ? [{ id: 'example.read', title: 'Read example', version: '1', viewId: 'owner.read',
+      methods: ['POST'], permissions: ['read'], capabilities: [], modes: ['delegated'] }] : []
+  } as never);
+  return { config, deployment, source, target };
+}
+pgTest("concurrent automatic preview connections retry on a fresh policy revision and preserve revocation", async t => {
+  const { config, deployment, source, target } = previewConnectionFixture();
+  const { makeStore } = await database(t, config);
+  const a = makeStore(), b = makeStore(); await Promise.all([a.initialize(), b.initialize()]);
+  const first = await a.loadMetadataConfig(source.instanceId), stale = await b.loadMetadataConfig(target.instanceId);
+  assert.equal(reconcilePreviewConnections(first, deployment.id), true);
+  assert.equal(reconcilePreviewConnections(stale, deployment.id), true);
+  await a.saveConfig(first);
+  await assert.rejects(b.saveConfig(stale), ConfigRevisionConflictError,
+    'Concurrent automatic approvals must take the existing metadata retry path');
+  const fresh = await b.loadMetadataConfig(target.instanceId);
+  assert.equal(reconcilePreviewConnections(fresh, deployment.id), false);
+  await b.saveConfig(fresh);
+  assert.equal(fresh.m2m.bindings.filter(binding => binding.enabled).length, 1);
+  const binding = fresh.m2m.bindings.find(row => row.enabled)!;
+  assert.equal(revokeM2MConnection(fresh, deployment.appId, binding.id), true);
+  await b.saveConfig(fresh);
+  const restored = await a.loadMetadataConfig(source.instanceId);
+  assert.equal(restored.m2m.bindings.find(row => row.id === binding.id)?.enabled, false);
+  assert.equal(reconcilePreviewConnections(restored, deployment.id), false);
+  assert.equal(restored.m2m.grants.length, 0);
+});
+
+for (const missing of [false, true]) {
+  pgTest(`preview approval retries when another provider manifest is ${missing ? "inserted" : "updated"}`, async t => {
+    const { config, deployment, source, target } = previewConnectionFixture(true);
+    const alternate = deployment.services.find(service => service.serviceId === "org.example.alternate")!;
+    if (missing) config.manifestCache = config.manifestCache.filter(row => row.serviceId !== alternate.instanceId);
+    const { makeStore } = await database(t, config);
+    const a = makeStore(), b = makeStore();
+    const stale = await a.loadMetadataConfig(source.instanceId);
+    assert.equal(reconcilePreviewConnections(stale, deployment.id), true);
+    const update = await b.loadMetadataConfig(alternate.instanceId);
+    const provider = update.manifestCache.find(row => row.serviceId === target.instanceId)!;
+    update.manifestCache = update.manifestCache.filter(row => row.serviceId !== alternate.instanceId);
+    update.manifestCache.push({ ...structuredClone(provider), serviceId: alternate.instanceId });
+    await b.saveConfig(update);
+    await assert.rejects(a.saveConfig(stale), ConfigRevisionConflictError);
+    const fresh = await a.loadMetadataConfig(source.instanceId);
+    assert.equal(reconcilePreviewConnections(fresh, deployment.id), false);
+    assert.equal(fresh.m2m.bindings.length, 0);
+    assert.equal(fresh.m2m.grants.length, 0);
+  });
+}
+
+for (const removed of ["source request", "target contract"] as const) {
+  pgTest(`automatic preview approval retries when its ${removed} changes before save`, async t => {
+    const { config, deployment, source, target } = previewConnectionFixture();
+    const { makeStore } = await database(t, config);
+    const a = makeStore(), b = makeStore();
+    const stale = await a.loadMetadataConfig(source.instanceId);
+    const update = await b.loadMetadataConfig(target.instanceId);
+    assert.equal(reconcilePreviewConnections(stale, deployment.id), true);
+    const serviceId = removed === "source request" ? source.instanceId : target.instanceId;
+    const manifest = update.manifestCache.find(row => row.serviceId === serviceId)!;
+    if (removed === "source request") manifest.m2mRequests = [];
+    else manifest.apiContracts = [];
+    await b.saveConfig(update);
+    await assert.rejects(a.saveConfig(stale), ConfigRevisionConflictError,
+      'An approval must fence both concrete manifests used to validate it');
+    const fresh = await a.loadMetadataConfig(source.instanceId);
+    assert.equal(reconcilePreviewConnections(fresh, deployment.id), false);
+    assert.equal(fresh.m2m.bindings.filter(row => row.enabled).length, 0);
+
+    // Read dependencies must not become persistent foreign keys: cache eviction
+    // during credential rotation remains valid after a successful approval.
+    const restored = await b.loadMetadataConfig(target.instanceId);
+    const original = config.manifestCache.find(row => row.serviceId === serviceId)!;
+    Object.assign(restored.manifestCache.find(row => row.serviceId === serviceId)!, structuredClone(original));
+    await b.saveConfig(restored);
+    const approved = await a.loadMetadataConfig(source.instanceId);
+    assert.equal(reconcilePreviewConnections(approved, deployment.id), true);
+    await a.saveConfig(approved);
+    const evicted = await b.loadMetadataConfig(target.instanceId);
+    evicted.manifestCache = evicted.manifestCache.filter(row => row.serviceId !== serviceId);
+    await b.saveConfig(evicted);
+    assert.equal((await a.loadMetadataConfig(source.instanceId)).m2m.bindings.filter(row => row.enabled).length, 1);
+  });
+}
+
 pgTest("migration preserves independent records, fences legacy writers and resumes without reimporting", async t => {
   const { pool, makeStore, config } = await database(t);
   const a = makeStore(), b = makeStore(); await Promise.all([a.initialize(), b.initialize()]);
