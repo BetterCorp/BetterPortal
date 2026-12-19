@@ -21,6 +21,8 @@ test("shared catalog service IDs pass client sanity checks and permit sync readi
   const service = serviceFixture();
   t.after(() => service.dispose());
   const id = "org.betterportal.auth.default";
+  let writes = 0;
+  service.scopedConfigCache.write = () => { writes++; };
   t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
     if (init.method === "POST") return Response.json({ managementOrigins: [], tenants: [], apps: [],
       serviceIdentity: { id }, m2m: { localServiceIds: [id], services: [{ id, hostname: "https://service.example" }], bindings: [], grants: [] } });
@@ -32,6 +34,11 @@ test("shared catalog service IDs pass client sanity checks and permit sync readi
   assert.equal(service.scopedConfig.serviceIdentity.id, id);
   assert.deepEqual(service.scopedConfig.m2m.localServiceIds, [id]);
   assert.equal(service.renderHealth().status, 200);
+  assert.equal(writes, 1);
+  // A damage-triggered reconnect receives an identical configuration.
+  // The sync digest is connection-local, so this must repair disk state.
+  assert.equal(await service.connectToControlPlane(obs), true);
+  assert.equal(writes, 2);
 });
 
 test("authoritative mounts recognize the authenticated catalog alias and reject unrelated or disabled services", () => {

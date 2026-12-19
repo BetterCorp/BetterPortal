@@ -1,4 +1,5 @@
 import type {
+  WebhookTarget,
   BetterPortalApp,
   BetterPortalConfig,
   BetterPortalResolvedShell,
@@ -14,6 +15,7 @@ import type { JsonObject } from "./json.js";
 // -- Scoped config (what a service receives via sync) -----------------
 
 export interface ScopedServiceConfig {
+  readonly webhookTargets?: ReadonlyArray<WebhookTarget>;
   /** The installed service identity authenticated by the control-plane API key. */
   readonly serviceIdentity?: ScopedServiceIdentity;
   /** Last-known-good S2S policy relevant to this service, filtered by the control plane. */
@@ -64,6 +66,7 @@ export interface ScopedM2MConfig {
 }
 
 export interface ScopedTenant {
+  readonly webhooksEnabled?: boolean;
   readonly id: string;
   readonly slug: string;
   readonly title: string;
@@ -85,6 +88,7 @@ export type ScopedTenantService = Omit<TenantServiceRegistration, "apiKeyHash"> 
 };
 
 export interface ScopedApp {
+  readonly userWebhooksEnabled?: boolean;
   /** Auth service destinations supplied only to the configured management app's shell. */
   readonly managementAuthServiceOrigins?: Readonly<Record<string, string>>;
   readonly id: string;

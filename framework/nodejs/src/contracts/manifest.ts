@@ -29,6 +29,7 @@ export const WebhookEventDescriptorSchema = av.object({
   id: av.string().minLength(1),
   title: av.string().minLength(1),
   description: av.optional(av.string()),
+  permissions: av.optional(av.array(av.string().minLength(1))),
   payloadSchema: JsonObjectSchema
 });
 export type WebhookEventDescriptor = Infer<typeof WebhookEventDescriptorSchema>;

@@ -517,6 +517,11 @@ function restoreAddedServiceBindings(
     }
     for (const role of app.auth.roles) {
       const sourceRole = mapped.auth.roles.find((candidate) => candidate.id === role.id);
+      for (const grant of sourceRole?.servicePermissions ?? []) {
+        if (addedInstanceIds.has(grant.serviceId) && !role.servicePermissions?.some(current => current.serviceId === grant.serviceId)) {
+          (role.servicePermissions ??= []).push(grant);
+        }
+      }
       role.permissions.push(...(sourceRole?.permissions ?? []).filter((permission) =>
         addedInstanceIds.has(permission.serviceId) && !role.permissions.some((current) => current.serviceId === permission.serviceId && current.viewId === permission.viewId)
       ));
@@ -599,6 +604,10 @@ function clonePreviewApp(
     })) : undefined;
     auth.roles = auth.roles.map((role) => ({
       ...role,
+      ...(role.servicePermissions ? { servicePermissions: role.servicePermissions.flatMap(permission => {
+        const serviceId = mapId(permission.serviceId);
+        return serviceId ? [{ ...permission, serviceId }] : [];
+      }) } : {}),
       permissions: role.permissions.flatMap((permission) => {
         const serviceId = mapId(permission.serviceId);
         return serviceId ? [{ ...permission, serviceId }] : [];
@@ -834,7 +843,7 @@ export function collectAppServiceReferences(app: BetterPortalApp): Set<string> {
   if (app.auth) {
     ids.add(app.auth.serviceId);
     for (const target of Object.values(app.auth.redirects ?? {})) if (target) ids.add(target.serviceId);
-    for (const role of app.auth.roles) for (const permission of role.permissions) ids.add(permission.serviceId);
+    for (const role of app.auth.roles) for (const permission of [...role.permissions, ...(role.servicePermissions ?? [])]) ids.add(permission.serviceId);
   }
   return ids;
 }

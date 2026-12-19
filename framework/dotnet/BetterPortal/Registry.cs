@@ -52,10 +52,10 @@ public sealed class Operation
         var result = (Node)Json.Read(Json.Write(declaration))!;
         if (Handler.ResponseSchema is { } demoSchema)
             foreach (var scenario in ((List<object?>)result["demoScenarios"]!).Cast<Node>())
-                scenario["response"] = Contracts.Parse(demoSchema, scenario["response"]);
+                scenario["response"] = Permissions.Project(demoSchema, Contracts.Parse(demoSchema, scenario["response"]), null);
         foreach (var (source, target) in new[] { ("query", "querySchema"), ("headers", "headersSchema"), ("request", "bodySchema") })
             result[target] = Handler.Schemas.TryGetValue(source, out var schema) ? Export(schema) : new Node();
-        result["jsonResponseSchema"] = Handler.ResponseSchema is { } response ? Export(response) : new Node(); result["metadataResponseSchema"] = new Node();
+        result["jsonResponseSchema"] = Handler.ResponseSchema is { } response ? Permissions.Public(response) : new Node(); result["metadataResponseSchema"] = new Node();
         if (Handler.IsRaw) result["raw"] = true;
         if (Handler.StreamingMetadata is { } streaming) result["streaming"] = streaming;
         var html = Renderer.HtmlMetadata(Handler.Renderers, Handler.StreamRendererKeys);
@@ -167,6 +167,14 @@ public sealed class Registry
     {
         var result = (Node)Contracts.Parse("ManifestDeclarationSchema", declaration)!;
         var pluginId = (string)result["pluginId"]!;
+        var hooks = (List<object?>)result["webhooks"]!;
+        foreach (var hook in hooks.Cast<Node>()) hook["payloadSchema"] = Permissions.Public((Node)hook["payloadSchema"]!);
+        if (hooks.Count > 0 && !ClientContract.Items(result, "m2mRequests").Any(r => Equals(r["id"], "auth.users.check")))
+            ((List<object?>)result["m2mRequests"]!).Add(new Node {
+                ["id"] = "auth.users.check", ["contractId"] = "auth.users.check", ["version"] = "1.0.0",
+                ["title"] = "Auth users check", ["methods"] = new[] { "POST" }, ["permissions"] = new[] { "create" },
+                ["mode"] = "service", ["optional"] = true
+            });
         var local = Routes.SelectMany(route => route.Operations.Select(operation => (operation.Id, operation.Method))).ToHashSet();
         var views = new List<object?>(); var contracts = new List<object?>((List<object?>)result["apiContracts"]!);
         foreach (var route in Routes)

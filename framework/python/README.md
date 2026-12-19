@@ -1039,18 +1039,56 @@ counter, gauge, histogram and timer instruments. Instrument callbacks receive
 keys associated with credentials/payloads are removed and scalar values bounded;
 application-supplied log messages must themselves be safe for export.
 
-Managed services can publish manifest-declared webhooks with
-`await context.webhook(event_id, payload, idempotency_key=key)`. Background work
-uses `service.clients.scope(tenant_id, app_id).webhook(...)`. The active control-plane
-connection owns publication credentials; callers cannot choose a destination or
-replace the request's tenant/app. AnyVali validates the declared payload, the
-serialized request is limited to 1 MiB, and redirects are rejected. Publication
-returns the idempotency key on success. After publication starts, failures raise
-`betterportal.webhooks.WebhookError` (a `ClientError`) with `idempotency_key`;
-cancellation raises `WebhookCancelled` (an `asyncio.CancelledError`) with the same
-attribute. Reuse that key when retrying uncertain delivery. Persist an explicit
-key before publication when recovery must survive process termination; the
-publisher does not retry automatically.
+### Service-local webhooks
+
+Declare each event and its AnyVali payload schema in the service manifest.
+Use `await context.webhook(event_id, payload, idempotency_key=key)` in a handler
+or `await service.clients.scope(tenant_id, app_id).webhook(...)` in a background
+job. A successful call returns the publication key once local enqueue completes.
+After enqueue starts, `WebhookError` and `WebhookCancelled` expose
+`idempotency_key` for retries. Reuse a stable key for the same business event.
+
+```python
+import anyvali as av
+from betterportal import export, permission
+
+payload = av.object_({
+    "name": av.string(),
+    "balance": permission("clients.financials", av.number()),
+})
+declaration = {
+    "pluginId": "org.example.clients", "title": "Clients",
+    "description": "Client records", "version": "1.0.0",
+    "permissions": [{"id": "clients.financials", "title": "Balances",
+                     "description": "Read balances", "defaultRoles": []}],
+}
+declaration["webhooks"] = [
+    {"id": "client.changed", "title": "Client changed", "payloadSchema": export(payload)}
+]
+```
+
+The service validates required fields before filtering output. Protected fields
+are optional in public schemas and omitted for recipients without the grant.
+Use `context.can("clients.financials")` for additional handler logic.
+To select records, assign an async callback to `service.webhook_handlers[event_id]`.
+It receives tenant ID, app ID, owner ID or None, a frozen permission set and
+a copy of the validated payload. Return None to skip that recipient. The service
+validates and filters the result again. User subscriptions require an approved
+`auth.users.check` binding to the configured auth service. Access changes can take up
+to the provider's `maxAge` to take effect, capped at 30 minutes. Replacing the
+app configuration invalidates the cached check. Failed verification pauses
+delivery. A lost permission cancels pending callback-generated payloads that
+depended on the old grant set.
+
+The ASGI service accepts registration requests at `/.well-known/bp/webhooks/targets`
+and forwards registration changes to Config Manager. Local diagnostics at
+`targets/{id}/status` and `targets/{id}/deliveries` require the owner with a current
+`webhook` grant for that service or a matching management ticket. Status includes
+`enabled`, any `disabledReason`, pending count, last attempt and next attempt time.
+Delivery goes directly to public HTTPS receivers without redirects. The worker retries per target after 1, 5, 10, 15 and 30
+minutes, then 1, 6, 12 and 24 hours. Receivers must deduplicate by
+`X-BP-Webhook-Id`. See [production readiness](PRODUCTION_READINESS.md) for storage
+and clustering constraints.
 
 Developer resources are served publicly at `/.well-known/bp/resources` and
 `/.well-known/bp/resources/<id>`. The index omits content and adds relative URLs;

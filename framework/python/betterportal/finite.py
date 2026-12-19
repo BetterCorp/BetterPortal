@@ -6,6 +6,7 @@ from types import MappingProxyType
 from typing import Any, AsyncIterator, Awaitable, Callable, Generic, Iterable, Mapping, cast
 import anyvali as av
 
+from .permissions import public_fields
 from .contracts import export, parse
 from .generated_types import StreamErrorFrame, StreamShellContext
 from .handler import Body, Handler, HandlerContext, Headers, Params, Query, RequestContext
@@ -48,8 +49,8 @@ class FiniteHandler(Handler[Params, Query, Headers, Body, dict[str, Any]], Gener
         super().__init__(self.stream.response_schema, buffered, params=params, query=query, headers=headers, request=request, renderers=renderers)
 
     def streaming_metadata(self) -> dict[str, Any]:
-        return {"itemSchema": export(self.stream.item_schema),
-                **({"summarySchema": export(self.stream.summary_schema)} if self.stream.summary_schema is not None else {})}
+        return {"itemSchema": public_fields(export(self.stream.item_schema)),
+                **({"summarySchema": public_fields(export(self.stream.summary_schema))} if self.stream.summary_schema is not None else {})}
 
     def open_stream(self, context: RequestContext, values: Mapping[str, Any], *, sse: bool = False,
                     render_context: Callable[[str, Any, Any], RenderContext] | None = None) -> RawResponse:

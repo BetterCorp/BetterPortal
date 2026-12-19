@@ -37,8 +37,8 @@ public sealed class FiniteHandler<TParams, TQuery, THeaders, TBody, TItem, TSumm
     {
         get
         {
-            var value = new Node { ["itemSchema"] = Operation.Export(stream.ItemSchema) };
-            if (stream.SummarySchema is { } summary) value["summarySchema"] = Operation.Export(summary);
+            var value = new Node { ["itemSchema"] = Permissions.Public(stream.ItemSchema) };
+            if (stream.SummarySchema is { } summary) value["summarySchema"] = Permissions.Public(summary);
             return value;
         }
     }

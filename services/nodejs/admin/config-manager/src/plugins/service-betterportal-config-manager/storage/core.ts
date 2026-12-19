@@ -485,8 +485,12 @@ export abstract class BaseStorage implements PlatformConfigStore {
     seen("webhook target", config.webhooks.targets.map((target) => target.id));
     for (const target of config.webhooks.targets) {
       const tenant = tenantsById.get(target.tenantId);
-      if (!tenant || !tenant.active) {
+      if (!tenant || (target.enabled && !tenant.active)) {
         errors.push(`webhook target ${target.id} references missing or disabled tenant: ${target.tenantId}`);
+      }
+      if (target.enabled && (tenant?.webhooksEnabled === false
+        || (target.ownerId && (!target.appId || appsById.get(target.appId)?.userWebhooksEnabled === false)))) {
+        errors.push(`webhook target ${target.id} cannot be enabled under the current webhook policy`);
       }
       const serviceExists = tenant?.services.some(service => service.id === target.serviceId)
         || config.platformServices.some(service => service.id === target.serviceId)
@@ -644,7 +648,7 @@ export abstract class BaseStorage implements PlatformConfigStore {
         }
       }
       for (const role of app.auth?.roles ?? []) {
-        for (const grant of role.permissions) {
+        for (const grant of [...role.permissions, ...(role.servicePermissions ?? [])]) {
           if (!serviceIdsForApp.has(grant.serviceId)) {
             errors.push(`app ${app.id} role ${role.id} references unavailable service instance: ${grant.serviceId}`);
           }
@@ -800,13 +804,14 @@ export abstract class BaseStorage implements PlatformConfigStore {
       : [];
 
     const scopedTenant = this.scopeTenant(tenant, config);
+    const webhookApps = this.webhookApps(config, new Set([serviceId]));
 
     const apps: ScopedApp[] = config.apps
       .filter((a) => a.tenantId === tenantId)
       // Shell callers only see apps that selected this service instance as shell.
       .filter((a) => isShellCaller ? a.shell?.serviceId === serviceId : true)
       .map((a) => this.scopeApp(config, a, serviceKeys, isShellCaller, isAuthCaller))
-      .filter((a) => isShellCaller || a.routes.length > 0 || Object.keys(a.fragments).length > 0);
+      .filter((a) => isShellCaller || webhookApps.has(a.id) || a.routes.length > 0 || Object.keys(a.fragments).length > 0);
 
     const previewDeployment = (config.previewEnvironmentDeployments ?? []).find((deployment) =>
       deployment.services.some((binding) => binding.instanceId === service?.id)
@@ -827,6 +832,15 @@ export abstract class BaseStorage implements PlatformConfigStore {
     };
   }
 
+  // Pure event publishers can be installed without any mounted page or API.
+  private webhookApps(config: BetterPortalConfig, ids: Set<string>) {
+    return new Set([
+      ...(config.webhooks?.targets ?? []).filter(item => ids.has(item.serviceId)).map(item => item.appId),
+      ...config.m2m.bindings.filter(item => item.enabled && ids.has(item.sourceServiceId)
+        && item.contractId === "auth.users.check").map(item => item.appId)
+    ]);
+  }
+
   private scopeForPlatformService(
     config: BetterPortalConfig,
     serviceId: string,
@@ -835,6 +849,8 @@ export abstract class BaseStorage implements PlatformConfigStore {
   ): ScopedServiceConfig {
     const tenants: ScopedTenant[] = [];
     const apps: ScopedApp[] = [];
+    const webhookApps = this.webhookApps(config, new Set([serviceId, ...config.sharedServiceActivations
+      .filter(item => item.enabled && item.sharedServiceId === serviceId).map(item => item.id)]));
 
     for (const tenant of config.tenants) {
       if (!tenant.active) continue;
@@ -881,7 +897,7 @@ export abstract class BaseStorage implements PlatformConfigStore {
           .filter((a) => activations.some((activation) => !activation.appId || activation.appId === a.id))
           .filter((a) => isShellCaller ? (a.shell?.serviceId ? activationIds.has(a.shell.serviceId) : false) : true)
           .map((a) => this.scopeApp(config, a, [sharedService.id, ...activationIds], isShellCaller, isAuthCaller))
-          .filter((a) => isShellCaller || a.routes.length > 0 || Object.keys(a.fragments).length > 0);
+          .filter((a) => isShellCaller || webhookApps.has(a.id) || a.routes.length > 0 || Object.keys(a.fragments).length > 0);
         apps.push(...tenantApps);
         continue;
       }
@@ -901,7 +917,7 @@ export abstract class BaseStorage implements PlatformConfigStore {
       const tenantApps = config.apps
         .filter((a) => a.tenantId === tenant.id)
         .map((a) => this.scopeApp(config, a, serviceKeys, false, isAuthCaller))
-        .filter((a) => a.routes.length > 0 || Object.keys(a.fragments).length > 0);
+        .filter((a) => webhookApps.has(a.id) || a.routes.length > 0 || Object.keys(a.fragments).length > 0);
 
       apps.push(...tenantApps);
     }
@@ -934,6 +950,8 @@ export abstract class BaseStorage implements PlatformConfigStore {
       binding.enabled
       && config.tenants.some((tenant) => tenant.active && tenant.id === binding.tenantId)
       && (!binding.appId || config.apps.some((app) => app.id === binding.appId && app.tenantId === binding.tenantId))
+      && (!binding.contractId.startsWith("auth.users.") || (binding.mode === "service" && config.apps.some(app =>
+        app.id === binding.appId && app.tenantId === binding.tenantId && app.auth?.serviceId === binding.targetServiceId)))
       && Boolean(this.resolveM2MService(config, binding.sourceServiceId))
       && Boolean(this.resolveM2MService(config, binding.targetServiceId))
       && (localServiceIds.has(binding.sourceServiceId) || localServiceIds.has(binding.targetServiceId))
@@ -944,6 +962,19 @@ export abstract class BaseStorage implements PlatformConfigStore {
     const services = [...relatedServiceIds]
       .map((id) => this.resolveM2MService(config, id))
       .filter((service): service is NonNullable<typeof service> => Boolean(service));
+    const tenants = new Set(scoped.tenants.map(tenant => tenant.id));
+    const apps = new Map(scoped.apps.map(app => [app.id, app]));
+    const publishers = new Map<string, Set<string>>();
+    const webhookTargets = (config.webhooks?.targets ?? []).filter(target => {
+      if (!registered?.enabled || !localServiceIds.has(target.serviceId) || !tenants.has(target.tenantId)) return false;
+      const app = target.appId && apps.get(target.appId);
+      if (target.appId && (!app || app.tenantId !== target.tenantId)) return false;
+      if (target.ownerId && (!app || !app.auth?.serviceId || app.auth.serviceId !== target.ownerAuthServiceId)) return false;
+      const key = target.tenantId + "/" + (target.appId ?? "");
+      if (!publishers.has(key)) publishers.set(key, getAvailableServiceInstanceIdsForApp(config,
+        { tenantId: target.tenantId, id: target.appId ?? "" }));
+      return publishers.get(key)!.has(target.serviceId);
+    });
     const m2m: ScopedM2MConfig = {
       localServiceIds: [...localServiceIds],
       services,
@@ -952,6 +983,8 @@ export abstract class BaseStorage implements PlatformConfigStore {
     };
     return {
       ...scoped,
+      // Credentials belong only to this concrete publisher, never a sibling with the same plugin ID.
+      webhookTargets,
       ...(registered ? {
         serviceIdentity: {
           id: serviceId,
@@ -1068,6 +1101,7 @@ export abstract class BaseStorage implements PlatformConfigStore {
       slug: tenant.slug,
       title: tenant.title,
       active: tenant.active,
+      webhooksEnabled: tenant.webhooksEnabled,
       defaultRoleEnabled: tenant.defaultRoleEnabled,
       branding: tenant.branding,
       // apiKeyHash redacted - services know their own key, others have no need.
@@ -1168,6 +1202,7 @@ export abstract class BaseStorage implements PlatformConfigStore {
       slug: app.slug,
       title: app.title,
       hostnames: app.hostnames,
+      userWebhooksEnabled: app.userWebhooksEnabled,
       defaultRoleEnabled: resolveDefaultUserRoleEnabled(app, tenant),
       originOverrides: app.originOverrides,
       refererOverrides: app.refererOverrides,

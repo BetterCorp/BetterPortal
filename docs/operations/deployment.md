@@ -175,7 +175,7 @@ Persistent data lives in named volumes:
 - `bp-postgres`: PostgreSQL data.
 - `bp-registry`: BSB registry packages and immutable BetterPortal contracts.
 - `bp-plugins`: shared BSB plugin package cache.
-- `bp-config-manager`: platform config, CP signing keys, webhook delivery state.
+- `bp-config-manager`: platform config, CP signing keys and webhook registrations.
 - service data volumes: bootstrap/install state, last scoped config snapshot, and service-specific stores such as auth signing keys/users. Point BP state and service-specific stores at `/data/...` in the relevant service JSON.
 
 ## Operational checks
@@ -197,3 +197,15 @@ Setup mode is different: a not-yet-adopted service may report healthy for bootst
 Live anonymous health probes return only `{ "ok": true }` or `{ "ok": false }`. Additional diagnostics, including the service version, require a valid access token from the configured admin tenant's management app in the `Authorization: Bearer ...` header. Config manager also uses the normal management Origin/Referer to resolve that app. Setup-mode diagnostics remain public so config manager can discover services that need installation or reconnect. Responses are never cacheable; invalid credentials fall back to the minimal public result.
 
 The example pins the config-vault, OpenTelemetry and Axiom BSB plugins to `9.7.4`, matching the Node service/framework BSB baseline. The watcher installs the versioned config-vault selector; `BSB_CONFIG_PLUGIN_PACKAGE` identifies its npm package as `@bsb/config-vault`. AnyVali is `1.1.6` across npm, Python and .NET. Update these selectors along with dependency manifests when upgrading BSB.
+
+## Webhook storage and upgrades
+
+Before upgrading from 11.0, stop producers and drain the old Config Manager delivery queue. Back up the configuration and old delivery state. Old jobs are not imported or replayed. Upgrade Config Manager, auth services and publishers together. Review existing ownerless targets as administrator-managed registrations. Verify the event schemas, destination and minimum grants before resuming production. Approve the service-mode user check binding for each participating app and send a test from the publisher.
+
+For user subscriptions, configure the selected auth service for background checks. WorkOS requires an organization ID and the standard roles claim. Authress requires a directory API key, HTTPS, a configured `activeUserGroup` and the standard subject claim. Unavailable verification prevents delivery. The publisher may reuse a positive check for up to 30 minutes. Use the tenant or app switch to disable existing subscriptions through configuration sync.
+
+Use a durable, private volume per publisher. Protect the volume and backups as sensitive data. Pending files contain filtered payloads. Treat the scoped configuration cache as sensitive too because it contains signing secrets. In BSB set `betterportal.webhookDirectory` explicitly. Its default is the `deliveries` directory beside the scoped configuration cache. No publisher database or BSB event bus is required.
+
+For Swarm, mount the same queue directory on every replica of that publisher. Use the same SDK and compatible versions, synchronized clocks and a filesystem with coherent locking, atomic creation and rename across nodes. Test failover on the actual volume. Separate local volumes cannot coordinate claims. Use one worker replica if the volume cannot support coordination. A crash after an HTTP send can lead to redelivery. Receivers must deduplicate stable delivery IDs.
+
+Keep each replica's BSB configuration cache separate. It stores a routing index and immutable tenant, app and event sections. The service checks sections on restart and loads decoded data on demand. The default eviction limits are five idle minutes and 16 MiB of serialized section data. Tune `betterportal.scopedConfigIdleMs` and `betterportal.scopedConfigMaxBytes`. Sync still transfers a full snapshot on changes. Persist the bootstrap identity separately.

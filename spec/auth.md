@@ -161,3 +161,15 @@ The [capability ledger](../framework/conformance/CAPABILITIES.md) records
 implementation and acceptance ownership. Compatibility must not preserve known
 validation defects. AnyVali import must retain sensitive metadata and ciphertext
 tampering must fail before encrypted configuration is enabled.
+
+## Named service grants and user verification
+
+An app role may include `servicePermissions: [{ serviceId, permissions: ["webhook", "client.finance"] }]`. BP resolves the union of matching role grants for one installed service or activation. These grants are independent of route method requirements. A matching role on a different installation conveys no rights here.
+
+Every built-in auth service exposes `POST /.well-known/bp/auth/users/check` under service-mode contract `auth.users.check` version `1.0.0`. A webhook publisher requests this binding. An operator must approve it for the app. Require the selected auth service as audience and verified tenant, app and service caller claims. Never accept scope from the body or a user or delegated token in place of service authorization.
+
+Supply exactly one of `{"userId":"subject"}` and `{"userIds":["subject","other"]}` with one to 50 IDs. A single response contains `active`, `permissions` for the calling installation and optional `maxAge` in seconds. A batch returns `{"users":[...]}` in request order. An unknown or inactive user MUST yield `active: false` and `permissions: []`, even when a default role exists. Provider failures cannot grant access. A missing app auth service needs no network call.
+
+Use the requester's monotonic clock. Cache positive authorization for at most 1800 seconds, negative results for at most 60 seconds, and honor shorter maximum ages. A provider-side change may take this long to become visible. Invalidate cached grants when the relevant configuration or binding changes. A background refresh must never extend an expired result on failure.
+
+The separate `auth.users.profile`, `auth.users.metadata` and `auth.users.search` contracts require their own approved service bindings where supported. The check contract discloses no profile details.

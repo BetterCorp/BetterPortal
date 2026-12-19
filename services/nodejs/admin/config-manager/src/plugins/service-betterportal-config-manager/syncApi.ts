@@ -25,6 +25,7 @@ import type {
   OperationDependency,
   RenderMode,
   ViewDemoScenario,
+  ViewPermissionDefinition,
   WebhookEventDescriptor
 } from "@betterportal/framework";
 import { AuthProviderRuntimeMetadataSchema, DeveloperResourceSchema, ServiceManifestCacheEntrySchema, ShellManifestSchema, ViewDemoScenarioSchema, deriveKeyId, eventObservability, jsonResponse, readBoundedJsonBody, toPublishedJsonSchemaDocument, uuidv7 } from "@betterportal/framework";
@@ -141,6 +142,7 @@ export interface CachedManifest {
   viewIndex: Record<string, CachedManifestView>;
   configSchemas: ConfigSchemaDescriptor[];
   webhooks: WebhookEventDescriptor[];
+  permissions?: ViewPermissionDefinition[];
   fetchedAt: number;
 }
 
@@ -347,6 +349,7 @@ function normalizeManifest(input: {
   capabilities?: string[];
   configSchemas?: ConfigSchemaDescriptor[];
   webhooks?: WebhookEventDescriptor[];
+  permissions?: ViewPermissionDefinition[];
   apiContracts?: ApiContractDescriptor[];
   m2mRequests?: M2MRequestDescriptor[];
   developerResources?: DeveloperResource[];
@@ -416,6 +419,7 @@ function normalizeManifest(input: {
     viewIndex: normalizedViews,
     configSchemas: Array.isArray(input.configSchemas) ? input.configSchemas : [],
     webhooks: Array.isArray(input.webhooks) ? input.webhooks : [],
+    permissions: Array.isArray(input.permissions) ? input.permissions : [],
     fetchedAt: typeof input.fetchedAt === "number"
       ? input.fetchedAt
       : typeof input.fetchedAt === "string" && Number.isFinite(Date.parse(input.fetchedAt))
@@ -434,6 +438,7 @@ export async function reconcileServiceRegistry(
     capabilities?: string[];
     configSchemas?: ConfigSchemaDescriptor[];
     webhooks?: WebhookEventDescriptor[];
+    permissions?: ViewPermissionDefinition[];
     apiContracts?: ApiContractDescriptor[];
     m2mRequests?: M2MRequestDescriptor[];
     developerResources?: DeveloperResource[];
@@ -874,6 +879,7 @@ export function registerSyncEndpoint(
         capabilities?: string[];
         configSchemas?: ConfigSchemaDescriptor[];
         webhooks?: WebhookEventDescriptor[];
+        permissions?: ViewPermissionDefinition[];
         apiContracts?: ApiContractDescriptor[];
         m2mRequests?: M2MRequestDescriptor[];
         developerResources?: DeveloperResource[];
@@ -905,6 +911,7 @@ export function registerSyncEndpoint(
           shell: body.shell,
           viewIndex: body.viewIndex,
           configSchemas: body.configSchemas,
+          permissions: body.permissions,
           webhooks: body.webhooks
         });
       }

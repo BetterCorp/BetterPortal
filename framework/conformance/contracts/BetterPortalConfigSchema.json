@@ -249,6 +249,12 @@
         "items": {
           "kind": "object",
           "properties": {
+            "webhooksEnabled": {
+              "kind": "optional",
+              "inner": {
+                "kind": "bool"
+              }
+            },
             "id": {
               "kind": "string",
               "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
@@ -520,6 +526,12 @@
         "items": {
           "kind": "object",
           "properties": {
+            "userWebhooksEnabled": {
+              "kind": "optional",
+              "inner": {
+                "kind": "bool"
+              }
+            },
             "id": {
               "kind": "string",
               "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
@@ -5134,6 +5146,33 @@
                             "kind": "string"
                           }
                         },
+                        "servicePermissions": {
+                          "kind": "optional",
+                          "inner": {
+                            "kind": "array",
+                            "items": {
+                              "kind": "object",
+                              "properties": {
+                                "serviceId": {
+                                  "kind": "string",
+                                  "minLength": 1
+                                },
+                                "permissions": {
+                                  "kind": "array",
+                                  "items": {
+                                    "kind": "string",
+                                    "minLength": 1
+                                  }
+                                }
+                              },
+                              "required": [
+                                "serviceId",
+                                "permissions"
+                              ],
+                              "unknownKeys": "strip"
+                            }
+                          }
+                        },
                         "permissions": {
                           "kind": "array",
                           "items": {
@@ -6108,6 +6147,44 @@
               },
               "default": []
             },
+            "permissions": {
+              "kind": "optional",
+              "inner": {
+                "kind": "array",
+                "items": {
+                  "kind": "object",
+                  "properties": {
+                    "id": {
+                      "kind": "string",
+                      "minLength": 1
+                    },
+                    "title": {
+                      "kind": "string",
+                      "minLength": 1
+                    },
+                    "description": {
+                      "kind": "string",
+                      "minLength": 1
+                    },
+                    "defaultRoles": {
+                      "kind": "array",
+                      "items": {
+                        "kind": "string",
+                        "minLength": 1
+                      },
+                      "default": []
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "description",
+                    "defaultRoles"
+                  ],
+                  "unknownKeys": "strip"
+                }
+              }
+            },
             "webhooks": {
               "kind": "array",
               "items": {
@@ -6125,6 +6202,16 @@
                     "kind": "optional",
                     "inner": {
                       "kind": "string"
+                    }
+                  },
+                  "permissions": {
+                    "kind": "optional",
+                    "inner": {
+                      "kind": "array",
+                      "items": {
+                        "kind": "string",
+                        "minLength": 1
+                      }
                     }
                   },
                   "payloadSchema": {
@@ -8075,6 +8162,44 @@
             "items": {
               "kind": "object",
               "properties": {
+                "ownerId": {
+                  "kind": "optional",
+                  "inner": {
+                    "kind": "string",
+                    "minLength": 1
+                  }
+                },
+                "ownerAuthServiceId": {
+                  "kind": "optional",
+                  "inner": {
+                    "kind": "string",
+                    "minLength": 1
+                  }
+                },
+                "permissions": {
+                  "kind": "optional",
+                  "inner": {
+                    "kind": "array",
+                    "items": {
+                      "kind": "string",
+                      "minLength": 1
+                    }
+                  }
+                },
+                "revision": {
+                  "kind": "optional",
+                  "inner": {
+                    "kind": "string",
+                    "minLength": 1
+                  }
+                },
+                "disabledReason": {
+                  "kind": "optional",
+                  "inner": {
+                    "kind": "string",
+                    "minLength": 1
+                  }
+                },
                 "id": {
                   "kind": "string",
                   "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"

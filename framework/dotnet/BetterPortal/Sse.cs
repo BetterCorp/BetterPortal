@@ -178,7 +178,7 @@ public sealed class SseRoute<TInput, TEvent, TContext>(string viewId, Schema inp
             SseItem<string> message;
             try
             {
-                var data = render is null ? EventData(value) : await render(value, cancellation).AsTask().WaitAsync(cancellation);
+                var data = render is null ? EventData(Permissions.Project(EventSchema, value, context as IPermissionContext)) : await render(value, cancellation).AsTask().WaitAsync(cancellation);
                 if (new UTF8Encoding(false, true).GetByteCount(data) > maxPayloadBytes) throw new ArgumentException("SSE data byte limit exceeded");
                 message = new(data, eventType);
             }
@@ -187,7 +187,7 @@ public sealed class SseRoute<TInput, TEvent, TContext>(string viewId, Schema inp
             yield return message;
         }
     }
-    private static string EventData(TEvent value)
+    private static string EventData(object? value)
     {
         // Generated unions and object-typed contracts can wrap strings in JsonElement.
         var encoded = System.Text.Json.JsonSerializer.SerializeToElement(value, Json.Options);
@@ -203,6 +203,7 @@ public sealed class SseRoute<TInput, TEvent, TContext>(string viewId, Schema inp
                 if (data.Length > route.maxPayloadBytes) throw new ArgumentException("Event payload byte limit exceeded");
                 var input = Contracts.Parse<TInput>(route.InputSchema, Json.Read(new UTF8Encoding(false, true).GetString(data.Span)));
                 var result = Contracts.Parse<TEvent>(route.EventSchema, await route.map(input, context, cancellation).AsTask().WaitAsync(cancellation));
+                result = Permissions.ProjectTyped(route.EventSchema, result, context as IPermissionContext);
                 route.Encode(result);
                 yield return result;
             }

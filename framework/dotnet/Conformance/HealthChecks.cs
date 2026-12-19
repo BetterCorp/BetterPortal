@@ -55,9 +55,78 @@ internal static class HealthChecks
         ["tenantId"] = Tenant, ["appId"] = App, ["roles"] = Array.Empty<string>(), ["jti"] = Guid.NewGuid().ToString(),
         ["iat"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(), ["exp"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 600, ["tokenType"] = "access"
     };
+    private static async Task WebhookAccess()
+    {
+        var path = Directory.CreateTempSubdirectory("bp-webhook-mgmt-");
+        try
+        {
+            var key = KeyPair.Generate();
+            var serviceId = Guid.CreateVersion7().ToString();
+            var targetId = Guid.CreateVersion7().ToString();
+            var createdAt = DateTime.UtcNow.ToString("O");
+            await using var control = Host();
+            control.MapGet("/jwks", () => Results.Json(new { keys = new[] { key.PublicJwk() } }));
+            control.MapGet("/.well-known/bp/manage/webhooks/targets", (HttpContext ctx) =>
+                ctx.Request.Query["appId"] == App && ctx.Request.Query["serviceId"] == serviceId && ctx.Request.Headers.Authorization.Count == 1
+                    ? Results.Json(Array.Empty<object>()) : Results.BadRequest());
+            await control.StartAsync();
+            var origin = Address(control);
+            var snapshot = Copy(Snapshot(origin + "/jwks"));
+            snapshot["serviceIdentity"] = new { id = serviceId };
+            First(snapshot, "tenants")["services"] = new[] { new { id = serviceId, createdAt, hostname = "https://clients.example.test" } };
+            ((Node)First(snapshot, "apps")["auth"]!)["roles"] = new[] { new { id = "member", title = "Member",
+                servicePermissions = new[] { new { serviceId, permissions = new[] { "webhook" } } } } };
+            snapshot["webhookTargets"] = new[] { new { id = targetId, serviceId, tenantId = Tenant, appId = App,
+                ownerId = "member", ownerAuthServiceId = Other, createdAt, enabled = false,
+                eventId = "changed", url = "https://sink.example.test", secret = "sample-signing-value" } };
+            var declaration = new BetterPortal.Generated.ManifestDeclarationInput {
+                PluginId = "org.example.clients", Title = "Clients", Description = "Client events", Version = "1.0.0" };
+            await using var service = new Service(new Registry([]), declaration, new ScopedConfig(snapshot),
+                configApi: new ConfigApi(issuer: origin, jwksUri: origin + "/jwks"));
+            await using var host = Host();
+            host.MapBetterPortal(service, webhooks: service.OpenWebhooks(path.FullName));
+            await host.StartAsync();
+            using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { BaseAddress = new Uri(Address(host)) };
+            string Owner(string id)
+            {
+                var claims = Claims();
+                claims["sub"] = id;
+                claims["roles"] = new[] { "member" };
+                return "Bearer " + Tokens.Sign(key, claims, TokenPurpose.Access);
+            }
+            string Ticket(string bindingId, string action) => Tokens.Sign(key, new Node {
+                ["iss"] = origin, ["aud"] = Tokens.ConfigTicketAudience, ["sub"] = "operator", ["realm"] = "control-plane",
+                ["tenantId"] = Tenant, ["serviceId"] = serviceId, ["bindingId"] = bindingId, ["actions"] = new[] { action },
+                ["jti"] = Guid.CreateVersion7().ToString(), ["iat"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                ["exp"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 60
+            }, TokenPurpose.ConfigTicket);
+            async Task Probe(int status, string? user = null, string? ticket = null, bool list = false)
+            {
+                var route = "/.well-known/bp/webhooks/targets" + (list ? "" : "/" + targetId + "/status") + "?appId=" + App;
+                using var request = new HttpRequestMessage(HttpMethod.Get, route);
+                if (ticket is not null) request.Headers.Add("X-BP-Webhook-Ticket", ticket);
+                if (user is not null) request.Headers.Add("Authorization", Owner(user));
+                using var response = await client.SendAsync(request);
+                var body = await response.Content.ReadAsStringAsync();
+                Require((int)response.StatusCode == status && response.Headers.CacheControl?.NoStore == true &&
+                    !body.Contains("sample-signing-value"), $"Unexpected webhook management response {response.StatusCode} for expected {status}");
+            }
+            await Probe(401);
+            await Probe(404, "different");
+            await Probe(200, "member");
+            await Probe(200, "member", list: true);
+            await Probe(403, ticket: Ticket(targetId, "webhook.test"));
+            await Probe(403, ticket: Ticket(Other, "webhook.read"));
+            await Probe(200, ticket: Ticket(targetId, "webhook.read"));
+            await Probe(404, ticket: Ticket(targetId, "webhook.read"), list: true);
+        }
+        finally { path.Delete(true); }
+    }
+
     /// <summary>Exercise health authorization, wire policy and lifecycle races against real ASP.NET and JWKS servers.</summary>
     internal static async Task Run()
     {
+        await WebhookAccess();
         var key = KeyPair.Generate(); var requests = 0; Gate? gate = null;
         await using var peer = Host();
         peer.MapGet("/jwks", async (HttpContext context) =>

@@ -38,8 +38,14 @@ public sealed class ResponseState
 
 /// <summary>Hosting supplies an already resolved scope and verified caller.</summary>
 public sealed record RequestContext(ScopedContext Scope, AuthorizedCaller Caller, string Method, string Path,
-    IReadOnlyDictionary<string, object?>? Config = null, Generated.MultipartRequest? Multipart = null)
+    IReadOnlyDictionary<string, object?>? Config = null, Generated.MultipartRequest? Multipart = null) : IPermissionContext
 {
+    internal IReadOnlySet<string> Grants { get; init; } = new HashSet<string>();
+    public bool Can(string permission) => Grants.Contains(permission);
+    public void RequirePermission(string permission)
+    {
+        if (!Can(permission)) throw new RequestException(403, "Permission required");
+    }
     public ResponseState Response { get; init; } = new();
     public Urls Urls { get; init; } = new(Scope, null, null, Path);
     internal RequestClients? ClientContext { get; init; }
@@ -50,8 +56,10 @@ public sealed record RequestContext(ScopedContext Scope, AuthorizedCaller Caller
 }
 
 public sealed record HandlerContext<TParams, TQuery, THeaders, TBody>(RequestContext RequestContext,
-    TParams Params, TQuery Query, THeaders Headers, TBody Request, CancellationToken Cancellation)
+    TParams Params, TQuery Query, THeaders Headers, TBody Request, CancellationToken Cancellation) : IPermissionContext
 {
+    public bool Can(string permission) => RequestContext.Can(permission);
+    public void RequirePermission(string permission) => RequestContext.RequirePermission(permission);
     public void RequireElevation(Dictionary<string, object?> requirement) {
         if (RequestContext.Caller.Mode == "service") throw new RequestException(403, "Human authentication required");
         try { Elevation.Require(RequestContext.Caller.User, requirement); }
@@ -137,10 +145,10 @@ public sealed class Handler<TParams, TQuery, THeaders, TBody, TResult> : Handler
         catch (ValidationError error) { throw new HandlerOutputException(error); }
     }
     public async ValueTask<TResult> Invoke(RequestContext context, IReadOnlyDictionary<string, object?> values, CancellationToken cancellation = default) =>
-        (await Execute(context, values, cancellation)).Value;
+        Permissions.ProjectTyped(ResponseSchema, (await Execute(context, values, cancellation)).Value, context);
     internal override async ValueTask<Invocation> ExecuteBoxed(RequestContext context, IReadOnlyDictionary<string, object?> values, CancellationToken cancellation)
     {
         var result = await Execute(context, values, cancellation);
-        return new(result.Value, result.Prepared.Params, result.Prepared.Query);
+        return new(Permissions.Project(ResponseSchema, result.Value, context), result.Prepared.Params, result.Prepared.Query);
     }
 }

@@ -9,6 +9,7 @@ public sealed class ConfigApi : IAsyncDisposable
 {
     public ServiceSettings? Settings { get; }
     private readonly string? issuer;
+    internal string? Issuer => issuer;
     private readonly JwksClient? keys;
     private readonly string? devToken;
     private readonly Node options;

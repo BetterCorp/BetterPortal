@@ -1,4 +1,5 @@
 import { editAppRows, readAppEditor, readAppPage, readRequestConfig, readCacheData, readDirectory, readTenantPage } from "../src/plugins/service-betterportal-config-manager/appQueries.js";
+import { disableWebhookTargets } from "../src/plugins/service-betterportal-config-manager/webhooks.js";
 import { deleteApp, deleteTenant } from "../src/plugins/service-betterportal-config-manager/tenantManagement.js";
 import { setConfigManagerRouteContext } from "../src/plugins/service-betterportal-config-manager/routeContext.js";
 import assert from "node:assert/strict";
@@ -1384,4 +1385,41 @@ pgTest("metadata snapshots exclude unrelated manifest bodies and preserve concur
   const persisted = await writer.loadConfig();
   assert.equal(persisted.manifestCache.length, config.manifestCache.length);
   assert.equal(persisted.manifestCache.find(entry => entry.serviceId === config.tenants[1].services[0].id)!.title, "Concurrent manifest");
+});
+
+pgTest("service grants round-trip and scoped sync sends targets only to the publisher", async t => {
+  const config = fixture();
+  const tenant = config.tenants[0];
+  const app = config.apps[0];
+  const [publisher, sibling] = tenant.services;
+  tenant.webhooksEnabled = true;
+  app.userWebhooksEnabled = true;
+  app.defaultRoleEnabled = false;
+  app.auth!.roles.push({ id: "subscriber", title: "Subscriber", permissions: [],
+    servicePermissions: [{ serviceId: publisher.id, permissions: ["webhook", "client.read"] }] });
+  config.webhooks.targets.push({
+    id: uuidv7(), tenantId: tenant.id, appId: app.id, serviceId: publisher.id, ownerId: "user", ownerAuthServiceId: app.auth!.serviceId, revision: uuidv7(),
+    eventId: "created", permissions: ["client.read"], enabled: true, secret: "test-only", url: "https://receiver.example",
+    createdAt: new Date().toISOString(), maxAttempts: 10
+  });
+  const { makeStore } = await database(t, config);
+  const store = makeStore();
+  const sync = (id: string) => store.getScopedConfig(id, "tenant", tenant.id);
+  const own = await sync(publisher.id);
+  assert.deepEqual(own.webhookTargets, config.webhooks.targets);
+  assert.equal(own.tenants[0].webhooksEnabled, true);
+  assert.equal(own.apps[0].userWebhooksEnabled, true);
+  assert.deepEqual(own.apps[0].auth?.roles, app.auth?.roles);
+  assert.deepEqual((await sync(sibling.id)).webhookTargets, []);
+  const next = await store.loadConfig();
+  next.apps[0].auth!.roles[0].servicePermissions![0].permissions = ["webhook"];
+  await store.saveConfig(next);
+  assert.deepEqual((await sync(publisher.id)).apps[0].auth?.roles, next.apps[0].auth?.roles);
+  const inactive = await store.loadConfig();
+  inactive.tenants[0].active = false;
+  disableWebhookTargets(inactive, tenant.id);
+  await store.saveConfig(inactive);
+  const disabled = (await store.loadConfig()).webhooks.targets[0];
+  assert.equal(disabled.enabled, false);
+  assert.notEqual(disabled.revision, config.webhooks.targets[0].revision);
 });

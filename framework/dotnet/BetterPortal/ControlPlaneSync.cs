@@ -48,6 +48,7 @@ public sealed class ControlPlaneSync : IAsyncDisposable
     {
         var value = (Node)Contracts.Parse("PluginManifestSchema", manifest)!;
         var result = new[] { "title", "capabilities", "configSchemas", "webhooks", "apiContracts", "m2mRequests", "developerResources" }.ToDictionary(key => key, key => value[key]);
+        if (value.GetValueOrDefault("permissions") is List<object?> { Count: > 0 } permissions) result["permissions"] = permissions;
         var views = new Node(); result["manifestVersion"] = value["version"]; result["viewIndex"] = views;
         if (value.TryGetValue("shell", out var shell)) result["shell"] = shell;
         if (authProvider is not null) result["authProvider"] = authProvider;

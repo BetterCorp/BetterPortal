@@ -67,3 +67,52 @@ test("Bootstrap theme Configure uses the ticketed configuration client", () => {
     assert.doesNotMatch(html, /hx-get="https:\/\/theme\.example\/\.well-known\/bp\/config\/ui\?/);
   }
 });
+
+test("webhook history uses only a short-lived target ticket at the publisher", async t => {
+  const browser = await chromium.launch({ headless: true }); t.after(() => browser.close());
+  const page = await browser.newPage();
+  const data = ResponseSchema.parse({
+    title: "Services", services: [], tenants: [{ id: "tenant", title: "Tenant" }],
+    apps: [{ id: "app", tenantId: "tenant", title: "App" }],
+    adminApiBase: "/.well-known/bp/admin", serviceBaseUrl: "https://manager.test"
+  });
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.addInitScript(`
+    window.BetterPortalAuth = { fetch: (url, options) => {
+      const headers = new Headers(options.headers);
+      headers.set("Authorization", "Bearer management-test");
+      return fetch(url, { ...options, headers });
+    } };
+  `);
+  const target = { id: "one", tenantId: "tenant", appId: "app", serviceId: "service", url: "https://target.example", enabled: true, eventId: "changed" };
+  await page.route("https://manager.test/**", route => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    if (path === "/services") return route.fulfill({ contentType: "text/html", body: "<!doctype html>" + toHtmlString(render(data)) });
+    assert.equal(req.headers().authorization, "Bearer management-test");
+    if (path.endsWith("/settings")) return route.fulfill({ json: [{ id: "tenant", enabled: true, apps: [{ id: "app", title: "App", enabled: true }] }] });
+    if (path.endsWith("/targets")) return route.fulfill({ json: [target] });
+    if (path.endsWith("/ticket")) {
+      assert.deepEqual(req.postDataJSON(), { action: "webhook.read" });
+      return route.fulfill({ json: { ticket: "read-only", origin: "https://publisher.test" } });
+    }
+    return route.fulfill({ json: [] });
+  });
+  await page.route("https://publisher.test/**", route => {
+    const req = route.request();
+    const headers = { "access-control-allow-origin": "https://manager.test", "access-control-allow-headers": "x-bp-webhook-ticket" };
+    if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    assert.equal(req.headers().authorization, undefined);
+    assert.equal(req.headers()["x-bp-webhook-ticket"], "read-only");
+    assert.equal(new URL(req.url()).pathname, "/.well-known/bp/webhooks/targets/one/deliveries");
+    return route.fulfill({ json: [{ status: "delivered" }], headers });
+  });
+  await page.goto("https://manager.test/services");
+  await page.locator("[data-bp-webhooks] summary").click();
+  await page.locator("[data-bp-webhooks]").getByText("History", { exact: true }).click({ timeout: 5000 }).catch(async error => {
+    throw new Error(JSON.stringify({ errors, message: await page.locator("[data-bp-webhooks]").textContent() }), { cause: error });
+  });
+  await page.locator("[data-bp-webhooks] pre").filter({ hasText: "delivered" }).waitFor({ timeout: 5000 });
+  assert.deepEqual(errors, []);
+});

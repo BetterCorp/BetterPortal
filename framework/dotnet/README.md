@@ -879,6 +879,88 @@ without writing files. Neither command requires Node or BSB. AnyVali 1.1.2 resol
 Python's coercion-export gap, so empty and from-string configurations survive export
 and reimport.
 
+## Named permissions and service webhooks
+
+Declare custom permissions on the service manifest. Assign them to app roles
+under `servicePermissions` for the installed service ID. Use `context.Can(key)`
+in a handler or renderer and `context.RequirePermission(key)` in a handler.
+`Permissions.Permission(key, schema)` guards an object property in a response,
+stream item or webhook. The producer still supplies required fields. The public
+schema allows omission, and the service removes fields the recipient cannot read.
+Use an optional field on the consumer's CLR type if it can be redacted.
+
+The following example declares a guarded event and emits it into an empty
+subscription list. Replace the sample snapshot with managed sync and use a
+persistent private directory in production.
+
+```csharp
+using AnyVali;
+using BetterPortal;
+using BetterPortal.Generated;
+
+var payloadSchema = V.Object(new() {
+    ["id"] = V.String(),
+    ["email"] = Permissions.Permission("clients.email", V.String())
+});
+var declaration = Contracts.Parse<ManifestDeclarationInput>("ManifestDeclarationSchema", new {
+    pluginId = "org.example.clients", version = "1.0.0", title = "Clients", description = "Client events",
+    permissions = new[] { new { id = "clients.email", title = "Client email", description = "Read client email addresses" } },
+    webhooks = new[] { new { id = "client.changed", title = "Client changed", payloadSchema = V.Export(payloadSchema) } }
+});
+var tenantId = Guid.CreateVersion7().ToString();
+var appId = Guid.CreateVersion7().ToString();
+var serviceId = Guid.CreateVersion7().ToString();
+var snapshot = new ScopedConfig(new {
+    serviceIdentity = new { id = serviceId },
+    tenants = new[] { new { id = tenantId, slug = "tenant", title = "Tenant", services = new[] {
+        new { id = serviceId, hostname = "https://clients.example.test", createdAt = DateTime.UtcNow.ToString("O") }
+    } } },
+    apps = new[] { new { id = appId, tenantId, slug = "app", title = "App", hostnames = new[] { "example.test" } } },
+    managementOrigins = Array.Empty<string>()
+});
+await using var service = new Service(new Registry([]), declaration, snapshot);
+var directory = Directory.CreateTempSubdirectory("example-webhooks-");
+try {
+    var hooks = service.OpenWebhooks(directory.FullName);
+    var scope = new WebhookScope(tenantId, appId, serviceId, "client.changed");
+    var deliveries = await hooks.EmitAsync(scope, new { id = "42", email = "client@example.test" }, "change-482");
+    await hooks.DrainAsync();
+    Console.WriteLine(deliveries.Count);
+}
+finally { directory.Delete(true); }
+```
+
+For user-owned targets pass `service.OpenWebhooks(directory, authId => contracts[authId])`,
+where `contracts` maps each configured auth installation ID to its exported
+`ClientContract`. The SDK declares the optional service-mode `auth.users.check`
+request. Configure its M2M grant and signing identity before enabling user
+delivery. The active owner needs `webhook`. The service intersects current
+owner grants with the target's selected grants. Owner checks are cached for
+at most 30 minutes and expire on snapshot replacement. Administrator targets
+use their own explicit grants. The tenant switch covers every target and the
+app switch covers user targets. Use a null app ID for tenant-only events.
+
+Start `await hooks.RunAsync(stoppingToken)` in a hosted worker or schedule
+`DrainAsync`. Each replica must share the same directory on a volume supporting
+exclusive file locks and atomic rename. Provide a stable event key for retries.
+Receivers should deduplicate on `Idempotency-Key` because a crash after a
+successful POST can result in a repeated delivery. A recipient or revision
+change cancels earlier queued jobs. The service retries after 1, 5, 10, 15, 30,
+60, 360, 720 and 1,440 minutes. Temporary authorization outages use their own
+bounded retry schedule. If a queue becomes unreadable, restore it from a
+known-good copy to preserve delivery and deduplication history. Other targets
+continue processing. `await hooks.StatusAsync(targetId)` returns
+the pending count, next retry and up to 100 recent attempts without payloads.
+This method is for trusted service code.
+
+For HTTP access, pass the same runtime to `app.MapBetterPortal(service, webhooks: hooks)`.
+This mounts `/.well-known/bp/webhooks/events`, `/targets`, and the target
+`status`, `deliveries` and `test` endpoints. Include the app ID as `?appId=...`
+and a user bearer token. Owner registration changes go to the installed Config
+Manager, which enforces the owner's permissions. Diagnostics stay local and
+require a matching owner or a Config Manager ticket bound to the exact target
+and action. Local hosts must configure `ConfigApi` with that issuer and JWKS URI.
+
 ## Local dependencies and frozen builds
 
 Keep registry identity and dependency selectors in `betterportal.json`. Install

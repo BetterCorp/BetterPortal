@@ -16,6 +16,12 @@ import {
 import type { CpBootstrapState } from "./cpBootstrap.js";
 import { verifyBootstrapAdminToken } from "./bootstrapAccess.js";
 
+type WebhookPrincipal = { tenantId: string; appId: string; authServiceId: string; sub: string; roles: readonly string[]; admin: boolean };
+const verifiedWebhooks = new WeakMap<BetterPortalEvent, WebhookPrincipal>();
+export function webhookPrincipal(event: BetterPortalEvent) {
+  return verifiedWebhooks.get(event);
+}
+
 const ADMIN = "/.well-known/bp/admin";
 const MANAGE = "/.well-known/bp/manage";
 const CONFIG_MANAGER_ID = "org.betterportal.config-manager";
@@ -82,7 +88,7 @@ function permissionForManage(path: string, method: string): { viewId: string; ac
   if (path === `${MANAGE}/current`) return undefined;
   const suffix = path.slice(MANAGE.length + 1);
   const resource = suffix.split("/", 1)[0];
-  const viewId = resource === "services" || resource === "webhooks" ? "services.index"
+  const viewId = resource === "services" ? "services.index"
     : resource === "routes" ? "routes.index"
       : resource === "fragments" ? "fragments.index"
         : resource === "theme" ? "config.index"
@@ -202,6 +208,7 @@ export function registerRawManagementAccessControl(app: BetterPortalH3App, store
     }
 
     const auth = target.auth;
+    if (manage && inTree(path, MANAGE + "/webhooks") && !auth?.serviceId) return jsonResponse({ error: "Auth service not configured" }, 404);
     if (!auth?.publicKeys?.keys.length) return jsonResponse({ error: "Management authentication unavailable" }, 503);
     let claims;
     try {
@@ -221,6 +228,12 @@ export function registerRawManagementAccessControl(app: BetterPortalH3App, store
     if (bodyError) return bodyError;
     const root = target.id === config.configManagement.managementAppId
       && target.tenantId === config.configManagement.adminTenantId && claims.roles.includes("*");
+    if (inTree(path, (admin ? ADMIN : MANAGE) + "/webhooks")) {
+      if (!claims.sub || (admin && !root)) return jsonResponse({ error: "Webhook management permission required" }, 403);
+      // The registry verifies per-service grants and ownership from the mutation snapshot.
+      verifiedWebhooks.set(event, { tenantId: target.tenantId, appId: target.id, authServiceId: auth.serviceId, sub: claims.sub, roles: claims.roles, admin });
+      return;
+    }
     if (admin) {
       if (root) return;
       const policy = await permissionForAdmin(path, method, event, config);
