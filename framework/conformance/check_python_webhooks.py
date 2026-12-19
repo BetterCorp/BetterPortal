@@ -109,8 +109,36 @@ async def retry_limits(service, publisher, admin, user, data, now):
     assert (await publisher.queue.status(SOURCE))["lastAttempt"]["state"] == "cancelled"
 
 
+async def buffered_permissions():
+    from betterportal.authorization import AuthorizedCaller
+    from betterportal.finite import FiniteHandler
+    from betterportal.handler import RequestContext
+    from betterportal.streaming import StreamHandler, Summary
+
+    schema = av.object_({"name": av.string(), "detail": permission("private", av.string())})
+
+    async def produce(context):
+        yield {"name": "item", "detail": "a"}
+        yield Summary({"name": "summary", "detail": "b"})
+
+    stream = StreamHandler(schema, produce, schema)
+    finite = FiniteHandler(schema, produce, summary=schema)
+    scope = ScopedConfig(fixture()["snapshot"]).by_id(TENANT, APP)
+    limited = {"items": [{"name": "item"}], "summary": {"name": "summary"}}
+    full = {"items": [{"name": "item", "detail": "a"}], "summary": {"name": "summary", "detail": "b"}}
+    assert await stream.buffered(None) == limited
+    for grants, expected in [(frozenset(), limited), (frozenset({"private"}), full)]:
+        request = RequestContext(scope, AuthorizedCaller(), "GET", "/", permissions=grants)
+        prepared = finite.prepare(request, {})
+        assert await stream.buffered(prepared) == expected
+        assert await finite.invoke(request, {}) == expected
+        frames = [frame async for frame in stream.frames(prepared)]
+        assert [frame["data"] for frame in frames[:-1]] == [*expected["items"], expected["summary"]]
+
+
 async def main():
     projected_defaults()
+    await buffered_permissions()
     source = fixture()
     schema = av.object_({"name": av.string(), "detail": permission("private", av.string())})
     source["declaration"]["webhooks"] = [{"id": "changed", "title": "Changed", "payloadSchema": export(schema)}]

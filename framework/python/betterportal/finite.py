@@ -45,7 +45,8 @@ class FiniteHandler(Handler[Params, Query, Headers, Body, dict[str, Any]], Gener
         self.stream_renderers = MappingProxyType({value.renderer: value for value in sets})
         if len(self.stream_renderers) != len(sets): raise ValueError("Duplicate stream renderer")
         async def buffered(context: HandlerContext[Params, Query, Headers, Body]) -> dict[str, Any]:
-            return await self.stream.buffered(context, max_items=max_items, max_bytes=max_bytes)
+            # Handler.execute validates the complete producer result before projecting it once.
+            return await self.stream._buffered(context, max_items=max_items, max_bytes=max_bytes, protect=False)
         super().__init__(self.stream.response_schema, buffered, params=params, query=query, headers=headers, request=request, renderers=renderers)
 
     def streaming_metadata(self) -> dict[str, Any]:
