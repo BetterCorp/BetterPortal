@@ -72,6 +72,7 @@ internal static class HealthChecks
             await control.StartAsync();
             var origin = Address(control);
             var snapshot = Copy(Snapshot(origin + "/jwks"));
+            snapshot["managementOrigins"] = new[] { "https://admin.example.test" };
             snapshot["serviceIdentity"] = new { id = serviceId };
             First(snapshot, "tenants")["services"] = new[] { new { id = serviceId, createdAt, hostname = "https://clients.example.test" } };
             ((Node)First(snapshot, "apps")["auth"]!)["roles"] = new[] { new { id = "member", title = "Member",
@@ -111,6 +112,57 @@ internal static class HealthChecks
                 Require((int)response.StatusCode == status && response.Headers.CacheControl?.NoStore == true &&
                     !body.Contains("sample-signing-value"), $"Unexpected webhook management response {response.StatusCode} for expected {status}");
             }
+            async Task Browser(int status, string caller, string route, string? method = null,
+                string? credential = null, string? requested = null, string? selectedApp = null, bool allow = true)
+            {
+                var query = selectedApp is null ? "" : "?appId=" + selectedApp;
+                using var request = new HttpRequestMessage(method is null ? HttpMethod.Get : HttpMethod.Options,
+                    "/.well-known/bp/webhooks/" + route + query);
+                request.Headers.Add("Origin", caller);
+                if (method is not null)
+                {
+                    request.Headers.Add("Access-Control-Request-Method", method);
+                    request.Headers.Add("Access-Control-Request-Headers", requested ?? "authorization, content-type");
+                }
+                if (credential == "user") request.Headers.Add("Authorization", Owner("member"));
+                if (credential == "header") { request.Headers.Add("Authorization", Owner("member")); request.Headers.Add("X-BP-App-Id", App); }
+                if (credential == "ticket") request.Headers.Add("X-BP-Webhook-Ticket", Ticket(targetId, "webhook.read"));
+                using var response = await client.SendAsync(request);
+                Require((int)response.StatusCode == status && response.Headers.CacheControl?.NoStore == true &&
+                    response.Headers.Vary.Contains("Origin"), $"Webhook CORS {route} {method}: {response.StatusCode}, expected {status}");
+                Require(response.Headers.TryGetValues("Access-Control-Allow-Origin", out var origins) == allow &&
+                    (!allow || origins!.Single() == caller), "Incorrect webhook CORS origin");
+                if (!allow) return;
+                Require(response.Headers.GetValues("Access-Control-Allow-Credentials").Single() == "true", "Webhook CORS credentials");
+                if (method is null) return;
+                Require((await response.Content.ReadAsByteArrayAsync()).Length == 0 &&
+                    response.Headers.Vary.Contains("Access-Control-Request-Headers") &&
+                    response.Headers.GetValues("Access-Control-Allow-Methods").Single().Split(", ").Contains(method) &&
+                    response.Headers.GetValues("Access-Control-Allow-Headers").Single().Contains((requested ?? "authorization").ToLowerInvariant()),
+                    "Incorrect webhook preflight headers");
+            }
+            const string appOrigin = "https://app.test";
+            const string adminOrigin = "https://admin.example.test";
+            const string ticketHeader = "X-BP-Webhook-Ticket";
+            var statusRoute = "targets/" + targetId + "/status";
+            await Browser(204, adminOrigin, statusRoute, "GET", requested: ticketHeader);
+            await Browser(204, adminOrigin, "targets/" + targetId + "/test", "POST", requested: ticketHeader);
+            await Browser(403, appOrigin, statusRoute, "GET", requested: ticketHeader, selectedApp: App, allow: false);
+            await Browser(403, adminOrigin, "targets", "GET", requested: ticketHeader, allow: false);
+            await Browser(403, adminOrigin, statusRoute, "POST", requested: ticketHeader, allow: false);
+            await Browser(200, adminOrigin, statusRoute, credential: "ticket");
+            await Browser(403, appOrigin, statusRoute, credential: "ticket", selectedApp: App, allow: false);
+            await Browser(204, appOrigin, "targets", "POST", selectedApp: App);
+            await Browser(204, appOrigin, "targets/" + targetId, "PATCH", selectedApp: App);
+            await Browser(204, appOrigin, "targets/" + targetId, "DELETE", selectedApp: App);
+            await Browser(204, appOrigin, "events", "GET", requested: "X-BP-App-Id");
+            await Browser(403, appOrigin, statusRoute, "POST", selectedApp: App, allow: false);
+            await Browser(403, adminOrigin, statusRoute, "GET", selectedApp: App, allow: false);
+            await Browser(403, appOrigin, statusRoute, "GET", selectedApp: Other, allow: false);
+            await Browser(200, appOrigin, statusRoute, credential: "header");
+            await Browser(200, appOrigin, "targets", credential: "user", selectedApp: App);
+            await Browser(401, appOrigin, statusRoute, selectedApp: App);
+            await Browser(403, adminOrigin, statusRoute, credential: "user", selectedApp: App, allow: false);
             await Probe(401);
             await Probe(404, "different");
             await Probe(200, "member");

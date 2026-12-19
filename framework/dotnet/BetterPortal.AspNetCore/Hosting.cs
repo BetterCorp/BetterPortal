@@ -259,13 +259,21 @@ public static class Hosting
         {
             if (!ReferenceEquals(webhooks.Publisher, service)) throw new ArgumentException("Webhook runtime belongs to a different service");
             void Webhook(string path, string operation, params string[] methods) =>
-                Map("/.well-known/bp/webhooks/" + path, methods, async context =>
+                Map("/.well-known/bp/webhooks/" + path, methods.Append("OPTIONS"), async context =>
                 {
+                    var preflight = context.Request.Method == "OPTIONS";
                     context.Response.Headers.CacheControl = "private, no-store";
+                    context.Response.Headers.Vary = preflight ? "Origin, Access-Control-Request-Method, Access-Control-Request-Headers" : "Origin";
                     try
                     {
                         var request = context.Request;
                         var headers = Headers(request);
+                        if (request.Query["appId"].Count > 1 || request.Query["serviceId"].Count > 1)
+                            throw new RequestException(400, "Duplicate webhook scope");
+                        var appId = request.Query["appId"].SingleOrDefault();
+                        var cors = webhooks.CorsHeaders(operation, methods, appId, headers, preflight);
+                        foreach (var (name, value) in cors) context.Response.Headers[name] = value;
+                        if (preflight) { await Reply(context, null, 204); return; }
                         object? body = null;
                         if (operation == "targets" && request.Method is "POST" or "PATCH")
                         {
@@ -276,12 +284,18 @@ public static class Hosting
                             { throw new RequestException(400, "Invalid JSON body"); }
                         }
                         var result = await webhooks.HandleAsync(request.Method, operation, (string?)request.RouteValues["targetId"],
-                            request.Query["appId"].SingleOrDefault(), request.Query["serviceId"].SingleOrDefault(), headers, body,
+                            appId, request.Query["serviceId"].SingleOrDefault(), headers, body,
                             int.TryParse(request.Query["limit"], out var limit) ? limit : 50, context.RequestAborted);
                         await Reply(context, result.Value, result.Status);
                     }
                     catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested) { throw; }
                     catch (RequestException ex) { await Reply(context, new { error = ex.Message }, ex.Status); }
+                    catch (CorsDeniedException)
+                    {
+                        context.Response.Headers.Remove("Access-Control-Allow-Origin");
+                        context.Response.Headers.Remove("Access-Control-Allow-Credentials");
+                        await Reply(context, new { error = "Origin or preflight is not allowed" }, 403);
+                    }
                     catch (Exception) { await Reply(context, new { error = "Webhook operation unavailable" }, 503); }
                 });
             Webhook("events", "events", "GET");

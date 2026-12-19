@@ -17,6 +17,42 @@ public sealed partial class ServiceWebhooks
         AllowAutoRedirect = false, UseCookies = false, UseProxy = false
     }) { Timeout = TimeSpan.FromSeconds(10), MaxResponseContentBufferSize = 4 * 1024 * 1024 };
 
+    /// <summary>Validate browser origins before reading request bodies or verifying credentials.
+    /// Preflight announces the ticket header by name and never supplies its value.</summary>
+    public Dictionary<string, string> CorsHeaders(string operation, IReadOnlyList<string> methods, string? appId,
+        IReadOnlyDictionary<string, string> headers, bool preflight)
+    {
+        var origin = headers.GetValueOrDefault("origin");
+        if (!preflight && origin is null) return new() { ["vary"] = "Origin" };
+        var requested = headers.GetValueOrDefault("access-control-request-method");
+        if (preflight && (requested is null || !methods.Contains(requested)))
+            throw new CorsDeniedException("Webhook method is not allowed");
+        var names = headers.GetValueOrDefault("access-control-request-headers");
+        bool Requests(string name) => preflight && names?.Split(',', StringSplitOptions.TrimEntries)
+            .Contains(name, StringComparer.OrdinalIgnoreCase) == true;
+        Dictionary<string, string> result;
+        if (headers.ContainsKey("x-bp-webhook-ticket") || Requests("x-bp-webhook-ticket"))
+        {
+            if (operation is not ("status" or "deliveries" or "test"))
+                throw new CorsDeniedException("Ticket cannot manage subscriptions");
+            result = service.ConfigHeaders(headers, preflight);
+        }
+        else
+        {
+            appId ??= headers.GetValueOrDefault("x-bp-app-id");
+            if (appId is null && !Requests("x-bp-app-id"))
+                throw new CorsDeniedException("Webhook app is required");
+            var policy = service.CurrentWebhookSnapshot.Snapshot.WebhookOrigin(appId, origin)
+                ?? throw new CorsDeniedException("Webhook origin is not allowed");
+            var cors = new Cors(policy, methods);
+            result = preflight ? cors.Preflight(origin, requested, names) : cors.Headers(origin);
+        }
+        if (preflight) result["access-control-allow-methods"] = string.Join(", ", methods.Append("OPTIONS"));
+        result["access-control-allow-credentials"] = "true";
+        result["cache-control"] = "private, no-store";
+        return result;
+    }
+
     /// <summary>Expose only the publisher's scoped owner operations and ticket-bound diagnostics.</summary>
     public async Task<(int Status, object? Value)> HandleAsync(string method, string operation, string? targetId,
         string? appId, string? serviceId, IReadOnlyDictionary<string, string> headers, object? body = null, int limit = 50,
@@ -39,6 +75,7 @@ public sealed partial class ServiceWebhooks
         var authority = service.WebhookAuthority;
         if (headers.TryGetValue("x-bp-webhook-ticket", out var ticket))
         {
+            if (headers.ContainsKey("origin")) _ = service.ConfigHeaders(headers);
             if (target is null) throw new RequestException(404, "Webhook unavailable");
             try
             {
@@ -57,6 +94,9 @@ public sealed partial class ServiceWebhooks
             if (app is null || app["tenantId"] is not string tenantId || app.GetValueOrDefault("auth") is not Node policy
                 || policy.GetValueOrDefault("serviceId") is not string authId || current.Snapshot.ById(tenantId, appId!) is not { } scope)
                 throw new RequestException(404, "App authentication unavailable");
+            // The snapshot may have changed since the host validated the request headers.
+            if (headers.TryGetValue("origin", out var origin) && !scope.OriginPolicy.Allows(origin))
+                throw new CorsDeniedException("Webhook origin is not allowed");
             service.WebhookSnapshot(tenantId);
             var identity = ((Node?)current.Config.GetValueOrDefault("serviceIdentity"))?.GetValueOrDefault("id");
             var candidates = ClientContract.Items(scope.Tenant, "services").Where(t => identity is not null && t["enabled"] is true
