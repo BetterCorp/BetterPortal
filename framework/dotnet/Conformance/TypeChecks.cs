@@ -20,9 +20,12 @@ internal static class TypeChecks
         var reference = Contracts.Import("""
             {"anyvaliVersion":"1.0","schemaVersion":"1.1","extensions":{},"definitions":{
                 "amount":{"kind":"int","default":42},
+                "amountWithoutDefault":{"kind":"string","default":"existing"},
                 "private":{"kind":"string","metadata":{"bpPermission":"account.read"}}
-            },"root":{"kind":"object","unknownKeys":"strip","required":["name","choice","both"],"properties":{
-                "credit":{"kind":"optional","inner":{"kind":"ref","ref":"#/definitions/amount","metadata":{"bpPermission":"account.read"}}},
+            },"root":{"kind":"object","unknownKeys":"strip","required":["ordinary","credit","name","choice","both"],"properties":{
+                "ordinary":{"kind":"ref","ref":"#/definitions/amount"},
+                "optionalCredit":{"kind":"optional","inner":{"kind":"ref","ref":"#/definitions/amount","metadata":{"bpPermission":"account.read"}}},
+                "credit":{"kind":"ref","ref":"#/definitions/amount","metadata":{"bpPermission":"account.read"}},
                 "name":{"kind":"ref","ref":"#/definitions/private"},
                 "choice":{"kind":"union","variants":[{"kind":"ref","ref":"#/definitions/private"},{"kind":"int"}]},
                 "both":{"kind":"intersection","allOf":[{"kind":"ref","ref":"#/definitions/private"},{"kind":"string"}]}
@@ -30,7 +33,20 @@ internal static class TypeChecks
             """);
         var before = Json.Write(AnyVali.V.Export(reference));
         var projected = Permissions.Public(reference);
-        Check(Json.Write(Contracts.Parse(Contracts.Import(projected), new { })) == "{}", "Referenced default or protected variant restored");
+        var consumer = Contracts.Import(projected);
+        Check(Json.Write(Contracts.Parse(consumer, new { ordinary = 7 })) == """{"ordinary":7}""", "Referenced default or protected variant restored");
+        Check(!consumer.SafeParse(Json.Read("{}")).Success, "An ordinary required reference became optional");
+        using var shared = JsonDocument.Parse(Json.Write(projected));
+        var sharedDefinitions = shared.RootElement.GetProperty("definitions");
+        var fields = shared.RootElement.GetProperty("root").GetProperty("properties");
+        var alias = fields.GetProperty("credit").GetProperty("inner").GetProperty("ref").GetString()!.Split('/').Last();
+        Check(fields.GetProperty("ordinary").GetProperty("ref").GetString() == "#/definitions/amount"
+            && sharedDefinitions.GetProperty("amount").GetProperty("default").GetInt32() == 42
+            && sharedDefinitions.GetProperty("amountWithoutDefault").GetProperty("default").GetString() == "existing"
+            && !sharedDefinitions.GetProperty(alias).TryGetProperty("default", out _), "Shared default leaked or was lost");
+        var optionalCredit = fields.GetProperty("optionalCredit");
+        while (optionalCredit.TryGetProperty("inner", out var inner)) optionalCredit = inner;
+        Check(optionalCredit.GetProperty("ref").GetString() == "#/definitions/" + alias, "Optional reference did not reuse the guarded alias");
         Check(Json.Write(AnyVali.V.Export(reference)) == before && before.Contains("42"), "Producer schema was mutated");
         var empty = new ApiAuthRequirementInput();
         Check(Json.Write(empty) == "{}", "Missing input defaults must remain omitted");

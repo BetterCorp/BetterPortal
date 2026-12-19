@@ -42,7 +42,7 @@ public static class Permissions
 
     // A reference or variant can supply a default even after its referring property
     // becomes optional. Follow only nodes that describe the same value.
-    private static HashSet<Node> Related(Node document, Node field)
+    private static HashSet<Node> Related(Node document, Node field, Action<Node, string>? redirect = null)
     {
         var seen = new HashSet<Node>();
         var pending = new Stack<Node>();
@@ -56,7 +56,9 @@ public static class Permissions
                 case "ref":
                     var path = (string)node["ref"]!;
                     if (!path.StartsWith("#/definitions/", StringComparison.Ordinal)) throw new ArgumentException("Unknown permission reference");
-                    pending.Push((Node)((Node)document["definitions"]!)[path["#/definitions/".Length..]]!);
+                    var name = path["#/definitions/".Length..];
+                    if (redirect is null) pending.Push((Node)((Node)document["definitions"]!)[name]!);
+                    else redirect(node, name);
                     break;
                 case "intersection": case "union":
                     foreach (var child in ((List<object?>)(node.GetValueOrDefault("allOf") ?? node["variants"])!).Cast<Node>())
@@ -72,6 +74,7 @@ public static class Permissions
     {
         if (!Json.Write(document).Contains("\"bpPermission\"", StringComparison.Ordinal)) return document;
         var result = (Node)Json.Read(Json.Write(document))!;
+        var guarded = new List<Node>();
         void Visit(object? value)
         {
             if (value is List<object?> list) foreach (var item in list) Visit(item);
@@ -84,12 +87,40 @@ public static class Permissions
                 var related = Related(result, child);
                 if (!related.Any(item => Key(item) is not null)) continue;
                 (node.GetValueOrDefault("required") as List<object?>)?.Remove(name);
-                foreach (var item in related) item.Remove("default");
+                if (related.Any(item => item.ContainsKey("default"))) guarded.Add(child);
                 if (child["kind"] is not "optional") fields[name] = new Node { ["kind"] = "optional", ["inner"] = child };
             }
         }
         Visit(result["root"]);
         Visit(result.GetValueOrDefault("definitions"));
+
+        // Redirect only guarded uses. Finish projecting nested properties before copying
+        // their enclosing definition, and reuse each alias even for recursive references.
+        var aliases = new Dictionary<string, string>(StringComparer.Ordinal);
+        var copies = new Queue<(string Source, string Alias)>();
+        var definitions = (Node?)result.GetValueOrDefault("definitions") ?? new Node();
+        void Redirect(Node reference, string name)
+        {
+            if (!aliases.TryGetValue(name, out var alias))
+            {
+                alias = name + "WithoutDefault";
+                while (definitions.ContainsKey(alias) || aliases.ContainsKey(alias)) alias += "_";
+                aliases[name] = aliases[alias] = alias;
+                copies.Enqueue((name, alias));
+            }
+            reference["ref"] = "#/definitions/" + alias;
+        }
+        void StripDefaults(Node field)
+        {
+            foreach (var item in Related(result, field, Redirect)) item.Remove("default");
+        }
+        foreach (var field in guarded) StripDefaults(field);
+        while (copies.TryDequeue(out var pair))
+        {
+            var copy = (Node)Json.Read(Json.Write(definitions[pair.Source]))!;
+            definitions[pair.Alias] = copy;
+            StripDefaults(copy);
+        }
         return result;
     }
 
