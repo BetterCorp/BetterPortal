@@ -17,8 +17,10 @@ public sealed partial class Service : IAsyncDisposable
     private readonly Generated.BpSchemaOutput schema;
     private volatile bool closed;
     public Service(Registry registry, Generated.ManifestDeclarationInput declaration, ScopedConfig? snapshot = null,
-        IStateStore? stateStore = null, bool managed = false, string? previewKey = null, ConfigApi? configApi = null, KeyPair? signingKey = null)
+        IStateStore? stateStore = null, bool managed = false, string? previewKey = null, ConfigApi? configApi = null, KeyPair? signingKey = null,
+        TimeProvider? timeProvider = null)
     {
+        clock = timeProvider ?? TimeProvider.System;
         Registry = registry; schema = registry.Schema(declaration);
         webhookEvents = ClientContract.Items((Node)Contracts.Parse("ManifestDeclarationSchema", declaration)!, "webhooks")
             .ToDictionary(item => (string)item["id"]!, StringComparer.Ordinal);

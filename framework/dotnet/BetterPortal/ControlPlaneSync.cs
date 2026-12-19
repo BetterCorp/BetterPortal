@@ -133,9 +133,20 @@ public sealed class ControlPlaneSync : IAsyncDisposable
         status = status with { Phase = "connected" };
         await foreach (var item in SseParser.Create(bounded).EnumerateAsync(cancellation))
         {
+            if (item.EventType == "heartbeat" && item.Data == "keepalive")
+            {
+                // A late heartbeat cannot repair a missed or rejected snapshot. Re-poll.
+                if (!Service.ConfirmWebhookSync()) throw new InvalidDataException("A fresh snapshot is required");
+                continue;
+            }
             if (item.EventType != "config") continue;
             try { await Service.ApplySnapshot(Json.Read(item.Data)!, cancellation: cancellation); }
-            catch (Exception) when (!cancellation.IsCancellationRequested) { status = status with { LastError = "invalid_update" }; continue; }
+            catch (Exception) when (!cancellation.IsCancellationRequested)
+            {
+                Service.InvalidateWebhookSync();
+                status = status with { LastError = "invalid_update" };
+                continue;
+            }
             status = status with { Updates = status.Updates + 1, LastError = null };
         }
     }

@@ -52,6 +52,63 @@ def projected_defaults():
     assert filtered(doc, values, {"private"}) == values
 
 
+async def retry_limits(service, publisher, admin, user, data, now):
+    snapshot = service.snapshot()
+    snapshot["apps"][0]["userWebhooksEnabled"] = True
+    targets = snapshot["webhookTargets"] = [
+        {**admin, "maxAttempts": 1}, user,
+        {**admin, "id": APP, "url": "https://receiver.test/capped", "maxAttempts": 20},
+    ]
+    await service.apply_snapshot(snapshot)
+    calls, grants = [], ["webhook"]
+    async def fail(url, headers, body):
+        calls.append(url)
+        return 503
+    async def check(*args): return {"active": True, "permissions": grants, "maxAge": 0}
+    publisher._transport, publisher._check = fail, check
+    publisher.queue.now = lambda: now
+    scope = service.clients.scope(TENANT, APP)
+    await scope.webhook("changed", data, idempotency_key="limits")
+    for attempt, gap in enumerate((0, 1, 5, 10, 15, 30, 60, 360, 720, 1440), 1):
+        if gap:
+            now += gap * 60 - 1
+            await publisher.queue.drain()
+            assert len(calls) == 1 + 2 * (attempt - 1)
+            now += 1
+        await publisher.queue.drain()
+        for target in targets:
+            limit = min(target.get("maxAttempts", 10), 10)
+            status = await publisher.queue.status(target["id"])
+            assert calls.count(target["url"]) == status["lastAttempt"]["attempt"] == min(attempt, limit)
+            if attempt >= limit:
+                assert status["lastAttempt"]["state"] == "failed"
+                assert status["pending"] == 0 and status["nextAttemptAt"] is None
+            else:
+                assert status["pending"] == 1 and status["lastAttempt"]["state"] == "retrying"
+
+    # Existing retries respect a reduced budget and revoked access before HTTP.
+    calls.clear()
+    await scope.webhook("changed", data, idempotency_key="lowered")
+    await publisher.queue.drain()
+    assert len(calls) == 3
+    targets[2]["maxAttempts"] = 1
+    await service.apply_snapshot(snapshot)
+    grants.clear()
+    now += 60
+    await publisher.queue.drain()
+    assert len(calls) == 3
+    assert (await publisher.queue.status(APP))["lastAttempt"]["state"] == "failed"
+    assert (await publisher.queue.status(BINDING))["lastAttempt"]["state"] == "cancelled"
+
+    grants.append("webhook")
+    await scope.webhook("changed", data, idempotency_key="disabled-service")
+    next(s for s in snapshot["tenants"][0]["services"] if s["id"] == TARGET)["enabled"] = False
+    await service.apply_snapshot(snapshot)
+    await publisher.queue.drain()
+    assert len(calls) == 3
+    assert (await publisher.queue.status(SOURCE))["lastAttempt"]["state"] == "cancelled"
+
+
 async def main():
     projected_defaults()
     source = fixture()
@@ -187,6 +244,7 @@ async def main():
             await service.apply_snapshot(source["snapshot"])
             await publisher.queue.drain()
             assert len(requests) == 5 and requests[-1][0] == admin["url"]
+            await retry_limits(service, publisher, admin, user, data, now)
             await publisher.aclose()
             try: await scope.webhook("changed", data)
             except ClientError as error: assert error.status == 503

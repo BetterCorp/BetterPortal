@@ -55,6 +55,130 @@ internal static class HealthChecks
         ["tenantId"] = Tenant, ["appId"] = App, ["roles"] = Array.Empty<string>(), ["jti"] = Guid.NewGuid().ToString(),
         ["iat"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(), ["exp"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 600, ["tokenType"] = "access"
     };
+    private sealed class ManualClock : TimeProvider
+    {
+        private long ticks;
+        private int reads;
+        public int Reads => Volatile.Read(ref reads);
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp()
+        {
+            var value = Interlocked.Read(ref ticks);
+            Interlocked.Increment(ref reads);
+            return value;
+        }
+        public void Advance(int seconds) => Interlocked.Add(ref ticks, TimeSpan.FromSeconds(seconds).Ticks);
+    }
+
+    private static async Task WebhookFreshnessChecks()
+    {
+        var path = Directory.CreateTempSubdirectory("bp-webhook-freshness-");
+        try
+        {
+            var clock = new ManualClock();
+            var serviceId = Guid.CreateVersion7().ToString();
+            var targetId = Guid.CreateVersion7().ToString();
+            var createdAt = DateTime.UtcNow.ToString("O");
+            var snapshot = new {
+                serviceIdentity = new { id = serviceId },
+                tenants = new[] { new { id = Tenant, slug = "tenant", title = "Tenant",
+                    services = new[] { new { id = serviceId, hostname = "https://clients.example.test", createdAt } } } },
+                apps = new[] { new { id = App, tenantId = Tenant, slug = "app", title = "App", hostnames = new[] { "example.test" } } },
+                managementOrigins = Array.Empty<string>(),
+                webhookTargets = new[] { new { id = targetId, tenantId = Tenant, appId = App, serviceId, eventId = "changed", maxAttempts = 1,
+                    url = "https://127.0.0.1/", secret = "sample-signing-value", createdAt, permissions = Array.Empty<string>() } }
+            };
+            var declaration = Contracts.Parse<BetterPortal.Generated.ManifestDeclarationInput>("ManifestDeclarationSchema", new {
+                pluginId = "org.example.clients", version = "1.0.0", title = "Clients", description = "Client events",
+                webhooks = new[] { new { id = "changed", title = "Changed", payloadSchema = AnyVali.V.Export(AnyVali.V.String()) } }
+            });
+            var gate = new Gate();
+            var polls = 0;
+            var events = System.Threading.Channels.Channel.CreateUnbounded<string>();
+            await using var control = Host();
+            control.MapPost("/.well-known/bp/sync/poll", async (HttpContext ctx) =>
+            {
+                if (Interlocked.Increment(ref polls) > 1)
+                {
+                    gate.Started.TrySetResult();
+                    await gate.Release.Task.WaitAsync(ctx.RequestAborted);
+                }
+                return Results.Json(snapshot);
+            });
+            control.MapGet("/.well-known/bp/sync", async (HttpContext ctx) =>
+            {
+                ctx.Response.ContentType = "text/event-stream";
+                await ctx.Response.StartAsync();
+                await ctx.Response.Body.FlushAsync(ctx.RequestAborted);
+                await foreach (var frame in events.Reader.ReadAllAsync(ctx.RequestAborted))
+                {
+                    await ctx.Response.WriteAsync(frame, ctx.RequestAborted);
+                    await ctx.Response.Body.FlushAsync(ctx.RequestAborted);
+                }
+            });
+            await control.StartAsync();
+            await using var service = new Service(new Registry([]), declaration, managed: true, timeProvider: clock);
+            await using var sync = new ControlPlaneSync(service, Address(control), "fixture", retryDelay: TimeSpan.FromMilliseconds(20));
+            var hooks = service.OpenWebhooks(path.FullName);
+            var scope = new WebhookScope(Tenant, App, serviceId, "changed");
+            async Task Until(Func<bool> ready)
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                while (!ready()) await Task.Delay(5, timeout.Token);
+            }
+            Require(!service.WebhooksReady && await sync.StartAsync() && service.WebhooksReady, "Poll did not confirm webhook settings");
+            await Until(() => sync.Status.Phase == "connected");
+            clock.Advance(50);
+            var reads = clock.Reads;
+            const string heartbeat = "event: heartbeat\ndata: keepalive\n\n";
+            await events.Writer.WriteAsync(heartbeat + heartbeat);
+            await Until(() => clock.Reads >= reads + 3);
+            clock.Advance(20);
+            Require(service.WebhooksReady && polls == 1, "Healthy idle stream expired");
+            Require((await hooks.EmitAsync(scope, "queued", "one")).Count == 1, "Fresh publisher did not queue");
+            try
+            {
+                await hooks.EmitAsync(scope, "late", "two", (_, data, _) => { clock.Advance(40); return Task.FromResult(data); });
+                throw new Exception("Stale preparation published");
+            }
+            catch (AggregateException error) when (error.InnerException is ClientException { Status: 503 }) { }
+            Require(service.Ready && !service.WebhooksReady, "Webhook expiry affected unrelated request readiness");
+            try { await hooks.EmitAsync(scope, "stale", "three"); throw new Exception("Stale publication allowed"); }
+            catch (ClientException error) when (error.Status == 503) { }
+            try
+            {
+                await hooks.HandleAsync("POST", "test", targetId, null, null, new Dictionary<string, string> { ["x-bp-webhook-ticket"] = "unused" });
+                throw new Exception("Stale test request allowed");
+            }
+            catch (RequestException error) when (error.Status == 503) { }
+            await hooks.DrainAsync();
+            Require(await hooks.StatusAsync(targetId) is { Pending: 1, Runs.Count: 0 }, "Stale queue was attempted");
+            await events.Writer.WriteAsync(heartbeat);
+            await gate.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Require(!service.WebhooksReady, "Late heartbeat reactivated stale configuration");
+            // Keep the retired HTTP response from consuming frames for the new connection.
+            events.Writer.TryComplete();
+            events = System.Threading.Channels.Channel.CreateUnbounded<string>();
+            gate.Release.TrySetResult();
+            await Until(() => service.WebhooksReady && sync.Status.Phase == "connected");
+            await hooks.DrainAsync();
+            var status = await hooks.StatusAsync(targetId);
+            Require(status.Pending == 0 && status.Runs.Single() is { State: "failed", Attempt: 1 }, "Reconnection or target attempt limit failed");
+            gate = new Gate();
+            events.Writer.TryComplete();
+            await gate.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            clock.Advance(61);
+            Require(service.Ready && !service.WebhooksReady, "Disconnected publisher kept running");
+            events = System.Threading.Channels.Channel.CreateUnbounded<string>();
+            gate.Release.TrySetResult();
+            await Until(() => service.WebhooksReady && sync.Status.Phase == "connected");
+            await events.Writer.WriteAsync("event: config\ndata: {}\n\n");
+            await Until(() => sync.Status.LastError == "invalid_update");
+            Require(!service.WebhooksReady, "Invalid update left webhook policy usable");
+        }
+        finally { path.Delete(true); }
+    }
+
     private static async Task WebhookAccess()
     {
         var path = Directory.CreateTempSubdirectory("bp-webhook-mgmt-");
@@ -178,6 +302,7 @@ internal static class HealthChecks
     /// <summary>Exercise health authorization, wire policy and lifecycle races against real ASP.NET and JWKS servers.</summary>
     internal static async Task Run()
     {
+        await WebhookFreshnessChecks();
         await WebhookAccess();
         var key = KeyPair.Generate(); var requests = 0; Gate? gate = null;
         await using var peer = Host();

@@ -1085,8 +1085,10 @@ and forwards registration changes to Config Manager. Local diagnostics at
 `targets/{id}/status` and `targets/{id}/deliveries` require the owner with a current
 `webhook` grant for that service or a matching management ticket. Status includes
 `enabled`, any `disabledReason`, pending count, last attempt and next attempt time.
-Delivery goes directly to public HTTPS receivers without redirects. The worker retries per target after 1, 5, 10, 15 and 30
-minutes, then 1, 6, 12 and 24 hours. Receivers must deduplicate by
+Delivery goes directly to public HTTPS receivers without redirects. The worker
+retries per target after 1, 5, 10, 15 and 30 minutes, then 1, 6, 12 and 24 hours.
+The default and maximum are ten attempts including the initial request. A lower
+`maxAttempts` stops earlier. Set it to 1 to skip retries. Receivers must deduplicate by
 `X-BP-Webhook-Id`. See [production readiness](PRODUCTION_READINESS.md) for storage
 and clustering constraints.
 

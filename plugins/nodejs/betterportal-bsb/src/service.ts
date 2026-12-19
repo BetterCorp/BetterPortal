@@ -339,6 +339,9 @@ export abstract class BPService<
   private scopedConfigCache!: ScopedConfigCache;
   private webhookRuntime?: ServiceWebhooks;
   private lastSync?: number;
+  private webhookConfigFresh(): boolean {
+    return this.lastSync !== undefined && performance.now() - this.lastSync < 60_000;
+  }
   protected readonly userChecks = new UserChecks((id, tenant, app) => this.m2mClient(id, tenant, app));
   private s2sKeyPair: RsaKeyPair | null = null;
   private s2sIdentityReady = false;
@@ -1089,7 +1092,7 @@ export abstract class BPService<
 
     if (def.manifest.webhooks?.length) {
       const current = () => this.scopedConfig ?? undefined;
-      const fresh = () => this.lastSync !== undefined && performance.now() - this.lastSync < 60_000;
+      const fresh = () => this.webhookConfigFresh();
       const target = (id: string) => this.scopedConfig?.webhookTargets
         ? this.scopedConfig.webhookTargets.find(row => row.id === id) : this.scopedConfigCache.target(id);
       this.webhookRuntime = new ServiceWebhooks({
@@ -1424,6 +1427,8 @@ export abstract class BPService<
       });
       if (controller.signal.aborted) return false;
       if (!bootstrap) {
+        // Preserve ordinary request state but suspend delivery on a failed registration refresh.
+        this.lastSync = undefined;
         failures++;
         this.manifestSync.outcome = outcome;
         this.manifestSync.state = "retrying";
@@ -1435,15 +1440,33 @@ export abstract class BPService<
         url
       });
 
+      // A stalled connection may never produce another frame or a close event.
+      const expired = new AbortController();
+      const streamSignal = AbortSignal.any([controller.signal, expired.signal]);
+      let watchdog: ReturnType<typeof setTimeout> | undefined;
+      const renewWatchdog = () => {
+        if (!this.webhookRuntime) return;
+        clearTimeout(watchdog);
+        watchdog = setTimeout(() => {
+          if (streamSignal.aborted) return;
+          this.lastSync = undefined;
+          expired.abort();
+          scheduleReconnect();
+        }, 60_000);
+        watchdog.unref();
+      };
+      renewWatchdog();
       fetch(url, {
         redirect: "error",
         headers: {
           Accept: "text/event-stream",
           Authorization: `Bearer ${apiKey}`
         },
-        signal: controller.signal
+        signal: streamSignal
       }).then(async (response) => {
+        if (streamSignal.aborted) { await response.body?.cancel(); return; }
         if (!response.ok || !response.body) {
+          this.lastSync = undefined;
           await response.body?.cancel();
           obs.log.warn("BP SYNC CLIENT: stream rejected status={status}", { status: response.status });
           scheduleReconnect();
@@ -1461,6 +1484,7 @@ export abstract class BPService<
         let dataLines: string[] = [];
 
         const dispatchEvent = async (): Promise<void> => {
+          if (streamSignal.aborted) return;
           const data = dataLines.join("\n");
           if (eventType === "config" && dataLines.length > 0) {
             obs.log.info("BP SYNC CLIENT: SSE config event received service={serviceId} bytes={bytes} lines={lines}", {
@@ -1471,13 +1495,22 @@ export abstract class BPService<
             try {
               const parsed: unknown = JSON.parse(data);
               applyScopedConfig(parsed, "stream");
+              renewWatchdog();
             } catch (error) {
+              this.lastSync = undefined;
               obs.log.warn("BP SYNC CLIENT: invalid streamed configuration");
               await reader.cancel().catch(() => {});
               throw error;
             }
           } else if (eventType === "heartbeat" && data === "keepalive" && this.lastSync !== undefined) {
+            if (this.webhookRuntime && !this.webhookConfigFresh()) {
+              // A delayed heartbeat cannot vouch for a missed policy change.
+              this.lastSync = undefined;
+              await reader.cancel().catch(() => {});
+              throw new Error("Webhook configuration expired");
+            }
             this.lastSync = performance.now();
+            renewWatchdog();
           } else if (dataLines.length > 0) {
             obs.log.warn("BP SYNC CLIENT: ignored SSE event service={serviceId} event={event} bytes={bytes}", {
               serviceId: this.manifest.pluginId,
@@ -1510,17 +1543,16 @@ export abstract class BPService<
           }
         }
 
+        if (streamSignal.aborted) return;
         obs.log.warn("BP SYNC CLIENT: SSE update stream closed service={serviceId}; reconnecting", {
           serviceId: this.manifest.pluginId
         });
         scheduleReconnect();
-      }).catch((err) => {
-        if ((err as Error).name !== "AbortError") {
-
-          obs.log.warn("BP SYNC CLIENT: stream connection failed service={serviceId}", { serviceId: this.manifest.pluginId });
-          scheduleReconnect();
-        }
-      });
+      }).catch(() => {
+        if (streamSignal.aborted) return;
+        obs.log.warn("BP SYNC CLIENT: stream connection failed service={serviceId}", { serviceId: this.manifest.pluginId });
+        scheduleReconnect();
+      }).finally(() => clearTimeout(watchdog));
       return bootstrap;
     };
 

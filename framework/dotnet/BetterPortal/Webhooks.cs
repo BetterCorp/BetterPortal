@@ -16,9 +16,34 @@ public sealed partial class Service
     public ServiceWebhooks OpenWebhooks(string directory, Func<string, ClientContract>? authContract = null)
         => new(this, directory, webhookEvents, authContract);
 
+    private static readonly TimeSpan WebhookFreshness = TimeSpan.FromMinutes(1);
+
+    // General request readiness can survive a disconnected control plane. Outbound
+    // webhook delivery must stop until the publisher can confirm current policy.
+    public bool WebhooksReady => state is { } current && WebhookFresh(current);
+    internal bool WebhookFresh(SnapshotState current)
+    {
+        if (!ReferenceEquals(current, state) || !Ready) return false;
+        if (!managed) return true;
+        var last = Volatile.Read(ref current.ConfirmedAt);
+        return last != long.MinValue && clock.GetElapsedTime(last) < WebhookFreshness;
+    }
+
+    internal bool ConfirmWebhookSync()
+    {
+        if (state is not { } current || !WebhookFresh(current)) return false;
+        Volatile.Write(ref current.ConfirmedAt, clock.GetTimestamp());
+        return true;
+    }
+
+    internal void InvalidateWebhookSync()
+    {
+        if (state is { } current) Volatile.Write(ref current.ConfirmedAt, long.MinValue);
+    }
+
     internal SnapshotState WebhookSnapshot(string tenantId)
     {
-        if (state is not { } current || !Ready) throw new ClientException(503, "Webhook configuration unavailable");
+        if (state is not { } current || !WebhookFresh(current)) throw new ClientException(503, "Webhook configuration unavailable");
         if (installedTenantLock is not null && installedTenantLock != tenantId)
             throw new ClientException(403, "Webhook tenant unavailable");
         return current;
@@ -199,6 +224,7 @@ public sealed partial class ServiceWebhooks
                     queue.Jobs.Add(new(id, scope, Fingerprint(target), JsonSerializer.SerializeToElement(projected, Json.Options), 0, Policy(descriptor), preparedGrants));
                     var encoded = JsonSerializer.SerializeToUtf8Bytes(queue, Json.Options);
                     if (encoded.Length > store.MaxBytes - 1024 * 1024) throw new IOException("Webhook queue capacity exceeded");
+                    if (!service.WebhookFresh(current)) throw new ClientException(503, "Webhook configuration expired");
                     // Publish the wakeup before committing. A crash may leave a redundant wakeup,
                     // but a committed job can never be missed on restart.
                     if (queue.Jobs.Count == 1) File.WriteAllBytes(store.Path + ".pending", []);
@@ -244,7 +270,7 @@ public sealed partial class ServiceWebhooks
         var store = Store(targetId);
         // Keep a separate claim during network I/O so producers can still append.
         await using var claim = await Claim(store, false, token, ".attempt");
-        if (claim is null || !service.Ready) return;
+        if (claim is null || !service.WebhooksReady) return;
         var marker = store.Path + ".pending";
         Job job;
         await using (var read = await Claim(store, true, token))
@@ -256,6 +282,7 @@ public sealed partial class ServiceWebhooks
         }
         var original = job;
         var state = "cancelled";
+        var maxAttempts = BackoffMinutes.Length + 1;
         int? status = null;
         CancellationToken retirement = default;
         try
@@ -264,7 +291,9 @@ public sealed partial class ServiceWebhooks
             retirement = current.Retirement.Token;
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(service.Stopping, current.Retirement.Token, token);
             var target = ClientContract.Items(current.Config, "webhookTargets").SingleOrDefault(t => Equals(t["id"], targetId));
-            if (target is not null && Fingerprint(target) == job.Fingerprint
+            if (target is not null) maxAttempts = Math.Min(maxAttempts, Convert.ToInt32(target["maxAttempts"]));
+            if (job.Attempts >= maxAttempts) state = "failed";
+            else if (target is not null && Fingerprint(target) == job.Fingerprint
                 && events.TryGetValue(job.Scope.EventId, out var descriptor) && job.Policy == Policy(descriptor)
                 && await Check(current, job.Scope, target, linked.Token) is { } subscriber && job.PreparedGrants.All(subscriber.Can))
             {
@@ -272,21 +301,21 @@ public sealed partial class ServiceWebhooks
                 var projected = Permissions.Filter(document, job.Payload, subscriber.Can);
                 // Validate compatibility without reintroducing defaults into a queued payload.
                 _ = Contracts.Parse(Contracts.Import(Permissions.Public(document)), projected);
-                if (!ReferenceEquals(current, service.WebhookSnapshot(job.Scope.TenantId))) return;
+                if (!service.WebhookFresh(current)) return;
                 linked.Token.ThrowIfCancellationRequested();
                 job = job with { Attempts = job.Attempts + 1 };
-                status = await Send(target, job, projected, linked.Token);
-                state = status is >= 200 and < 300 ? "delivered" : job.Attempts > BackoffMinutes.Length ? "failed" : "retrying";
+                status = await Send(current, target, job, projected, linked.Token);
+                state = status is >= 200 and < 300 ? "delivered" : job.Attempts >= maxAttempts ? "failed" : "retrying";
             }
         }
-        catch (OperationCanceledException) when (retirement.IsCancellationRequested)
+        catch (Exception) when (retirement.IsCancellationRequested || !service.WebhooksReady)
         {
             // Re-evaluate the pending job against the replacement policy on the next tick.
             return;
         }
         catch (Exception) when (job.Attempts > original.Attempts && !token.IsCancellationRequested && !service.Stopping.IsCancellationRequested)
         {
-            state = job.Attempts > BackoffMinutes.Length ? "failed" : "retrying";
+            state = job.Attempts >= maxAttempts ? "failed" : "retrying";
         }
         catch (AnyVali.ValidationError) { state = "failed"; }
         catch (Exception) when (!token.IsCancellationRequested && !service.Stopping.IsCancellationRequested)
@@ -342,7 +371,7 @@ public sealed partial class ServiceWebhooks
         catch { socket.Dispose(); throw; }
     }
 
-    private static async Task<int?> Send(Node target, Job job, object? payload, CancellationToken token)
+    private async Task<int?> Send(Service.SnapshotState current, Node target, Job job, object? payload, CancellationToken token)
     {
         if (!Uri.TryCreate((string)target["url"]!, UriKind.Absolute, out var url) || url.Scheme != Uri.UriSchemeHttps || url.UserInfo.Length != 0)
             return null;
@@ -365,6 +394,8 @@ public sealed partial class ServiceWebhooks
         request.Headers.Add("X-BP-Webhook-Envelope-Signature", Sign(body));
         try
         {
+            // Shared final gate for queued deliveries and administrator/owner test sends.
+            if (!service.WebhookFresh(current)) throw new ClientException(503, "Webhook configuration expired");
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
             return (int)response.StatusCode;
         }

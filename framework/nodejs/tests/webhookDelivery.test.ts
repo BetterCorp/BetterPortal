@@ -166,3 +166,38 @@ test("frequent discovery preserves the hourly orphan cleanup deadline", async t 
   await assert.rejects(readFile(orphan), { code: "ENOENT" });
   assert.equal((await worker.history(target.id)).length, 1);
 });
+
+test("a retained one-attempt registration stops on the first failure, including across restart", async t => {
+  const { event, target, create, tick } = await setup(t);
+  target.maxAttempts = 1;
+  let requests = 0;
+  const worker = () => create({ transport: async () => {
+    requests++;
+    return new Response(null, { status: 503 });
+  } });
+  await worker().enqueue(target, event);
+  await worker().drain();
+  const status = await worker().status(target.id) as { pending: number; nextAttemptAt: string | null };
+  assert.equal(status.pending, 0);
+  assert.equal(status.nextAttemptAt, null);
+  tick(24 * 60);
+  await worker().drain();
+  assert.equal(requests, 1);
+  assert.deepEqual((await worker().history(target.id)).map(row => (row as { state: string }).state), ["failed"]);
+});
+
+test("a reduced retry limit applies to a job already pending on disk", async t => {
+  const { event, target, create, tick } = await setup(t);
+  let requests = 0;
+  const worker = () => create({ transport: async () => {
+    requests++;
+    throw new Error("transport unavailable");
+  } });
+  await worker().enqueue(target, event);
+  await worker().drain();
+  target.maxAttempts = 1;
+  tick(1);
+  await worker().drain();
+  assert.equal(requests, 1);
+  assert.deepEqual((await worker().history(target.id)).map(row => (row as { state: string }).state), ["failed", "retrying"]);
+});

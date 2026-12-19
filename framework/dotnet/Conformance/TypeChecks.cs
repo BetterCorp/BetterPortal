@@ -108,13 +108,13 @@ internal static class TypeChecks
                 pluginId = "org.example.clients", version = "1.0.0", title = "Clients", description = "Client events",
                 webhooks = new[] { new { id = "changed", title = "Changed", payloadSchema = AnyVali.V.Export(schema) } }
             });
-            object Snapshot(bool enabled, string revision = "first") => new {
+            object Snapshot(bool enabled, string revision = "first", int maxAttempts = 10) => new {
                 serviceIdentity = new { id = serviceId },
                 tenants = new[] { new { id = tenantId, slug = "tenant", title = "Tenant", webhooksEnabled = enabled,
                     services = new[] { new { id = serviceId, hostname = "https://clients.example.test", createdAt } } } },
                 apps = new[] { new { id = appId, tenantId, slug = "app", title = "App", hostnames = new[] { "example.test" } } },
                 managementOrigins = Array.Empty<string>(),
-                webhookTargets = new[] { new { id = targetId, tenantId, appId, serviceId, revision, eventId = "changed",
+                webhookTargets = new[] { new { id = targetId, tenantId, appId, serviceId, revision, maxAttempts, eventId = "changed",
                     url = "https://127.0.0.1/", secret = "sample-signing-value", createdAt, permissions = Array.Empty<string>() } }
             };
             await using var service = new Service(new Registry([]), declaration, new ScopedConfig(Snapshot(true)));
@@ -153,9 +153,24 @@ internal static class TypeChecks
             Check(disabled.Pending == 0 && disabled.Runs[0].State == "cancelled" && !File.Exists(queueFile + ".pending"), "A disabled webhook could retry");
             Check((await hooks.EmitAsync(scope, payload, "two")).Count == 0, "Master webhook switch was ignored");
 
+            // The configured cap can be lower than ten. It cannot extend the backoff schedule.
+            foreach (var (configured, previous, expected) in new[] { (20, 9, 10), (2, 1, 2), (1, 1, 1) })
+            {
+                await service.ApplySnapshot(Snapshot(true, maxAttempts: configured));
+                var pending = System.Text.Json.Nodes.JsonNode.Parse(stored)!;
+                pending["Jobs"]![0]!["Attempts"] = previous;
+                await File.WriteAllTextAsync(queueFile, pending.ToJsonString());
+                await File.WriteAllBytesAsync(queueFile + ".pending", []);
+                File.SetLastWriteTimeUtc(queueFile + ".pending", DateTime.UtcNow.AddMinutes(-1));
+                await hooks.DrainAsync();
+                var result = await hooks.StatusAsync(targetId);
+                Check(result.Pending == 0 && result.Runs.Single().State == "failed" && result.Runs[0].Attempt == expected,
+                    "Delivery attempt limit ignored");
+            }
+
             // Restore a persisted owner job to exercise authorization without a network dependency.
             var authId = Guid.CreateVersion7().ToString();
-            var ownerSnapshot = System.Text.Json.Nodes.JsonNode.Parse(Json.Write(Snapshot(true)))!;
+            var ownerSnapshot = System.Text.Json.Nodes.JsonNode.Parse(Json.Write(Snapshot(true, maxAttempts: 1)))!;
             ownerSnapshot["apps"]![0]!["auth"] = JsonSerializer.SerializeToNode(new {
                 serviceId = authId, expectedIssuer = "https://auth.example.test", expectedAudience = "test",
                 jwksUri = "https://auth.example.test/jwks", roles = Array.Empty<string>()

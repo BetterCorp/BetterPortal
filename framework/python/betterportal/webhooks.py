@@ -23,7 +23,7 @@ from .keys import secure_endpoint
 from .permissions import filtered
 from .security import TokenPurpose, sign_token, uuid7
 from .storage import FileStateStore
-from .webhook_queue import DeliveryQueue, encode, fingerprint, iso
+from .webhook_queue import MAX_ATTEMPTS, DeliveryAttempt, DeliveryQueue, encode, fingerprint, iso
 if TYPE_CHECKING:
     from .clients import RequestClients
     from .service import Service
@@ -137,6 +137,7 @@ class Webhooks:
         if not target["enabled"] or not scope.tenant.get("webhooksEnabled", True): return None
         if target["tenantId"] != scope.tenant_id or target.get("appId", scope.app_id) != scope.app_id: return None
         if target["serviceId"] not in state.snapshot.local_service_ids: return None
+        if not any(s["id"] == target["serviceId"] and s.get("enabled", True) for s in scope.tenant["services"]): return None
         event = self._declarations.get(target["eventId"])
         if not event: return None
         allowed = set(target.get("permissions", []))
@@ -193,10 +194,15 @@ class Webhooks:
         context = state.snapshot.by_id(scope["tenantId"], scope["appId"])
         target = next((t for t in state.config.get("webhookTargets", []) if t["id"] == item["targetId"]), None)
         if not context or not target or fingerprint(target) != item["fingerprint"]: return "cancelled"
+        if scope["serviceId"] != target["serviceId"] or scope["eventId"] != target["eventId"]: return "cancelled"
         if self._service._tenant_lock and self._service._tenant_lock != scope["tenantId"]: return "cancelled"
         allowed = await self._permissions(state, context, target)
         if allowed is None: return "cancelled"
         if state.retired.is_set() or not self.fresh(): return "paused"
+        # A retained target may have a shorter retry budget, even for an item
+        # already queued when the policy changed.
+        limit = min(target["maxAttempts"], MAX_ATTEMPTS)
+        if item["attempts"] >= limit: return "failed"
         stored = item["payload"]
         # A callback may derive unannotated values from any grant, so discard that
         # snapshot if the service schema changed or any of its grants was lost.
@@ -204,7 +210,7 @@ class Webhooks:
             or not isinstance(stored.get("used"), list) or not set(stored["used"]).issubset(allowed)
             or "value" not in stored): return "cancelled"
         payload = filtered(self._service._webhook_schemas[target["eventId"]], stored["value"], allowed)
-        return await self.deliver(target, item["id"], scope, payload)
+        return DeliveryAttempt(await self.deliver(target, item["id"], scope, payload), limit)
 
     async def deliver(self, target, identifier, scope, payload):
         timestamp = iso(time.time())

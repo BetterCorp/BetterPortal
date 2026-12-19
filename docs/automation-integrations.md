@@ -120,6 +120,6 @@ An event's optional async `prepare(subscriber, payload)` receives a copy for eac
 
 ### Receive and retry
 
-Verify `X-BP-Webhook-Envelope-Signature` against the timestamp and exact body as described in the [wire contract](../spec/webhooks.md). Deduplicate by `X-BP-Webhook-Id` and return a 2xx response after accepting the event. Delivery is at least once. After a failed attempt the service waits 1, 5, 10, 15 and 30 minutes, then 1, 6, 12 and 24 hours. The last unsuccessful attempt marks that delivery failed. Each target has its own queue.
+Verify `X-BP-Webhook-Envelope-Signature` against the timestamp and exact body as described in the [wire contract](../spec/webhooks.md). Deduplicate by `X-BP-Webhook-Id` and return a 2xx response after accepting the event. Delivery is at least once. After a failed attempt the service waits 1, 5, 10, 15 and 30 minutes, then 1, 6, 12 and 24 hours. Existing targets with a smaller `maxAttempts` stop earlier. The last unsuccessful attempt marks that delivery failed. Each target has its own queue.
 
 See [deployment](operations/deployment.md#webhook-storage-and-upgrades) for persistent storage and replicas. The Node-RED, n8n and Zapier trigger adapters remain scaffolds.

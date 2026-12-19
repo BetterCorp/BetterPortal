@@ -6,7 +6,7 @@ namespace BetterPortal;
 public sealed partial class Service
 {
     internal ConfigApi WebhookAuthority => configApi;
-    internal SnapshotState CurrentWebhookSnapshot => Ready && state is { } current
+    internal SnapshotState CurrentWebhookSnapshot => state is { } current && WebhookFresh(current)
         ? current : throw new RequestException(503, "Webhook settings unavailable");
 }
 
@@ -154,7 +154,7 @@ public sealed partial class ServiceWebhooks
             if (await Check(current, scope, target, token) is null) throw new RequestException(403, "Webhook disabled or unauthorized");
             var job = new Job(Guid.CreateVersion7().ToString(), scope, Fingerprint(target), default, 0, "", []);
             token.ThrowIfCancellationRequested();
-            var status = await Send(target, job, new { test = true }, token);
+            var status = await Send(current, target, job, new { test = true }, token);
             var ok = status is >= 200 and < 300;
             return (ok ? 202 : 502, new { ok, status });
         }

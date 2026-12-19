@@ -376,14 +376,19 @@ export class WebhookDelivery {
       if (decision === "cancel") attempt.state = "cancelled";
       else if (decision !== "pause") {
         const { target } = decision;
+        const maxAttempts = Math.min(target.maxAttempts, RETRY_MINUTES.length + 1);
         if (target.id !== targetId || !target.enabled || fingerprint(target) !== item.fingerprint) {
           attempt.state = "cancelled";
+        } else if (item.attempts >= maxAttempts) {
+          // A retained registration may have a lower limit than when the job was queued.
+          attempt.state = "failed";
+          attempt.error = "Attempt limit reached";
         } else {
           const start = this.now();
           if (start + 10_000 >= until) return until;
           const result = await deliver(target, item.scope, item.id, decision.payload, this.send);
           const count = item.attempts + 1;
-          const terminal = count >= Math.min(target.maxAttempts, RETRY_MINUTES.length + 1);
+          const terminal = count >= maxAttempts;
           attempt = {
             id: item.id, at: this.now(), attempt: count, httpStatus: result.status, error: result.error,
             durationMs: this.now() - start, state: result.ok ? "delivered" : terminal ? "failed" : "retrying"

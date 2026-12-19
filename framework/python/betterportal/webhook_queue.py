@@ -11,11 +11,18 @@ from pathlib import Path
 import secrets
 import sys
 import time
+from typing import NamedTuple
 
 from .storage import FileStateStore
 
 _DELAYS = (1, 5, 10, 15, 30, 60, 360, 720, 1440)
+MAX_ATTEMPTS = len(_DELAYS) + 1
 _WEEK = 7 * 86400
+
+
+class DeliveryAttempt(NamedTuple):
+    http_status: int
+    limit: int
 
 
 def encode(value):
@@ -128,10 +135,12 @@ class DeliveryQueue:
             del state["claim"]
             head = state["pending"][0]
             attempt = {"id": head["id"], "ts": finished, "at": iso(finished), "durationMs": int((finished - now) * 1000)}
-            if isinstance(status, int):
+            if isinstance(status, DeliveryAttempt):
                 head["attempts"] += 1
-                if status: attempt["httpStatus"] = status
-                outcome = "delivered" if 200 <= status < 300 else "failed" if head["attempts"] > len(_DELAYS) else "retrying"
+                if status.http_status: attempt["httpStatus"] = status.http_status
+                if 200 <= status.http_status < 300: outcome = "delivered"
+                elif head["attempts"] >= status.limit: outcome = "failed"
+                else: outcome = "retrying"
             else: outcome = status
             attempt.update(state=outcome, attempt=head["attempts"])
             if outcome == "paused" and state["history"] and state["history"][0]["state"] == "paused":

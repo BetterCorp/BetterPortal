@@ -804,7 +804,7 @@ export abstract class BaseStorage implements PlatformConfigStore {
       : [];
 
     const scopedTenant = this.scopeTenant(tenant, config);
-    const webhookApps = this.webhookApps(config, new Set([serviceId]));
+    const webhookApps = this.webhookApps(config, serviceId);
 
     const apps: ScopedApp[] = config.apps
       .filter((a) => a.tenantId === tenantId)
@@ -833,12 +833,35 @@ export abstract class BaseStorage implements PlatformConfigStore {
   }
 
   // Pure event publishers can be installed without any mounted page or API.
-  private webhookApps(config: BetterPortalConfig, ids: Set<string>) {
-    return new Set([
-      ...(config.webhooks?.targets ?? []).filter(item => ids.has(item.serviceId)).map(item => item.appId),
-      ...config.m2m.bindings.filter(item => item.enabled && ids.has(item.sourceServiceId)
-        && item.contractId === "auth.users.check").map(item => item.appId)
-    ]);
+  private webhookApps(config: BetterPortalConfig, serviceId: string): Set<string> {
+    if (!this.registeredService(config, serviceId)?.enabled) return new Set();
+    const shared = config.sharedServiceCatalog.some(item => item.id === serviceId);
+    const activations = new Map(config.sharedServiceActivations
+      .filter(item => item.enabled && item.sharedServiceId === serviceId)
+      .map(item => [item.id, item]));
+    const appTenants = new Map(config.apps.map(app => [app.id, app.tenantId]));
+    const owns = (id: string, tenantId: string, appId?: string) => {
+      if (appId && appTenants.get(appId) !== tenantId) return false;
+      if (!shared) return id === serviceId;
+      const activation = activations.get(id);
+      return activation?.tenantId === tenantId && (!activation.appId || activation.appId === appId);
+    };
+    const apps = new Set<string>();
+    const tenants = new Set<string>();
+    for (const target of config.webhooks?.targets ?? []) {
+      if (!owns(target.serviceId, target.tenantId, target.appId)) continue;
+      if (target.appId) apps.add(target.appId);
+      else tenants.add(target.tenantId);
+    }
+    // Tenant subscriptions also receive app-scoped events from background jobs.
+    if (tenants.size) for (const app of config.apps) {
+      if (tenants.has(app.tenantId)) apps.add(app.id);
+    }
+    for (const binding of config.m2m.bindings) {
+      if (binding.enabled && binding.appId && binding.contractId === "auth.users.check"
+        && owns(binding.sourceServiceId, binding.tenantId, binding.appId)) apps.add(binding.appId);
+    }
+    return apps;
   }
 
   private scopeForPlatformService(
@@ -849,8 +872,7 @@ export abstract class BaseStorage implements PlatformConfigStore {
   ): ScopedServiceConfig {
     const tenants: ScopedTenant[] = [];
     const apps: ScopedApp[] = [];
-    const webhookApps = this.webhookApps(config, new Set([serviceId, ...config.sharedServiceActivations
-      .filter(item => item.enabled && item.sharedServiceId === serviceId).map(item => item.id)]));
+    const webhookApps = this.webhookApps(config, serviceId);
 
     for (const tenant of config.tenants) {
       if (!tenant.active) continue;

@@ -174,6 +174,9 @@ test("reconnect revalidates registration, sanity-checks config, and syncs grants
     await setImmediate();
   };
   assert.equal(await service.connectToControlPlane(obs), true);
+  t.mock.timers.tick(65_000);
+  await setImmediate();
+  assert.deepEqual(calls, ["poll", "stream"], "services without publishers do not expire silent streams");
   invalid = true;
   await reconnect();
   assert.equal(streams.length, 1);
@@ -191,6 +194,7 @@ test("reconnect revalidates registration, sanity-checks config, and syncs grants
   revoked = true;
   await reconnect();
   assert.equal(streams.length, 3, "revoked registration cannot open a new stream");
+  assert.equal(service.webhookConfigFresh(), false);
   assert.equal(service.manifestSync.state, "retrying");
 });
 
@@ -223,6 +227,7 @@ test("invalid streamed configuration cancels the stream and repeats the registra
   t.after(() => service.dispose());
   let posts = 0;
   let cancelled = 0;
+  service.webhookRuntime = { delivery: { start() {}, stop() {} } };
   const streams: ReadableStreamDefaultController<Uint8Array>[] = [];
   t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
     if (init.method === "POST") {
@@ -242,12 +247,45 @@ test("invalid streamed configuration cancels the stream and repeats the registra
   streams[0].enqueue(new TextEncoder().encode('event: config\ndata: {"apps":"invalid"}\n\n'));
   await setImmediate();
   assert.equal(cancelled, 1);
+  assert.equal(service.webhookConfigFresh(), false);
   assert.equal(service.scopedConfig, accepted, "invalid data cannot replace the last accepted configuration");
   t.mock.timers.tick(5000);
   await setImmediate();
   assert.equal(posts, 2);
   assert.equal(streams.length, 2);
   assert.equal(service.manifestSync.state, "synced");
+  assert.equal(service.webhookConfigFresh(), true);
+  service.lastSync = performance.now() - 61_000;
+  streams[1].enqueue(new TextEncoder().encode("event: heartbeat\ndata: keepalive\n\n"));
+  await setImmediate();
+  assert.equal(cancelled, 2);
+  assert.equal(service.webhookConfigFresh(), false);
+  t.mock.timers.tick(5000);
+  await setImmediate();
+  assert.equal(posts, 3);
+  assert.equal(service.webhookConfigFresh(), true);
+});
+
+test("a rejected stream invalidates the publisher until the next successful poll", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const service = serviceFixture();
+  service.webhookRuntime = { delivery: { start() {}, stop() {} } };
+  t.after(() => service.dispose());
+  let polls = 0;
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    if (init.method === "POST") {
+      polls++;
+      return Response.json({ tenants: [], apps: [], managementOrigins: [] });
+    }
+    return polls === 1 ? new Response(null, { status: 401 }) : new Response(new ReadableStream());
+  });
+  assert.equal(await service.connectToControlPlane(obs), true);
+  await setImmediate();
+  assert.equal(service.webhookConfigFresh(), false);
+  t.mock.timers.tick(5000);
+  await setImmediate();
+  assert.equal(polls, 2);
+  assert.equal(service.webhookConfigFresh(), true);
 });
 
 test("bootstrap honors Retry-After and exposes a sanitized correlated failure until recovery", async t => {
@@ -277,4 +315,43 @@ test("bootstrap honors Retry-After and exposes a sanitized correlated failure un
   await setImmediate();
   assert.equal(service.renderHealth().status, 200);
   assert.notEqual(ids[0], ids[1]);
+});
+
+test("publisher renews on keepalive and reconnects a silent stream without waiting for another frame", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const service = serviceFixture();
+  service.webhookRuntime = { delivery: { start() {}, stop() {} } };
+  t.after(() => service.dispose());
+  let polls = 0;
+  let stream!: ReadableStreamDefaultController<Uint8Array>;
+  let signal!: AbortSignal;
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    if (init.method === "POST") {
+      polls++;
+      return Response.json({ tenants: [], apps: [], managementOrigins: [] });
+    }
+    signal = init.signal!;
+    return new Response(new ReadableStream<Uint8Array>({ start(controller) {
+      stream = controller;
+      signal.addEventListener("abort", () => controller.error(new DOMException("Aborted", "AbortError")), { once: true });
+    } }));
+  });
+  assert.equal(await service.connectToControlPlane(obs), true);
+  await setImmediate();
+  t.mock.timers.tick(30_000);
+  stream.enqueue(new TextEncoder().encode("event: heartbeat\ndata: keepalive\n\n"));
+  await setImmediate();
+  t.mock.timers.tick(45_000);
+  assert.equal(signal.aborted, false);
+  stream.enqueue(new TextEncoder().encode('event: config\ndata: {"tenants":[],"apps":[],"managementOrigins":[]}\n\n'));
+  await setImmediate();
+  t.mock.timers.tick(59_999);
+  assert.equal(signal.aborted, false);
+  t.mock.timers.tick(1);
+  assert.equal(signal.aborted, true);
+  assert.equal(service.webhookConfigFresh(), false);
+  t.mock.timers.tick(5000);
+  await setImmediate();
+  assert.equal(polls, 2);
+  assert.equal(service.webhookConfigFresh(), true);
 });

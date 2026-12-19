@@ -940,13 +940,18 @@ at most 30 minutes and expire on snapshot replacement. Administrator targets
 use their own explicit grants. The tenant switch covers every target and the
 app switch covers user targets. Use a null app ID for tenant-only events.
 
+Managed publishers require a confirmed snapshot or a valid sync heartbeat
+within the last 60 seconds. Check `service.WebhooksReady` separately from
+general readiness. Queued work waits for a new snapshot when sync expires.
+
 Start `await hooks.RunAsync(stoppingToken)` in a hosted worker or schedule
 `DrainAsync`. Each replica must share the same directory on a volume supporting
 exclusive file locks and atomic rename. Provide a stable event key for retries.
 Receivers should deduplicate on `Idempotency-Key` because a crash after a
 successful POST can result in a repeated delivery. A recipient or revision
 change cancels earlier queued jobs. The service retries after 1, 5, 10, 15, 30,
-60, 360, 720 and 1,440 minutes. Temporary authorization outages use their own
+60, 360, 720 and 1,440 minutes. The attempt limit is the smaller of the target's
+`maxAttempts` and 10, including the first POST. Authorization outages use their own
 bounded retry schedule. If a queue becomes unreadable, restore it from a
 known-good copy to preserve delivery and deduplication history. Other targets
 continue processing. `await hooks.StatusAsync(targetId)` returns
