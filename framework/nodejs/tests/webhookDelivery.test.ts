@@ -143,3 +143,26 @@ test("service validates target scope and size, and transport accepts only public
     await assert.rejects(secureWebhookFetch(url, {}), /public HTTPS/);
   }
 });
+
+test("frequent discovery preserves the hourly orphan cleanup deadline", async t => {
+  const { event, target, create, directory, tick } = await setup(t);
+  const worker = create();
+  await worker.enqueue(target, event);
+  const dir = join(directory, (await readdir(directory)).find(name => !name.startsWith("."))!);
+  const orphan = join(dir, "orphan.body");
+  await writeFile(orphan, "orphan");
+  await worker.drain();
+  assert.equal(await readFile(orphan, "utf8"), "orphan");
+
+  // File age uses the filesystem clock. Simulate an orphan past the writer grace period.
+  await utimes(orphan, new Date(0), new Date(0));
+  for (let scan = 1; scan < 120; scan++) {
+    tick(0.5);
+    await worker.drain();
+  }
+  assert.equal(await readFile(orphan, "utf8"), "orphan");
+  tick(0.5);
+  await worker.drain();
+  await assert.rejects(readFile(orphan), { code: "ENOENT" });
+  assert.equal((await worker.history(target.id)).length, 1);
+});

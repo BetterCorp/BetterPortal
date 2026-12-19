@@ -296,17 +296,18 @@ export class WebhookDelivery {
     if (now >= this.discoverAt) {
       await mkdir(this.options.directory, { recursive: true, mode: 0o700 });
       const entries = await readdir(this.options.directory);
+      const cleanupDue = now >= this.cleanupAt;
       for (const name of entries) {
         if (!/^[a-f0-9]{64}$/.test(name)) continue;
         const dir = join(this.options.directory, name);
         try {
-          if (now >= this.cleanupAt) await this.cleanup(dir, now);
+          if (cleanupDue) await this.cleanup(dir, now);
           const queue = await readQueue(dir);
           if (queue?.pending.length) this.due.set(dir, queue.claim?.until ?? queue.next);
         } catch (error) { this.options.onError?.(error); }
       }
       this.discoverAt = now + 30_000;
-      this.cleanupAt = now + 60 * MINUTE;
+      if (cleanupDue) this.cleanupAt = now + 60 * MINUTE;
     }
 
     const ready = [...this.due].filter(([, next]) => next <= now);
