@@ -94,7 +94,7 @@ internal static class TypeChecks
             apps = new[] { new { id = appId, tenantId, slug = "app", title = "App", hostnames = new[] { "example.test" } } } });
         var context = new RequestContext(config.ById(tenantId, appId)!, new(), "GET", "/");
         var inputs = new Dictionary<string, object?>();
-        Check(handler.Invoke(context, inputs).AsTask().GetAwaiter().GetResult().AccessTokenSeconds == 900, "Typed handler input/output defaults changed");
+        Check(handler.Invoke(context, inputs).AsTask().GetAwaiter().GetResult() is TokenLifetimeConfig { AccessTokenSeconds: 900 }, "Typed handler input/output defaults changed");
         var prepared = handler.Prepare(context, inputs);
         var payload = new { @params = prepared.Params, query = prepared.Query, headers = prepared.Headers, request = prepared.Request };
         Check(Json.Write(Contracts.Parse(Contracts.Import(handler.InputDocument), payload)) == Json.Write(payload), "Handler type document differs from parsed inputs");

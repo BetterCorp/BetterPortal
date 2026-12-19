@@ -3,13 +3,22 @@ using Node = System.Collections.Generic.Dictionary<string, object?>;
 
 namespace BetterPortal;
 
-public sealed class StreamRenderers<TItem, TSummary>
+public abstract class StreamRenderers
 {
+    internal StreamRenderers() { }
+    public abstract Renderer<Generated.StreamShellContext> Shell { get; }
+    public abstract Renderer Item { get; }
+    public abstract Renderer? Summary { get; }
+    public abstract Renderer<Generated.StreamErrorFrame>? Error { get; }
     public string Renderer => Shell.Identity.Renderer;
-    public Renderer<Generated.StreamShellContext> Shell { get; }
-    public Renderer<TItem> Item { get; }
-    public Renderer<TSummary>? Summary { get; }
-    public Renderer<Generated.StreamErrorFrame>? Error { get; }
+}
+
+public sealed class StreamRenderers<TItem, TSummary> : StreamRenderers
+{
+    public override Renderer<Generated.StreamShellContext> Shell { get; }
+    public override Renderer<TItem> Item { get; }
+    public override Renderer<TSummary>? Summary { get; }
+    public override Renderer<Generated.StreamErrorFrame>? Error { get; }
     public StreamRenderers(string renderer,
         Func<Generated.StreamShellContext, RenderContext, ValueTask<string>> shell,
         Func<TItem, RenderContext, ValueTask<string>> item,
@@ -28,7 +37,7 @@ public sealed class FiniteHandler<TParams, TQuery, THeaders, TBody, TItem, TSumm
 {
     private readonly StreamHandler<TItem, TSummary, HandlerContext<TParams, TQuery, THeaders, TBody>> stream;
     private readonly int maxItems, maxBytes, maxFrameBytes;
-    private readonly IReadOnlyDictionary<string, StreamRenderers<TItem, TSummary>> streamRenderers;
+    private readonly IReadOnlyDictionary<string, StreamRenderers> streamRenderers;
     public override Schema ResponseSchema => stream.ResponseSchema;
     public override bool IsStreaming => true;
     public override IReadOnlyList<Renderer> Renderers { get; }
@@ -44,7 +53,7 @@ public sealed class FiniteHandler<TParams, TQuery, THeaders, TBody, TItem, TSumm
     }
     public FiniteHandler(Schema item, Func<HandlerContext<TParams, TQuery, THeaders, TBody>, CancellationToken, IAsyncEnumerable<StreamValue<TItem, TSummary>>> run,
         Schema? summary = null, Schema? @params = null, Schema? query = null, Schema? headers = null, Schema? request = null,
-        IEnumerable<Renderer<Node>>? renderers = null, IEnumerable<StreamRenderers<TItem, TSummary>>? streamRenderers = null,
+        IEnumerable<Renderer<Node>>? renderers = null, IEnumerable<StreamRenderers>? streamRenderers = null,
         int maxFrameBytes = 1024 * 1024, int maxItems = 10000, int maxBytes = 8 * 1024 * 1024)
         : base(@params, query, headers, request)
     {
@@ -80,7 +89,7 @@ public sealed class FiniteHandler<TParams, TQuery, THeaders, TBody, TItem, TSumm
         return await renderer.Shell.Render(data, renderContext(renderer.Renderer, prepared.Params, prepared.Query));
     }
     private static T Decode<T>(object? value) => System.Text.Json.JsonSerializer.Deserialize<T>(Json.Write(value), Json.Options)!;
-    private async IAsyncEnumerable<byte[]> Sse(HandlerContext<TParams, TQuery, THeaders, TBody> prepared, StreamRenderers<TItem, TSummary>? renderer,
+    private async IAsyncEnumerable<byte[]> Sse(HandlerContext<TParams, TQuery, THeaders, TBody> prepared, StreamRenderers? renderer,
         RenderContext? context, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellation)
     {
         await foreach (var frame in stream.Frames(prepared, cancellation))
@@ -91,11 +100,11 @@ public sealed class FiniteHandler<TParams, TQuery, THeaders, TBody, TItem, TSumm
                 var data = Json.Write(frame);
                 if (renderer is not null && context is not null)
                 {
-                    if (kind == "item") data = await renderer.Item.Render(Decode<TItem>(frame["data"]), context);
+                    if (kind == "item") data = await renderer.Item.RenderUntyped(frame["data"], context);
                     else if (kind == "summary")
                     {
                         if (renderer.Summary is null) continue;
-                        data = await renderer.Summary.Render(Decode<TSummary>(frame["data"]), context);
+                        data = await renderer.Summary.RenderUntyped(frame["data"], context);
                     }
                     else if (kind == "end") data = "";
                     else if (renderer.Error is not null) data = await renderer.Error.Render(Decode<Generated.StreamErrorFrame>(frame), context);

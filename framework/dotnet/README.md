@@ -249,7 +249,7 @@ var scope = new EventScope("tenant-from-context", "app-from-context");
 await using var subscription = await route.Subscribe(scope, null);
 await route.Publish(scope, "tick");
 await using var events = subscription.Read().GetAsyncEnumerator();
-if (!await events.MoveNextAsync() || events.Current != "tick") throw new Exception("Missing tick");
+if (!await events.MoveNextAsync() || events.Current is not "tick") throw new Exception("Missing tick");
 ```
 
 `route.WriteSse(scope, context, destination, render: ...)` owns the subscription.
@@ -362,7 +362,7 @@ async IAsyncEnumerable<StreamValue<string, int>> Rows(HandlerContext<object?, ob
     yield return StreamValue<string, int>.Summary(1);
 }
 var handler = new FiniteHandler<object?, object?, object?, object?, string, int>(Contracts.Get("JsonValueSchema"), Rows,
-    summary: Contracts.Get("JsonValueSchema"), streamRenderers: [new("bootstrap5",
+    summary: Contracts.Get("JsonValueSchema"), streamRenderers: [new StreamRenderers<string, int>("bootstrap5",
         (data, context) => ValueTask.FromResult("<div hx-ext=\"sse\" hx-sse:connect=\"" + WebUtility.HtmlEncode(data.SseConnectPath)
             + "\"><div sse-swap=\"item\" hx-swap=\"beforeend\"></div></div>"),
         (value, context) => ValueTask.FromResult("<p>" + WebUtility.HtmlEncode(value) + "</p>"))]);
@@ -887,7 +887,14 @@ in a handler or renderer and `context.RequirePermission(key)` in a handler.
 `Permissions.Permission(key, schema)` guards an object property in a response,
 stream item or webhook. The producer still supplies required fields. The public
 schema allows omission, and the service removes fields the recipient cannot read.
-Use an optional field on the consumer's CLR type if it can be redacted.
+`Handler.Invoke` returns `object?` and `Subscription.Read` yields `object?`.
+Without permission annotations these values retain the validated CLR type.
+With annotations the service returns projected JSON values, including dictionaries
+for objects. Direct SSE render callbacks also receive this public value. For
+handler and feed HTML, use `Renderer<object?>` or a separate public renderer type
+with optional members for every field that may be withheld. Likewise, use
+`StreamRenderers<PublicItem, PublicSummary>` for finite streams with guarded fields. The mapper and
+handler still return the producer type.
 
 The following example declares a guarded event and emits it into an empty
 subscription list. Replace the sample snapshot with managed sync and use a

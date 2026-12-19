@@ -1,6 +1,5 @@
 using AnyVali;
 using System.Runtime.CompilerServices;
-using System.Text.Json;
 using Node = System.Collections.Generic.Dictionary<string, object?>;
 
 namespace BetterPortal;
@@ -136,13 +135,6 @@ public static class Permissions
 
     internal static object? Project(Schema schema, object? value, IPermissionContext? context) =>
         Document(schema) is { } document ? Filter(document, value, key => context?.Can(key) == true) : value;
-
-    internal static T ProjectTyped<T>(Schema schema, T value, IPermissionContext? context)
-    {
-        if (Document(schema) is null) return value;
-        var projected = Project(schema, value, context);
-        return JsonSerializer.Deserialize<T>(Json.Write(projected), Json.Options)!;
-    }
 
     /// <summary>Project an already validated value without mutating the producer object.</summary>
     public static object? Filter(Node document, object? value, Func<string, bool> can)

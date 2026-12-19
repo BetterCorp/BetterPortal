@@ -37,19 +37,19 @@ public sealed class SseFeed<TInput, TEvent> : SseFeed
         : base(owner, viewId, input, @event, renderers) { this.publish = publish; this.open = open; }
 
     public static SseFeed<TInput, TEvent> Bind<TParams, TQuery, THeaders, TBody>(Handler<TParams, TQuery, THeaders, TBody> owner,
-        SseRoute<TInput, TEvent, HandlerContext<TParams, TQuery, THeaders, TBody>> route, IEnumerable<Renderer<TEvent>>? renderers = null)
+        SseRoute<TInput, TEvent, HandlerContext<TParams, TQuery, THeaders, TBody>> route, IEnumerable<Renderer>? renderers = null)
     {
         var entries = (renderers ?? []).ToArray();
         return new(owner, route.ViewId, route.InputSchema, route.EventSchema, entries, route.Publish, (context, values, fragment, renderContext, cancellation) =>
         {
             var prepared = owner.Prepare(context, values, cancellation);
-            Func<TEvent, CancellationToken, ValueTask<string>>? render = null;
+            Func<object?, CancellationToken, ValueTask<string>>? render = null;
             if (fragment is not null)
             {
                 var theme = (context.Scope.App.GetValueOrDefault("shell") as Node)?.GetValueOrDefault("renderer") as string;
                 var renderer = Renderer.Select(entries, theme, "fragment", fragment);
                 var presentation = renderContext(renderer.Identity.Renderer, prepared.Params, prepared.Query);
-                render = (value, signal) => renderer.Render(value, presentation);
+                render = (value, signal) => renderer.RenderUntyped(value, presentation);
             }
             return new RawResponse(route.Wire(new(context.Scope.TenantId, context.Scope.AppId), prepared, render, cancellation: cancellation),
                 headers: new Dictionary<string, string> { ["content-type"] = "text/event-stream; charset=utf-8", ["cache-control"] = "no-store" });

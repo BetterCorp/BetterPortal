@@ -158,18 +158,18 @@ public sealed class SseRoute<TInput, TEvent, TContext>(string viewId, Schema inp
         new(this, await transport.Subscribe(new(ViewId, scope), cancellation), context);
 
     public Task WriteSse(EventScope scope, TContext context, Stream destination,
-        Func<TEvent, CancellationToken, ValueTask<string>>? render = null, string? eventType = null, CancellationToken cancellation = default)
+        Func<object?, CancellationToken, ValueTask<string>>? render = null, string? eventType = null, CancellationToken cancellation = default)
         => SseWire.Write(Messages(scope, context, render, eventType, cancellation), destination, maxPayloadBytes, cancellation);
 
     public async IAsyncEnumerable<byte[]> Wire(EventScope scope, TContext context,
-        Func<TEvent, CancellationToken, ValueTask<string>>? render = null, string? eventType = null,
+        Func<object?, CancellationToken, ValueTask<string>>? render = null, string? eventType = null,
         [EnumeratorCancellation] CancellationToken cancellation = default)
     {
         await foreach (var message in Messages(scope, context, render, eventType, cancellation))
             yield return await SseWire.Encode(message, maxPayloadBytes, cancellation);
     }
     private async IAsyncEnumerable<SseItem<string>> Messages(EventScope scope, TContext context,
-        Func<TEvent, CancellationToken, ValueTask<string>>? render, string? eventType, [EnumeratorCancellation] CancellationToken cancellation)
+        Func<object?, CancellationToken, ValueTask<string>>? render, string? eventType, [EnumeratorCancellation] CancellationToken cancellation)
     {
         SseWire.CheckName(eventType);
         await using var subscription = await Subscribe(scope, context, cancellation);
@@ -178,7 +178,7 @@ public sealed class SseRoute<TInput, TEvent, TContext>(string viewId, Schema inp
             SseItem<string> message;
             try
             {
-                var data = render is null ? EventData(Permissions.Project(EventSchema, value, context as IPermissionContext)) : await render(value, cancellation).AsTask().WaitAsync(cancellation);
+                var data = render is null ? EventData(value) : await render(value, cancellation).AsTask().WaitAsync(cancellation);
                 if (new UTF8Encoding(false, true).GetByteCount(data) > maxPayloadBytes) throw new ArgumentException("SSE data byte limit exceeded");
                 message = new(data, eventType);
             }
@@ -196,16 +196,16 @@ public sealed class SseRoute<TInput, TEvent, TContext>(string viewId, Schema inp
 
     public sealed class Subscription(SseRoute<TInput, TEvent, TContext> route, IEventSubscription subscription, TContext context) : IAsyncDisposable
     {
-        public async IAsyncEnumerable<TEvent> Read([EnumeratorCancellation] CancellationToken cancellation = default)
+        public async IAsyncEnumerable<object?> Read([EnumeratorCancellation] CancellationToken cancellation = default)
         {
             await foreach (var data in subscription.Read(cancellation))
             {
                 if (data.Length > route.maxPayloadBytes) throw new ArgumentException("Event payload byte limit exceeded");
                 var input = Contracts.Parse<TInput>(route.InputSchema, Json.Read(new UTF8Encoding(false, true).GetString(data.Span)));
                 var result = Contracts.Parse<TEvent>(route.EventSchema, await route.map(input, context, cancellation).AsTask().WaitAsync(cancellation));
-                result = Permissions.ProjectTyped(route.EventSchema, result, context as IPermissionContext);
-                route.Encode(result);
-                yield return result;
+                var projected = Permissions.Project(route.EventSchema, result, context as IPermissionContext);
+                route.Encode(projected);
+                yield return projected;
             }
         }
         public ValueTask DisposeAsync() => subscription.DisposeAsync();

@@ -123,7 +123,7 @@ public sealed class Handler<TParams, TQuery, THeaders, TBody, TResult> : Handler
     private readonly Func<HandlerContext<TParams, TQuery, THeaders, TBody>, ValueTask<TResult>> run;
     public Handler(Schema response, Func<HandlerContext<TParams, TQuery, THeaders, TBody>, ValueTask<TResult>> run,
         Schema? @params = null, Schema? query = null, Schema? headers = null, Schema? request = null,
-        IEnumerable<Renderer<TResult>>? renderers = null) : base(@params, query, headers, request)
+        IEnumerable<Renderer>? renderers = null) : base(@params, query, headers, request)
     {
         ArgumentNullException.ThrowIfNull(response); ArgumentNullException.ThrowIfNull(run);
         ResponseSchema = response; this.run = run;
@@ -144,8 +144,8 @@ public sealed class Handler<TParams, TQuery, THeaders, TBody, TResult> : Handler
         try { return (Contracts.Parse<TResult>(ResponseSchema, result), prepared); }
         catch (ValidationError error) { throw new HandlerOutputException(error); }
     }
-    public async ValueTask<TResult> Invoke(RequestContext context, IReadOnlyDictionary<string, object?> values, CancellationToken cancellation = default) =>
-        Permissions.ProjectTyped(ResponseSchema, (await Execute(context, values, cancellation)).Value, context);
+    public ValueTask<object?> Invoke(RequestContext context, IReadOnlyDictionary<string, object?> values, CancellationToken cancellation = default) =>
+        InvokeBoxed(context, values, cancellation);
     internal override async ValueTask<Invocation> ExecuteBoxed(RequestContext context, IReadOnlyDictionary<string, object?> values, CancellationToken cancellation)
     {
         var result = await Execute(context, values, cancellation);

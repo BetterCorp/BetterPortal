@@ -299,9 +299,85 @@ internal static class HealthChecks
         finally { path.Delete(true); }
     }
 
+    private sealed record RequiredOutput
+    {
+        public required string Id { get; init; }
+        [System.Text.Json.Serialization.JsonRequired]
+        public string Private { get; init; } = "fallback";
+    }
+
+    private sealed record Subscriber(bool Allowed) : IPermissionContext
+    {
+        public bool Can(string permission) => Allowed && permission == "details";
+    }
+
+    private static async Task ProjectedOutputs()
+    {
+        var schema = AnyVali.V.Object(new()
+        {
+            ["Id"] = AnyVali.V.String(),
+            ["Private"] = Permissions.Permission("details", AnyVali.V.String())
+        });
+        static RequiredOutput Produce(string value) => new() { Id = value, Private = "restricted" };
+        var handler = new Handler<object?, object?, object?, object?, RequiredOutput>(schema,
+            _ => ValueTask.FromResult(Produce("handler")), renderers: [
+                new Renderer<Node>(new() { Renderer = "bootstrap5" }, (value, _) => Json.Write(value))
+            ]);
+        var scope = new ScopedConfig(Snapshot(Issuer + "/jwks")).ById(Tenant, App)!;
+        var request = new RequestContext(scope, new(), "GET", "/");
+        var output = await handler.Invoke(request, new Node());
+        Require(Json.Write(output) == """{"Id":"handler"}""", "Handler restored a withheld field");
+        var presentation = RenderContext.Create(request, "guarded", "/", "bootstrap5", "page", "page", null, 200, new Node(), new Node());
+        Require(await handler.Renderers.Single().RenderUntyped(output, presentation) == Json.Write(output), "Renderer restored a withheld field");
+
+        static async IAsyncEnumerable<StreamValue<RequiredOutput, RequiredOutput>> Rows(
+            HandlerContext<object?, object?, object?, object?> context,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellation)
+        {
+            await Task.CompletedTask;
+            yield return StreamValue<RequiredOutput, RequiredOutput>.Item(Produce("item"));
+            yield return StreamValue<RequiredOutput, RequiredOutput>.Summary(Produce("summary"));
+        }
+        var finite = new FiniteHandler<object?, object?, object?, object?, RequiredOutput, RequiredOutput>(
+            schema, Rows, summary: schema, streamRenderers: [new StreamRenderers<Node, Node>("bootstrap5",
+                (_, _) => ValueTask.FromResult("shell"), (item, _) => ValueTask.FromResult(Json.Write(item)),
+                (summary, _) => ValueTask.FromResult(Json.Write(summary)))]);
+        scope.App["shell"] = new Node { ["renderer"] = "bootstrap5" };
+        await using var response = finite.OpenStream(request, new Node(), true, (_, _, _) => presentation);
+        var frames = new List<string>();
+        await foreach (var chunk in response.BodyChunks!) frames.Add(System.Text.Encoding.UTF8.GetString(chunk));
+        Require(frames.Count == 3 && frames[0].Contains("""{"Id":"item"}""") && frames[1].Contains("""{"Id":"summary"}"""),
+            "Finite SSE renderer did not receive projected item and summary");
+
+        await using var transport = new LocalEvents();
+        var route = new SseRoute<string, RequiredOutput, Subscriber>("guarded", AnyVali.V.String(), schema,
+            (value, _, _) => ValueTask.FromResult(Produce(value)), transport);
+        var address = new EventScope(Tenant, App);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await using var limited = await route.Subscribe(address, new(false));
+        await using var granted = await route.Subscribe(address, new(true));
+        await using var redacted = limited.Read(timeout.Token).GetAsyncEnumerator();
+        await using var full = granted.Read(timeout.Token).GetAsyncEnumerator();
+        await using var wire = route.Wire(address, new(false), cancellation: timeout.Token).GetAsyncEnumerator();
+        await using var rendered = route.Wire(address, new(false),
+            (value, _) => ValueTask.FromResult(Json.Write(value)), cancellation: timeout.Token).GetAsyncEnumerator();
+        foreach (var id in new[] { "first", "second" })
+        {
+            var next = wire.MoveNextAsync();
+            var nextRendered = rendered.MoveNextAsync();
+            await route.Publish(address, id);
+            var expected = Json.Write(new { Id = id });
+            Require(await redacted.MoveNextAsync() && Json.Write(redacted.Current) == expected, "Limited subscriber output changed");
+            Require(await full.MoveNextAsync() && Json.Write(full.Current) == Json.Write(Produce(id)), "Granted subscriber output changed");
+            Require(await next && System.Text.Encoding.UTF8.GetString(wire.Current) == "data: " + expected + "\n\n", "Wire restored a withheld field");
+            Require(await nextRendered && rendered.Current.SequenceEqual(wire.Current), "Custom SSE renderer received a producer DTO");
+        }
+    }
+
     /// <summary>Exercise health authorization, wire policy and lifecycle races against real ASP.NET and JWKS servers.</summary>
     internal static async Task Run()
     {
+        await ProjectedOutputs();
         await WebhookFreshnessChecks();
         await WebhookAccess();
         var key = KeyPair.Generate(); var requests = 0; Gate? gate = null;
