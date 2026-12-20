@@ -7,7 +7,6 @@
     "plugins": "node node_modules/@bsb/base/lib/scripts/list-plugin-search-paths.js"
   },
   "dependencies": {
-    "@betterportal/config-manager": "11.0.25",
     "@bsb/base": "9.7.9",
     "@bsb/config-vault": "9.7.5",
     "@bsb/observable-axiom": "9.7.5",
