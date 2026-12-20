@@ -1,0 +1,30 @@
+# BetterPortal service images
+
+**Forgejo service images** builds linux/amd64 containers. It does not deploy. The registry prefix is `code.bettercorp.dev/bettercorp/betterportal-`. Every tag is the exact stable npm version, except the already published Config Manager backfill.
+
+| Image suffix | Public package |
+| --- | --- |
+| config-manager | @betterportal/config-manager |
+| auth-default | @betterportal/auth-default |
+| auth-authress-io | @betterportal/auth-authress-io |
+| auth-workos | @betterportal/auth-workos |
+| bootstrap1 | @betterportal/theme-bootstrap1 |
+| embedded | @betterportal/theme-embedded |
+| hello-view | @betterportal/hello-view |
+| docs-site | @betterportal/docs-site |
+
+Docs Site includes signed Markdown from the user documentation sections. Plans and root-level audit files are excluded. The private registry application and Bootstrap 2 workspace are excluded even though they have service entrypoints. The Node framework and CLI, BSB plugin adapter, shared theme runtime, native SDKs and automation extensions ship as packages or source. The Python scaffold Dockerfile is for generated applications. None of these define an independent BetterPortal server image.
+
+## Backfill and future releases
+
+1. PRs test the seven remaining 11.0.25 images. From master, run **Forgejo service images** manually with **Publish** off for a rehearsal. Enable **Publish** only for the approved release. The 11.0.25 manager is excluded and its linked retention tag `11.0.25-50677480280-1` is checked against its original digest before publication.
+2. Select 11.1.0 only after 11.0.25 is complete. Publication requires all prior packages to be linked and readable. The manager must succeed before the other seven jobs start.
+3. For subsequent stable signed tags, successful **Release** runs trigger the matrix on master. The default is build and test. Setting repository variable `FORGEJO_SIGNED_IMAGES=true` opts into future automatic publication through the production environment. An unrelated package build or branch push cannot deploy anything.
+
+The source gate verifies the annotated tag, tested master commit, npm release and trigger SHA. Each image resolves a service-specific lock from the tested baseline in an empty context. Every BetterPortal tarball must match the signed release's version, gitHead and public npm integrity. The final image uses strict npm ci. An isolated smoke test starts the shipped entrypoint, checks the package, plugin, image labels and manifest, and requires three healthy probes. Services start in setup mode without tenant credentials. The manager uses disposable PostgreSQL.
+
+## Receipts
+
+The publisher refuses existing version tags. It downloads the manifest and all layers anonymously by digest and verifies the config against the tested bytes. Keep each version in Forgejo. GitHub retains the resolved lock and publication receipt for 90 days. The receipt contains the release and workflow commits, full digest reference, platform and config digests, lock hash and association status.
+
+If a push succeeds but the job fails, inspect the existing version before retrying. Never replace a published tag. [Forgejo 15](https://forgejo.org/docs/v15.0/user/packages/container/) tries repository linking only on first creation. If the receipt reports a missing link, use package **Settings → Link Repository → BetterCorp/BetterPortal** and confirm the same version under the mirror’s Packages tab. Verify worker pull access and continuity separately before any approved rollout.

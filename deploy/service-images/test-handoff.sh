@@ -3,10 +3,11 @@
 set -euo pipefail
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-cp publish.sh package-lock.json "$tmp/"
+cp publish.sh catalog.mjs "$tmp/"
+cp seed-lock.json "$tmp/resolved-lock.json"
 cd "$tmp"
-export EXPECTED=code.bettercorp.dev/bettercorp/betterportal-config-manager
-export TESTED=fixture SOURCE=release GITHUB_SHA=recipe GITHUB_RUN_ID=1 GITHUB_RUN_ATTEMPT=2
+export EXPECTED=code.bettercorp.dev/bettercorp/betterportal-auth-default
+export SERVICE=auth-default VERSION=11.0.25 TESTED=fixture SOURCE=release GITHUB_SHA=recipe GITHUB_RUN_ID=1 GITHUB_RUN_ATTEMPT=2
 export GITHUB_SERVER_URL=https://example.invalid GITHUB_REPOSITORY=fixture
 printf 'fixture' > config.json
 printf '[{"Config":"config.json"}]' > manifest.json
@@ -20,9 +21,9 @@ cat > docker <<'MOCK'
 set -eu
 case "$1" in
   image) tar -cf - config.json manifest.json ;;
-  tag) test "$2" = "$TESTED" && test "$3" = "$EXPECTED:11.0.25-1-2" ;;
+  tag) test "$2" = "$TESTED" && test "$3" = "$EXPECTED:11.0.25" ;;
   push)
-    test "$2" = "$EXPECTED:11.0.25-1-2"
+    test "$2" = "$EXPECTED:11.0.25"
     echo "fixture: digest: $REMOTE size: 123" ;;
   *) exit 1 ;;
 esac
@@ -32,6 +33,15 @@ cat > skopeo <<'MOCK'
 set -eu
 case "$1" in
   inspect)
+    if [[ "$2" == --raw ]]; then
+      test "$3" = "docker://$EXPECTED:$VERSION"
+      case "${EXISTING:-absent}" in
+        yes) exit 0 ;;
+        unavailable) echo timeout >&2 ;;
+        absent) echo 'manifest unknown' >&2 ;;
+      esac
+      exit 1
+    fi
     test "$*" = "inspect --no-creds --raw docker://$EXPECTED@$REMOTE"
     cat "${MANIFEST:-platform}.json" ;;
   copy)
@@ -45,11 +55,14 @@ MOCK
 cat > curl <<'MOCK'
 #!/usr/bin/env bash
 set -eu
-test "${!#}" = https://code.bettercorp.dev/api/v1/packages/bettercorp/container/betterportal-config-manager/11.0.25-1-2
-printf '{"name":"betterportal-config-manager","type":"container","version":"11.0.25-1-2","repository":{"full_name":"%s","html_url":"https://code.bettercorp.dev/BetterCorp/BetterPortal"}}' "${LINK:-BetterCorp/BetterPortal}"
+test "${!#}" = https://code.bettercorp.dev/api/v1/packages/bettercorp/container/betterportal-auth-default/11.0.25
+printf '{"name":"betterportal-auth-default","type":"container","version":"11.0.25","repository":{"full_name":"%s","html_url":"https://code.bettercorp.dev/BetterCorp/BetterPortal"}}' "${LINK:-BetterCorp/BetterPortal}"
 MOCK
 chmod +x docker skopeo curl
 export PATH="$tmp:$PATH"
+if SERVICE=config-manager bash publish.sh; then exit 1; fi
+if EXISTING=yes bash publish.sh; then exit 1; fi
+if EXISTING=unavailable bash publish.sh; then exit 1; fi
 if FAIL_READBACK=yes bash publish.sh; then exit 1; fi
 if MANIFEST=index bash publish.sh; then exit 1; fi
 printf 'different' > config.json

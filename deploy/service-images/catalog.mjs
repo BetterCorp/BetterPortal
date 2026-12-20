@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+
+// Public runnable workspaces only. Publish names are never supplied by workflow inputs.
+export const images = {
+  'config-manager': ['services/nodejs/admin/config-manager', 'config-manager', 'config-manager'],
+  'auth-default': ['services/nodejs/auth-default', 'auth-default', 'auth.default'],
+  'auth-authress-io': ['services/nodejs/auth-authress-io', 'auth-authress-io', 'auth.authress-io'],
+  'auth-workos': ['services/nodejs/auth-workos', 'auth-workos', 'auth.workos'],
+  bootstrap1: ['themes/nodejs/bootstrap1', 'theme-bootstrap1', 'theme.bootstrap1'],
+  embedded: ['themes/nodejs/embedded', 'theme-embedded', 'theme.embedded'],
+  'hello-view': ['services/nodejs/examples/hello-view', 'hello-view', 'hello-view'],
+  'docs-site': ['services/nodejs/docs-site', 'docs-site', 'docs-site']
+};
+
+export function image(name) {
+  assert(Object.hasOwn(images, name), 'Unknown or private image');
+  const [workspace, suffix, id] = images[name];
+  return { name, workspace, pkg: '@betterportal/' + suffix, plugin: 'service-betterportal-' + suffix,
+    id: 'org.betterportal.' + id, repository: 'code.bettercorp.dev/bettercorp/betterportal-' + name };
+}
+
+export function git(source, path) {
+  assert.match(source, /^[0-9a-f]{40}$/);
+  return execFileSync('git', ['show', source + ':' + path], {encoding:'utf8'});
+}
+
+export function validateWorkspace(target, version, pkg) {
+  assert.equal(pkg.name, target.pkg);
+  assert.equal(pkg.version, version);
+  assert(!pkg.private && pkg.publishConfig?.access === 'public', 'Public npm workspace required');
+  assert.equal(pkg.scripts.start, 'bsb-plugin-cli start');
+}
+
+export function targets(version) {
+  assert.match(version, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
+  const [major, minor, patch] = version.split('.').map(Number);
+  assert(major > 11 || (major === 11 && (minor > 0 || patch >= 25)), 'Unsupported historical release');
+  const names = Object.keys(images);
+  return version === '11.0.25' ? names.slice(1) : names;
+}
