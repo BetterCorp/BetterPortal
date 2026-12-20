@@ -1,0 +1,16 @@
+{
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node node_modules/@bsb/base/lib/cli.js",
+    "debug": "BSB_DEBUG=true node node_modules/@bsb/base/lib/cli.js",
+    "plugins": "node node_modules/@bsb/base/lib/scripts/list-plugin-search-paths.js"
+  },
+  "dependencies": {
+    "@bsb/base": "9.7.9",
+    "@bsb/config-vault": "9.7.5",
+    "@bsb/observable-axiom": "9.7.5",
+    "anyvali": "1.2.0",
+    "crossws": "0.4.17"
+  }
+}

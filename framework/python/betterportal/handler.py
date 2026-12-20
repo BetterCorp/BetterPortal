@@ -8,6 +8,7 @@ from types import MappingProxyType
 from typing import Any, Awaitable, Callable, Generic, Iterable, Mapping, TYPE_CHECKING, TypeVar, Union, cast
 
 import anyvali as av
+from .permissions import filtered
 from .authorization import AuthorizedCaller
 from .context import ScopedContext
 from .contracts import contract, export, object_document
@@ -71,6 +72,7 @@ class RequestContext:
     response: ResponseState = field(default_factory=ResponseState)
     url_context: Urls | None = None
     client_context: RequestClients | None = field(default=None, repr=False, compare=False)
+    permissions: frozenset[str] = frozenset()
     _retired: asyncio.Event | None = field(default=None, repr=False, compare=False)
     @property
     def trace(self) -> TraceContext | None: return current_trace()
@@ -98,6 +100,7 @@ class HandlerContext(Generic[Params, Query, Headers, Body]):
     query: Query
     headers: Headers
     request: Body
+    def can(self, key: str) -> bool: return key in self.request_context.permissions
     def chrome(self, value: Mapping[str, Union[BetterPortalRouteChromeValueInput, list[str]]]) -> None:
         """Override chrome for a successful GET HTML page; parents are service paths or plain text."""
         self.response.page_chrome.update(contract("BetterPortalRouteChromeSchema").parse(value))
@@ -200,7 +203,8 @@ class Handler(HandlerInputs[Params, Query, Headers, Body], Generic[Params, Query
             await result.aclose()
             raise TypeError("Raw responses require a RawHandler")
         try:
-            return Invocation(self.response_schema.parse(cast(Result, result)), prepared.params, prepared.query)
+            validated = self.response_schema.parse(cast(Result, result))
+            return Invocation(filtered(av.export_schema(self.response_schema), validated, context.permissions), prepared.params, prepared.query)
         except av.ValidationError as error:
             raise HandlerOutputError("Response validation failed") from error
 

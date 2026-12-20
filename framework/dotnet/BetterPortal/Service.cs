@@ -17,9 +17,13 @@ public sealed partial class Service : IAsyncDisposable
     private readonly Generated.BpSchemaOutput schema;
     private volatile bool closed;
     public Service(Registry registry, Generated.ManifestDeclarationInput declaration, ScopedConfig? snapshot = null,
-        IStateStore? stateStore = null, bool managed = false, string? previewKey = null, ConfigApi? configApi = null, KeyPair? signingKey = null)
+        IStateStore? stateStore = null, bool managed = false, string? previewKey = null, ConfigApi? configApi = null, KeyPair? signingKey = null,
+        TimeProvider? timeProvider = null)
     {
+        clock = timeProvider ?? TimeProvider.System;
         Registry = registry; schema = registry.Schema(declaration);
+        webhookEvents = ClientContract.Items((Node)Contracts.Parse("ManifestDeclarationSchema", declaration)!, "webhooks")
+            .ToDictionary(item => (string)item["id"]!, StringComparer.Ordinal);
         SigningKey = signingKey; clients = new(() => new ServiceClients(this));
         this.configApi = configApi ?? new ConfigApi(); configSchema = this.configApi.Schema(schema.Manifest.PluginId, schema.Manifest.ConfigSchemas);
         provisionable = managed && configApi is null && snapshot is null;
@@ -125,6 +129,7 @@ public sealed partial class Service : IAsyncDisposable
             }
             if (hints.VaryBy.Count > 0) responseHeaders["vary"] += ", " + string.Join(", ", hints.VaryBy);
             return new(new RequestContext(scope, caller, method, path, values) { Urls = BuildUrls(current, scope, path, normalized, scheme),
+                Grants = Permissions.Grants(scope.App, (caller.User?.GetValueOrDefault("roles") as List<object?> ?? []).Cast<string>(), owner),
                 SnapshotRetired = current.Retirement.Token,
                 ClientContext = new(Clients, scope.TenantId, scope.AppId, current, caller.User is not null ? RequestAuthorization.Bearer(normalized.GetValueOrDefault("authorization")) : null, cancellationToken) }, responseHeaders);
         }

@@ -1,3 +1,4 @@
+import { publicFields } from "./permissions.js";
 import * as av from "anyvali";
 import type { AnyValiDocument, SchemaNode } from "anyvali";
 import {
@@ -150,7 +151,8 @@ function looseSchemaNodes(document: AnyValiDocument): LooseSchemaNode[] {
  */
 export function toPublishedJsonSchemaDocument(
   schema: av.BaseSchema<unknown, unknown>,
-  label = "Published schema"
+  label = "Published schema",
+  direction: "input" | "output" = "input"
 ): JsonObject {
   const document = av.exportSchema(schema, "portable");
   if (referencesJsonValue(document.root)) {
@@ -166,5 +168,6 @@ export function toPublishedJsonSchemaDocument(
       + "Use a concrete AnyVali schema, JsonValueSchema, or JsonObjectSchema."
     );
   }
-  return JsonObjectSchema.parse(sanitizeJsonValue(document));
+  const result = JsonObjectSchema.parse(sanitizeJsonValue(document));
+  return direction === "output" ? publicFields(result) : result;
 }

@@ -100,90 +100,9 @@ const THEME_CONFIG_SCHEMAS: ConfigSchemaDescriptor[] = [
   }
 ];
 
-const DEFAULT_BOOTSTRAP2_LOGO_URL = bootstrap2AssetUrl("betterportal-logo.png");
-const DEFAULT_BOOTSTRAP2_FAVICON_16_URL = bootstrap2AssetUrl("betterportal-favicon-16.png");
-const DEFAULT_BOOTSTRAP2_FAVICON_URL = bootstrap2AssetUrl("betterportal-favicon-32.png");
-
 type SafeServiceTarget =
   | { ok: true; origin: string; path: string; url: string }
   | { ok: false; error: string };
-
-function parseAbsoluteHttpUrl(value: string): URL | null {
-  if (!/^https?:\/\//i.test(value)) return null;
-  try {
-    return new URL(value);
-  } catch {
-    return null;
-  }
-}
-
-function sameOrigin(a: string, b: string): boolean {
-  if (a.toLowerCase() === b.toLowerCase()) return true;
-  try {
-    return new URL(a).host.toLowerCase() === new URL(b).host.toLowerCase();
-  } catch {
-    return false;
-  }
-}
-
-function resolveConcreteMode(mode: unknown, fallback: unknown): "light" | "dark" {
-  if (mode === "dark" || mode === "light") return mode;
-  if (fallback === "dark" || fallback === "light") return fallback;
-  return "dark";
-}
-
-function escapeHtml(value: unknown): string {
-  return String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-/**
- * hx-trigger spec for a fragment wrapper. Besides the initial load, every
- * fragment listens for conventional reload events on <body>:
- *   bp:fragment:<location>.<fragmentId>  - reload one specific fragment
- *   bp:fragments:<pluginId>              - reload all fragments of a service
- * Any service response can fire these via the HX-Trigger header (e.g. auth
- * after login/logout); fragments that listen reload, everyone else ignores.
- */
-function resolveSafeServiceViewTarget(
-  service: { hostname: string } | { endpointBaseUrl: string },
-  route: Parameters<typeof buildServiceViewUrl>[1],
-  currentPath: string,
-  themeOrigin: string
-): SafeServiceTarget {
-  const viewUrl = buildServiceViewUrl(service, route, currentPath);
-  if (!viewUrl) {
-    return {
-      ok: false,
-      error: "Invalid BetterPortal route: required route parameters are unresolved."
-    };
-  }
-  const parsed = parseAbsoluteHttpUrl(viewUrl);
-  if (!parsed) {
-    return {
-      ok: false,
-      error: "Invalid BetterPortal route: content service must use an absolute http(s) origin."
-    };
-  }
-
-  if (sameOrigin(parsed.origin, themeOrigin)) {
-    return {
-      ok: false,
-      error: "Invalid BetterPortal route: content service resolves to the theme origin."
-    };
-  }
-
-  return {
-    ok: true,
-    origin: parsed.origin,
-    path: `${parsed.pathname}${parsed.search}`,
-    url: viewUrl
-  };
-}
 
 const Config = createConfigSchema(
   {
@@ -1188,6 +1107,87 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
     });
   }
 
+}
+
+const DEFAULT_BOOTSTRAP2_LOGO_URL = bootstrap2AssetUrl("betterportal-logo.png");
+const DEFAULT_BOOTSTRAP2_FAVICON_16_URL = bootstrap2AssetUrl("betterportal-favicon-16.png");
+const DEFAULT_BOOTSTRAP2_FAVICON_URL = bootstrap2AssetUrl("betterportal-favicon-32.png");
+
+function parseAbsoluteHttpUrl(value: string): URL | null {
+  if (!/^https?:\/\//i.test(value)) return null;
+  try {
+    return new URL(value);
+  } catch {
+    return null;
+  }
+}
+
+function sameOrigin(a: string, b: string): boolean {
+  if (a.toLowerCase() === b.toLowerCase()) return true;
+  try {
+    return new URL(a).host.toLowerCase() === new URL(b).host.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
+function resolveConcreteMode(mode: unknown, fallback: unknown): "light" | "dark" {
+  if (mode === "dark" || mode === "light") return mode;
+  if (fallback === "dark" || fallback === "light") return fallback;
+  return "dark";
+}
+
+function escapeHtml(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/**
+ * hx-trigger spec for a fragment wrapper. Besides the initial load, every
+ * fragment listens for conventional reload events on <body>:
+ *   bp:fragment:<location>.<fragmentId>  - reload one specific fragment
+ *   bp:fragments:<pluginId>              - reload all fragments of a service
+ * Any service response can fire these via the HX-Trigger header (e.g. auth
+ * after login/logout); fragments that listen reload, everyone else ignores.
+ */
+function resolveSafeServiceViewTarget(
+  service: { hostname: string } | { endpointBaseUrl: string },
+  route: Parameters<typeof buildServiceViewUrl>[1],
+  currentPath: string,
+  themeOrigin: string
+): SafeServiceTarget {
+  const viewUrl = buildServiceViewUrl(service, route, currentPath);
+  if (!viewUrl) {
+    return {
+      ok: false,
+      error: "Invalid BetterPortal route: required route parameters are unresolved."
+    };
+  }
+  const parsed = parseAbsoluteHttpUrl(viewUrl);
+  if (!parsed) {
+    return {
+      ok: false,
+      error: "Invalid BetterPortal route: content service must use an absolute http(s) origin."
+    };
+  }
+
+  if (sameOrigin(parsed.origin, themeOrigin)) {
+    return {
+      ok: false,
+      error: "Invalid BetterPortal route: content service resolves to the theme origin."
+    };
+  }
+
+  return {
+    ok: true,
+    origin: parsed.origin,
+    path: `${parsed.pathname}${parsed.search}`,
+    url: viewUrl
+  };
 }
 
 export { Config, EventSchemas };

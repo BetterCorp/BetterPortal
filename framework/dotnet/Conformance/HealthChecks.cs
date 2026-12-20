@@ -55,9 +55,331 @@ internal static class HealthChecks
         ["tenantId"] = Tenant, ["appId"] = App, ["roles"] = Array.Empty<string>(), ["jti"] = Guid.NewGuid().ToString(),
         ["iat"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(), ["exp"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 600, ["tokenType"] = "access"
     };
+    private sealed class ManualClock : TimeProvider
+    {
+        private long ticks;
+        private int reads;
+        public int Reads => Volatile.Read(ref reads);
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp()
+        {
+            var value = Interlocked.Read(ref ticks);
+            Interlocked.Increment(ref reads);
+            return value;
+        }
+        public void Advance(int seconds) => Interlocked.Add(ref ticks, TimeSpan.FromSeconds(seconds).Ticks);
+    }
+
+    private static async Task WebhookFreshnessChecks()
+    {
+        var path = Directory.CreateTempSubdirectory("bp-webhook-freshness-");
+        try
+        {
+            var clock = new ManualClock();
+            var serviceId = Guid.CreateVersion7().ToString();
+            var targetId = Guid.CreateVersion7().ToString();
+            var createdAt = DateTime.UtcNow.ToString("O");
+            var snapshot = new {
+                serviceIdentity = new { id = serviceId },
+                tenants = new[] { new { id = Tenant, slug = "tenant", title = "Tenant",
+                    services = new[] { new { id = serviceId, hostname = "https://clients.example.test", createdAt } } } },
+                apps = new[] { new { id = App, tenantId = Tenant, slug = "app", title = "App", hostnames = new[] { "example.test" } } },
+                managementOrigins = Array.Empty<string>(),
+                webhookTargets = new[] { new { id = targetId, tenantId = Tenant, appId = App, serviceId, eventId = "changed", maxAttempts = 1,
+                    url = "https://127.0.0.1/", secret = "sample-signing-value", createdAt, permissions = Array.Empty<string>() } }
+            };
+            var declaration = Contracts.Parse<BetterPortal.Generated.ManifestDeclarationInput>("ManifestDeclarationSchema", new {
+                pluginId = "org.example.clients", version = "1.0.0", title = "Clients", description = "Client events",
+                webhooks = new[] { new { id = "changed", title = "Changed", payloadSchema = AnyVali.V.Export(AnyVali.V.String()) } }
+            });
+            var gate = new Gate();
+            var polls = 0;
+            var events = System.Threading.Channels.Channel.CreateUnbounded<string>();
+            await using var control = Host();
+            control.MapPost("/.well-known/bp/sync/poll", async (HttpContext ctx) =>
+            {
+                if (Interlocked.Increment(ref polls) > 1)
+                {
+                    gate.Started.TrySetResult();
+                    await gate.Release.Task.WaitAsync(ctx.RequestAborted);
+                }
+                return Results.Json(snapshot);
+            });
+            control.MapGet("/.well-known/bp/sync", async (HttpContext ctx) =>
+            {
+                ctx.Response.ContentType = "text/event-stream";
+                await ctx.Response.StartAsync();
+                await ctx.Response.Body.FlushAsync(ctx.RequestAborted);
+                await foreach (var frame in events.Reader.ReadAllAsync(ctx.RequestAborted))
+                {
+                    await ctx.Response.WriteAsync(frame, ctx.RequestAborted);
+                    await ctx.Response.Body.FlushAsync(ctx.RequestAborted);
+                }
+            });
+            await control.StartAsync();
+            await using var service = new Service(new Registry([]), declaration, managed: true, timeProvider: clock);
+            await using var sync = new ControlPlaneSync(service, Address(control), "fixture", retryDelay: TimeSpan.FromMilliseconds(20));
+            var hooks = service.OpenWebhooks(path.FullName);
+            var scope = new WebhookScope(Tenant, App, serviceId, "changed");
+            async Task Until(Func<bool> ready)
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                while (!ready()) await Task.Delay(5, timeout.Token);
+            }
+            Require(!service.WebhooksReady && await sync.StartAsync() && service.WebhooksReady, "Poll did not confirm webhook settings");
+            await Until(() => sync.Status.Phase == "connected");
+            clock.Advance(50);
+            var reads = clock.Reads;
+            const string heartbeat = "event: heartbeat\ndata: keepalive\n\n";
+            await events.Writer.WriteAsync(heartbeat + heartbeat);
+            await Until(() => clock.Reads >= reads + 3);
+            clock.Advance(20);
+            Require(service.WebhooksReady && polls == 1, "Healthy idle stream expired");
+            Require((await hooks.EmitAsync(scope, "queued", "one")).Count == 1, "Fresh publisher did not queue");
+            try
+            {
+                await hooks.EmitAsync(scope, "late", "two", (_, data, _) => { clock.Advance(40); return Task.FromResult(data); });
+                throw new Exception("Stale preparation published");
+            }
+            catch (AggregateException error) when (error.InnerException is ClientException { Status: 503 }) { }
+            Require(service.Ready && !service.WebhooksReady, "Webhook expiry affected unrelated request readiness");
+            try { await hooks.EmitAsync(scope, "stale", "three"); throw new Exception("Stale publication allowed"); }
+            catch (ClientException error) when (error.Status == 503) { }
+            try
+            {
+                await hooks.HandleAsync("POST", "test", targetId, null, null, new Dictionary<string, string> { ["x-bp-webhook-ticket"] = "unused" });
+                throw new Exception("Stale test request allowed");
+            }
+            catch (RequestException error) when (error.Status == 503) { }
+            await hooks.DrainAsync();
+            Require(await hooks.StatusAsync(targetId) is { Pending: 1, Runs.Count: 0 }, "Stale queue was attempted");
+            await events.Writer.WriteAsync(heartbeat);
+            await gate.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Require(!service.WebhooksReady, "Late heartbeat reactivated stale configuration");
+            // Keep the retired HTTP response from consuming frames for the new connection.
+            events.Writer.TryComplete();
+            events = System.Threading.Channels.Channel.CreateUnbounded<string>();
+            gate.Release.TrySetResult();
+            await Until(() => service.WebhooksReady && sync.Status.Phase == "connected");
+            await hooks.DrainAsync();
+            var status = await hooks.StatusAsync(targetId);
+            Require(status.Pending == 0 && status.Runs.Single() is { State: "failed", Attempt: 1 }, "Reconnection or target attempt limit failed");
+            gate = new Gate();
+            events.Writer.TryComplete();
+            await gate.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            clock.Advance(61);
+            Require(service.Ready && !service.WebhooksReady, "Disconnected publisher kept running");
+            events = System.Threading.Channels.Channel.CreateUnbounded<string>();
+            gate.Release.TrySetResult();
+            await Until(() => service.WebhooksReady && sync.Status.Phase == "connected");
+            await events.Writer.WriteAsync("event: config\ndata: {}\n\n");
+            await Until(() => sync.Status.LastError == "invalid_update");
+            Require(!service.WebhooksReady, "Invalid update left webhook policy usable");
+        }
+        finally { path.Delete(true); }
+    }
+
+    private static async Task WebhookAccess()
+    {
+        var path = Directory.CreateTempSubdirectory("bp-webhook-mgmt-");
+        try
+        {
+            var key = KeyPair.Generate();
+            var serviceId = Guid.CreateVersion7().ToString();
+            var targetId = Guid.CreateVersion7().ToString();
+            var createdAt = DateTime.UtcNow.ToString("O");
+            await using var control = Host();
+            control.MapGet("/jwks", () => Results.Json(new { keys = new[] { key.PublicJwk() } }));
+            control.MapGet("/.well-known/bp/manage/webhooks/targets", (HttpContext ctx) =>
+                ctx.Request.Query["appId"] == App && ctx.Request.Query["serviceId"] == serviceId && ctx.Request.Headers.Authorization.Count == 1
+                    ? Results.Json(Array.Empty<object>()) : Results.BadRequest());
+            await control.StartAsync();
+            var origin = Address(control);
+            var snapshot = Copy(Snapshot(origin + "/jwks"));
+            snapshot["managementOrigins"] = new[] { "https://admin.example.test" };
+            snapshot["serviceIdentity"] = new { id = serviceId };
+            First(snapshot, "tenants")["services"] = new[] { new { id = serviceId, createdAt, hostname = "https://clients.example.test" } };
+            ((Node)First(snapshot, "apps")["auth"]!)["roles"] = new[] { new { id = "member", title = "Member",
+                servicePermissions = new[] { new { serviceId, permissions = new[] { "webhook" } } } } };
+            snapshot["webhookTargets"] = new[] { new { id = targetId, serviceId, tenantId = Tenant, appId = App,
+                ownerId = "member", ownerAuthServiceId = Other, createdAt, enabled = false,
+                eventId = "changed", url = "https://sink.example.test", secret = "sample-signing-value" } };
+            var declaration = new BetterPortal.Generated.ManifestDeclarationInput {
+                PluginId = "org.example.clients", Title = "Clients", Description = "Client events", Version = "1.0.0" };
+            await using var service = new Service(new Registry([]), declaration, new ScopedConfig(snapshot),
+                configApi: new ConfigApi(issuer: origin, jwksUri: origin + "/jwks"));
+            await using var host = Host();
+            host.MapBetterPortal(service, webhooks: service.OpenWebhooks(path.FullName));
+            await host.StartAsync();
+            using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { BaseAddress = new Uri(Address(host)) };
+            string Owner(string id)
+            {
+                var claims = Claims();
+                claims["sub"] = id;
+                claims["roles"] = new[] { "member" };
+                return "Bearer " + Tokens.Sign(key, claims, TokenPurpose.Access);
+            }
+            string Ticket(string bindingId, string action) => Tokens.Sign(key, new Node {
+                ["iss"] = origin, ["aud"] = Tokens.ConfigTicketAudience, ["sub"] = "operator", ["realm"] = "control-plane",
+                ["tenantId"] = Tenant, ["serviceId"] = serviceId, ["bindingId"] = bindingId, ["actions"] = new[] { action },
+                ["jti"] = Guid.CreateVersion7().ToString(), ["iat"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                ["exp"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 60
+            }, TokenPurpose.ConfigTicket);
+            async Task Probe(int status, string? user = null, string? ticket = null, bool list = false)
+            {
+                var route = "/.well-known/bp/webhooks/targets" + (list ? "" : "/" + targetId + "/status") + "?appId=" + App;
+                using var request = new HttpRequestMessage(HttpMethod.Get, route);
+                if (ticket is not null) request.Headers.Add("X-BP-Webhook-Ticket", ticket);
+                if (user is not null) request.Headers.Add("Authorization", Owner(user));
+                using var response = await client.SendAsync(request);
+                var body = await response.Content.ReadAsStringAsync();
+                Require((int)response.StatusCode == status && response.Headers.CacheControl?.NoStore == true &&
+                    !body.Contains("sample-signing-value"), $"Unexpected webhook management response {response.StatusCode} for expected {status}");
+            }
+            async Task Browser(int status, string caller, string route, string? method = null,
+                string? credential = null, string? requested = null, string? selectedApp = null, bool allow = true)
+            {
+                var query = selectedApp is null ? "" : "?appId=" + selectedApp;
+                using var request = new HttpRequestMessage(method is null ? HttpMethod.Get : HttpMethod.Options,
+                    "/.well-known/bp/webhooks/" + route + query);
+                request.Headers.Add("Origin", caller);
+                if (method is not null)
+                {
+                    request.Headers.Add("Access-Control-Request-Method", method);
+                    request.Headers.Add("Access-Control-Request-Headers", requested ?? "authorization, content-type");
+                }
+                if (credential == "user") request.Headers.Add("Authorization", Owner("member"));
+                if (credential == "header") { request.Headers.Add("Authorization", Owner("member")); request.Headers.Add("X-BP-App-Id", App); }
+                if (credential == "ticket") request.Headers.Add("X-BP-Webhook-Ticket", Ticket(targetId, "webhook.read"));
+                using var response = await client.SendAsync(request);
+                Require((int)response.StatusCode == status && response.Headers.CacheControl?.NoStore == true &&
+                    response.Headers.Vary.Contains("Origin"), $"Webhook CORS {route} {method}: {response.StatusCode}, expected {status}");
+                Require(response.Headers.TryGetValues("Access-Control-Allow-Origin", out var origins) == allow &&
+                    (!allow || origins!.Single() == caller), "Incorrect webhook CORS origin");
+                if (!allow) return;
+                Require(response.Headers.GetValues("Access-Control-Allow-Credentials").Single() == "true", "Webhook CORS credentials");
+                if (method is null) return;
+                Require((await response.Content.ReadAsByteArrayAsync()).Length == 0 &&
+                    response.Headers.Vary.Contains("Access-Control-Request-Headers") &&
+                    response.Headers.GetValues("Access-Control-Allow-Methods").Single().Split(", ").Contains(method) &&
+                    response.Headers.GetValues("Access-Control-Allow-Headers").Single().Contains((requested ?? "authorization").ToLowerInvariant()),
+                    "Incorrect webhook preflight headers");
+            }
+            const string appOrigin = "https://app.test";
+            const string adminOrigin = "https://admin.example.test";
+            const string ticketHeader = "X-BP-Webhook-Ticket";
+            var statusRoute = "targets/" + targetId + "/status";
+            await Browser(204, adminOrigin, statusRoute, "GET", requested: ticketHeader);
+            await Browser(204, adminOrigin, "targets/" + targetId + "/test", "POST", requested: ticketHeader);
+            await Browser(403, appOrigin, statusRoute, "GET", requested: ticketHeader, selectedApp: App, allow: false);
+            await Browser(403, adminOrigin, "targets", "GET", requested: ticketHeader, allow: false);
+            await Browser(403, adminOrigin, statusRoute, "POST", requested: ticketHeader, allow: false);
+            await Browser(200, adminOrigin, statusRoute, credential: "ticket");
+            await Browser(403, appOrigin, statusRoute, credential: "ticket", selectedApp: App, allow: false);
+            await Browser(204, appOrigin, "targets", "POST", selectedApp: App);
+            await Browser(204, appOrigin, "targets/" + targetId, "PATCH", selectedApp: App);
+            await Browser(204, appOrigin, "targets/" + targetId, "DELETE", selectedApp: App);
+            await Browser(204, appOrigin, "events", "GET", requested: "X-BP-App-Id");
+            await Browser(403, appOrigin, statusRoute, "POST", selectedApp: App, allow: false);
+            await Browser(403, adminOrigin, statusRoute, "GET", selectedApp: App, allow: false);
+            await Browser(403, appOrigin, statusRoute, "GET", selectedApp: Other, allow: false);
+            await Browser(200, appOrigin, statusRoute, credential: "header");
+            await Browser(200, appOrigin, "targets", credential: "user", selectedApp: App);
+            await Browser(401, appOrigin, statusRoute, selectedApp: App);
+            await Browser(403, adminOrigin, statusRoute, credential: "user", selectedApp: App, allow: false);
+            await Probe(401);
+            await Probe(404, "different");
+            await Probe(200, "member");
+            await Probe(200, "member", list: true);
+            await Probe(403, ticket: Ticket(targetId, "webhook.test"));
+            await Probe(403, ticket: Ticket(Other, "webhook.read"));
+            await Probe(200, ticket: Ticket(targetId, "webhook.read"));
+            await Probe(404, ticket: Ticket(targetId, "webhook.read"), list: true);
+        }
+        finally { path.Delete(true); }
+    }
+
+    private sealed record RequiredOutput
+    {
+        public required string Id { get; init; }
+        [System.Text.Json.Serialization.JsonRequired]
+        public string Private { get; init; } = "fallback";
+    }
+
+    private sealed record Subscriber(bool Allowed) : IPermissionContext
+    {
+        public bool Can(string permission) => Allowed && permission == "details";
+    }
+
+    private static async Task ProjectedOutputs()
+    {
+        var schema = AnyVali.V.Object(new()
+        {
+            ["Id"] = AnyVali.V.String(),
+            ["Private"] = Permissions.Permission("details", AnyVali.V.String())
+        });
+        static RequiredOutput Produce(string value) => new() { Id = value, Private = "restricted" };
+        var handler = new Handler<object?, object?, object?, object?, RequiredOutput>(schema,
+            _ => ValueTask.FromResult(Produce("handler")), renderers: [
+                new Renderer<Node>(new() { Renderer = "bootstrap5" }, (value, _) => Json.Write(value))
+            ]);
+        var scope = new ScopedConfig(Snapshot(Issuer + "/jwks")).ById(Tenant, App)!;
+        var request = new RequestContext(scope, new(), "GET", "/");
+        var output = await handler.Invoke(request, new Node());
+        Require(Json.Write(output) == """{"Id":"handler"}""", "Handler restored a withheld field");
+        var presentation = RenderContext.Create(request, "guarded", "/", "bootstrap5", "page", "page", null, 200, new Node(), new Node());
+        Require(await handler.Renderers.Single().RenderUntyped(output, presentation) == Json.Write(output), "Renderer restored a withheld field");
+
+        static async IAsyncEnumerable<StreamValue<RequiredOutput, RequiredOutput>> Rows(
+            HandlerContext<object?, object?, object?, object?> context,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellation)
+        {
+            await Task.CompletedTask;
+            yield return StreamValue<RequiredOutput, RequiredOutput>.Item(Produce("item"));
+            yield return StreamValue<RequiredOutput, RequiredOutput>.Summary(Produce("summary"));
+        }
+        var finite = new FiniteHandler<object?, object?, object?, object?, RequiredOutput, RequiredOutput>(
+            schema, Rows, summary: schema, streamRenderers: [new StreamRenderers<Node, Node>("bootstrap5",
+                (_, _) => ValueTask.FromResult("shell"), (item, _) => ValueTask.FromResult(Json.Write(item)),
+                (summary, _) => ValueTask.FromResult(Json.Write(summary)))]);
+        scope.App["shell"] = new Node { ["renderer"] = "bootstrap5" };
+        await using var response = finite.OpenStream(request, new Node(), true, (_, _, _) => presentation);
+        var frames = new List<string>();
+        await foreach (var chunk in response.BodyChunks!) frames.Add(System.Text.Encoding.UTF8.GetString(chunk));
+        Require(frames.Count == 3 && frames[0].Contains("""{"Id":"item"}""") && frames[1].Contains("""{"Id":"summary"}"""),
+            "Finite SSE renderer did not receive projected item and summary");
+
+        await using var transport = new LocalEvents();
+        var route = new SseRoute<string, RequiredOutput, Subscriber>("guarded", AnyVali.V.String(), schema,
+            (value, _, _) => ValueTask.FromResult(Produce(value)), transport);
+        var address = new EventScope(Tenant, App);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await using var limited = await route.Subscribe(address, new(false));
+        await using var granted = await route.Subscribe(address, new(true));
+        await using var redacted = limited.Read(timeout.Token).GetAsyncEnumerator();
+        await using var full = granted.Read(timeout.Token).GetAsyncEnumerator();
+        await using var wire = route.Wire(address, new(false), cancellation: timeout.Token).GetAsyncEnumerator();
+        await using var rendered = route.Wire(address, new(false),
+            (value, _) => ValueTask.FromResult(Json.Write(value)), cancellation: timeout.Token).GetAsyncEnumerator();
+        foreach (var id in new[] { "first", "second" })
+        {
+            var next = wire.MoveNextAsync();
+            var nextRendered = rendered.MoveNextAsync();
+            await route.Publish(address, id);
+            var expected = Json.Write(new { Id = id });
+            Require(await redacted.MoveNextAsync() && Json.Write(redacted.Current) == expected, "Limited subscriber output changed");
+            Require(await full.MoveNextAsync() && Json.Write(full.Current) == Json.Write(Produce(id)), "Granted subscriber output changed");
+            Require(await next && System.Text.Encoding.UTF8.GetString(wire.Current) == "data: " + expected + "\n\n", "Wire restored a withheld field");
+            Require(await nextRendered && rendered.Current.SequenceEqual(wire.Current), "Custom SSE renderer received a producer DTO");
+        }
+    }
+
     /// <summary>Exercise health authorization, wire policy and lifecycle races against real ASP.NET and JWKS servers.</summary>
     internal static async Task Run()
     {
+        await ProjectedOutputs();
+        await WebhookFreshnessChecks();
+        await WebhookAccess();
         var key = KeyPair.Generate(); var requests = 0; Gate? gate = null;
         await using var peer = Host();
         peer.MapGet("/jwks", async (HttpContext context) =>

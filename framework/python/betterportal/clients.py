@@ -323,7 +323,7 @@ class RequestClients:
 
     async def webhook(self, event_id: str, payload: Any, *, idempotency_key: str | None = None) -> str:
         publisher = self._owner._service._webhooks
-        if publisher is None: raise ClientError(503, "Control-plane webhook publisher is unavailable")
+        if publisher is None: raise ClientError(503, "Service webhook publisher is unavailable")
         return await publisher.emit(self, event_id, payload, idempotency_key=idempotency_key)
 
     def user(self, contract: ClientContract, service_id: str | None = None) -> Client:

@@ -52,27 +52,6 @@ const ProjectSchema = {
   }
 } as const;
 
-function json(reply: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
-  reply.writeHead(status, { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", ...headers });
-  reply.end(JSON.stringify(body));
-}
-
-function safeEqual(left: string, right: string): boolean {
-  const a = Buffer.from(left);
-  const b = Buffer.from(right);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
-function contractResponse(request: IncomingMessage, reply: ServerResponse, stored: StoredContract): void {
-  const etag = `"${stored.digest}"`;
-  const headers = { ETag: etag, "BP-Registry-Ref": stored.registryRef, "cache-control": "public, no-cache", "access-control-allow-origin": "*" };
-  const matches = request.headers["if-none-match"]?.split(",").some((value) => value.trim() === "*" || value.trim().replace(/^W\//, "") === etag);
-  if (matches) {
-    reply.writeHead(304, headers);
-    reply.end();
-  } else json(reply, 200, stored.contract, headers);
-}
-
 export class Plugin extends BSBService<InstanceType<typeof Config>, typeof EventSchemas> {
   static Config = Config;
   static EventSchemas = EventSchemas;
@@ -119,7 +98,7 @@ export class Plugin extends BSBService<InstanceType<typeof Config>, typeof Event
     for await (const chunk of request) {
       const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       size += buffer.length;
-      if (size > this.config.maxBodyBytes) throw new Error("request_too_large");
+      if (size > this.config.maxBodyBytes) throw new RequestTooLargeError();
       chunks.push(buffer);
     }
     return JSON.parse(Buffer.concat(chunks).toString("utf8"));
@@ -134,7 +113,11 @@ export class Plugin extends BSBService<InstanceType<typeof Config>, typeof Event
     try {
       contract = BpSchemaOutputSchema.parse(await this.body(request));
     } catch (error) {
-      json(reply, error instanceof Error && error.message === "request_too_large" ? 413 : 400, { error: "invalid_contract", message: error instanceof Error ? error.message : String(error) });
+      if (error instanceof RequestTooLargeError) {
+        json(reply, 413, { error: "invalid_contract", message: "request_too_large" });
+      } else {
+        json(reply, 400, { error: "invalid_contract", message: "Invalid contract." });
+      }
       return;
     }
     const registryRef = `${namespace}/${name}`;
@@ -213,3 +196,26 @@ export class Plugin extends BSBService<InstanceType<typeof Config>, typeof Event
 }
 
 export { Config, EventSchemas };
+
+class RequestTooLargeError extends Error {}
+
+function json(reply: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
+  reply.writeHead(status, { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", ...headers });
+  reply.end(JSON.stringify(body));
+}
+
+function safeEqual(left: string, right: string): boolean {
+  const a = Buffer.from(left);
+  const b = Buffer.from(right);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function contractResponse(request: IncomingMessage, reply: ServerResponse, stored: StoredContract): void {
+  const etag = `"${stored.digest}"`;
+  const headers = { ETag: etag, "BP-Registry-Ref": stored.registryRef, "cache-control": "public, no-cache", "access-control-allow-origin": "*" };
+  const matches = request.headers["if-none-match"]?.split(",").some((value) => value.trim() === "*" || value.trim().replace(/^W\//, "") === etag);
+  if (matches) {
+    reply.writeHead(304, headers);
+    reply.end();
+  } else json(reply, 200, stored.contract, headers);
+}

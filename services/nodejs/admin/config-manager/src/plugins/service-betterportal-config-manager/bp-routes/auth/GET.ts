@@ -29,6 +29,7 @@ const ServiceWithViewsSchema = av.object({
   title: av.string().minLength(1),
   hostname: av.string(),
   manifestVersion: av.optional(av.string()),
+  named: av.array(av.object({ id: av.string(), title: av.string() })).default([]),
   views: av.array(ViewWithPermsSchema).default([])
 });
 
@@ -42,6 +43,7 @@ const AppRoleSchema = av.object({
   id: av.string().minLength(1),
   title: av.string().minLength(1),
   description: av.optional(av.string()),
+  servicePermissions: av.optional(av.array(av.object({ serviceId: av.string(), permissions: av.array(av.string()) }))),
   permissions: av.array(RolePermissionGrantSchema).default([])
 });
 

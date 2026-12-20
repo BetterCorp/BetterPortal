@@ -15,6 +15,8 @@ public sealed partial class Service
         public Node PreviewValues { get; } = previewValues;
         public (string, string)? PreviewScope { get; } = previewScope;
         public FrozenDictionary<(string Issuer, string Uri), JwksClient> Keys { get; } = keys;
+        // Local monotonic time only. Restored snapshots never inherit a freshness lease.
+        public long ConfirmedAt = long.MinValue;
         public CancellationTokenSource Retirement { get; } = new();
         public Task Close()
         {
@@ -26,6 +28,7 @@ public sealed partial class Service
     private readonly IStateStore? store;
     private readonly string? previewKey;
     private readonly bool managed;
+    private readonly TimeProvider clock;
     private volatile bool submitted;
     private readonly SemaphoreSlim updates = new(1, 1);
     private readonly CancellationTokenSource shutdown = new();
@@ -85,7 +88,9 @@ public sealed partial class Service
         try
         {
             ObjectDisposedException.ThrowIf(closed, this);
+            var confirmedAt = clock.GetTimestamp();
             var next = Build(new ScopedConfig(value));
+            next.ConfirmedAt = confirmedAt;
             try
             {
                 var data = Encoding.UTF8.GetBytes(Json.Write(next.Config));

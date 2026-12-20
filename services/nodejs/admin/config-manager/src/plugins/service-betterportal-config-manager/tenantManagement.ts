@@ -12,6 +12,7 @@ import type { AppAuthConfig, AuthProviderRuntimeMetadata, AuthRoleAuthority, Bet
 import { readTenantPage, type DirectoryData } from "./appQueries.js";
 import { getConfigManagerRouteContext } from "./routeContext.js";
 import { getCachedManifestForService, reconcileCachedServiceRoutes } from "./syncApi.js";
+import { disableUnboundSubscriptions, disableWebhookTargets } from "./webhooks.js";
 import { getAvailableServiceInstanceIdsForApp } from "./storage/core.js";
 import { apiRoutePath, pageRoutePath } from "./routeMounts.js";
 import { resolveRoleAuthority, supportedRoleAuthorities } from "./roleAuthority.js";
@@ -235,6 +236,7 @@ async function updateTenant(body: Record<string, unknown>): Promise<void> {
   if (title) tenant.title = title;
   if (slug) tenant.slug = slug;
   tenant.active = boolValue(body.active);
+  if (!tenant.active) disableWebhookTargets(config, id);
   const defaultRoleEnabled = defaultRoleValue(body.defaultRoleEnabled);
   if (defaultRoleEnabled !== undefined) tenant.defaultRoleEnabled = defaultRoleEnabled;
 
@@ -259,6 +261,7 @@ export async function deleteTenant(id: string): Promise<void> {
   assertNoSourcePreviewGroups(config, "tenant", id);
   config.tenants = config.tenants.filter((tenant) => tenant.id !== id);
   config.apps = config.apps.filter((app) => app.tenantId !== id);
+  config.webhooks.targets = config.webhooks.targets.filter(target => target.tenantId !== id);
   await routeContext.storage.saveConfig(config);
 }
 
@@ -356,6 +359,7 @@ async function updateApp(body: Record<string, unknown>): Promise<void> {
     delete appDef.auth;
   }
 
+  disableUnboundSubscriptions(config, appDef);
   await routeContext.storage.saveConfig(config);
 }
 
@@ -366,6 +370,7 @@ export async function deleteApp(id: string): Promise<void> {
   if (isPreviewApp(config, id)) return;
   assertNoSourcePreviewGroups(config, "app", id);
   config.apps = config.apps.filter((app) => app.id !== id);
+  config.webhooks.targets = config.webhooks.targets.filter(target => target.appId !== id);
   await routeContext.storage.saveConfig(config);
 }
 

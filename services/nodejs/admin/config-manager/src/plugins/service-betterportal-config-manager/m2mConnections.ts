@@ -114,6 +114,7 @@ function candidatesForRequest(
 ): M2MConnectionCandidate[] {
   const candidates: M2MConnectionCandidate[] = [];
   for (const targetServiceId of getAvailableServiceInstanceIdsForApp(config, app)) {
+    if (request.contractId.startsWith("auth.users.") && (targetServiceId !== app.auth?.serviceId || request.mode !== "service")) continue;
     const manifest = getCachedManifestForService(config, targetServiceId, cache);
     if (!manifest) continue;
     for (const rawContract of manifest.apiContracts) {

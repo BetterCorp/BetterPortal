@@ -36,6 +36,17 @@ const workspacePackages = workspacePaths.map((workspacePath) => ({
 }));
 const workspaceNames = new Set(workspacePackages.map((entry) => entry.pkg.name));
 
+// Keep internal schema pins aligned with the direct dependency. A changed
+// schema digest still requires explicit review.
+for (const { file, pkg } of workspacePackages) {
+  for (const pin of pkg.bsb?.schemaPackages ?? []) {
+    if (!workspaceNames.has(pin.package)) continue;
+    if (pythonMatch[2]) throw new Error("BSB 9.7.9 requires stable schema package versions");
+    if (checkOnly && pin.version !== version) throw new Error(`${file}: schema pin for ${pin.package} must be ${version}`);
+    pin.version = version;
+  }
+}
+
 if (checkOnly) {
   const mismatches = [];
   if (updatedPythonProject !== pythonProject) mismatches.push(`${pythonFile}: version must be ${pythonVersion}`);

@@ -30,6 +30,8 @@ import {
 } from "@betterportal/framework";
 import type { TenantServiceRegistration, PlatformService, BetterPortalThemeConfig, BetterPortalConfig, BetterPortalApp, BetterPortalMenuItem, BetterPortalRouteMount, DeploymentMode } from "@betterportal/framework";
 import type { CpBootstrapState } from "./cpBootstrap.js";
+import { disableUnboundSubscriptions } from "./webhooks.js";
+import { getAvailableServiceInstanceIdsForApp } from "./storage/core.js";
 import { generateApiKey, hashApiKey, legacyOperationMethod } from "./storage/index.js";
 import { getCachedManifestForService, getManifestCache, reconcileCachedServiceRoutes } from "./syncApi.js";
 import { apiRoutePath, appRoutePatternKey, isApiRoute, pageRoutePath } from "./routeMounts.js";
@@ -799,6 +801,7 @@ export function collectServiceDeleteBlockers(config: BetterPortalConfig, tenantI
     }
     if (app.auth?.serviceId === serviceId) add(app, "auth provider", serviceId);
     for (const role of app.auth?.roles ?? []) {
+      if (role.servicePermissions?.some(grant => grant.serviceId === serviceId)) add(app, "service permissions", role.id);
       for (const grant of role.permissions) {
         if (grant.serviceId === serviceId) add(app, "role grant", `${role.id}:${grant.viewId}`);
       }
@@ -851,6 +854,7 @@ export function purgeServiceReferences(config: BetterPortalConfig, tenantId: str
     }
     if (app.auth?.serviceId === serviceId) {
       delete app.auth;
+      disableUnboundSubscriptions(config, app);
       summary.authCleared += 1;
     } else if (app.auth) {
       if (app.auth.redirects) {
@@ -859,6 +863,11 @@ export function purgeServiceReferences(config: BetterPortalConfig, tenantId: str
         if (Object.keys(app.auth.redirects).length === 0) delete app.auth.redirects;
       }
       for (const role of app.auth.roles ?? []) {
+        if (role.servicePermissions) {
+          const count = role.servicePermissions.length;
+          role.servicePermissions = role.servicePermissions.filter(grant => grant.serviceId !== serviceId);
+          summary.roleGrantsRemoved += count - role.servicePermissions.length;
+        }
         const before = role.permissions.length;
         role.permissions = role.permissions.filter((grant) => grant.serviceId !== serviceId);
         summary.roleGrantsRemoved += before - role.permissions.length;
@@ -948,9 +957,15 @@ function collectServiceReferences(config: BetterPortalConfig, tenantId: string, 
       }
     }
     for (const role of app.auth?.roles ?? []) {
+      if (role.servicePermissions?.some(grant => grant.serviceId === serviceId)) add("service permissions", role.id);
       for (const grant of role.permissions) {
         if (grant.serviceId === serviceId) add("role grant", `${role.id}:${grant.viewId}`);
       }
+    }
+  }
+  for (const target of config.webhooks.targets) {
+    if (target.tenantId === tenantId && target.serviceId === serviceId && (!appId || target.appId === appId)) {
+      refs.push(`Webhook target ${target.id}`);
     }
   }
   return refs;
@@ -966,14 +981,17 @@ function rewriteServiceReferences(config: BetterPortalConfig, tenantId: string, 
   };
   for (const app of apps) {
     if (app.shell) app.shell.serviceId = rewrite(app.shell.serviceId);
-    if (app.auth) app.auth.serviceId = rewrite(app.auth.serviceId);
+    if (app.auth?.serviceId === fromServiceId) {
+      app.auth.serviceId = rewrite(app.auth.serviceId);
+      disableUnboundSubscriptions(config, app);
+    }
     for (const route of app.routes) route.serviceId = rewrite(route.serviceId);
     for (const slot of app.slots) slot.serviceId = rewrite(slot.serviceId);
     for (const fragments of Object.values(app.fragments)) {
       for (const fragment of fragments) fragment.serviceId = rewrite(fragment.serviceId);
     }
     for (const role of app.auth?.roles ?? []) {
-      for (const grant of role.permissions) grant.serviceId = rewrite(grant.serviceId);
+      for (const grant of [...role.permissions, ...(role.servicePermissions ?? [])]) grant.serviceId = rewrite(grant.serviceId);
     }
   }
   return count;
@@ -1014,6 +1032,11 @@ function previewTenantServiceSharedMigration(
     }
   }
 
+  // Moving a registration would disclose the destination and signing key to a new publisher.
+  if (config.webhooks.targets.some(target => target.tenantId === tenantId && target.serviceId === serviceId
+    && (!options.appId || target.appId === options.appId))) {
+    blockers.push("Remove this publisher's webhook targets before migrating. Re-register them on the new service.");
+  }
   const references = service ? collectServiceReferences(config, tenantId, service.id, options.appId) : [];
   if (service && references.length === 0) {
     blockers.push("No app references were found to migrate.");
@@ -1967,8 +1990,11 @@ export function registerAdminApiRoutes(
         : [];
       const permissionError = validateSyncedRolePermissions(appDef, roleId, permissions);
       if (permissionError) return permissionError;
-      if (permissions.length === 0) continue;
+      // Provider group sync must not grant or erase BP-managed service permissions.
+      const servicePermissions = appDef.auth?.roles.find(role => role.id === roleId)?.servicePermissions;
+      if (permissions.length === 0 && !servicePermissions?.length) continue;
       parsedRoles.push({
+        ...(servicePermissions ? { servicePermissions } : {}),
         id: roleId,
         title,
         ...(typeof input.description === "string" ? { description: input.description } : {}),
@@ -2079,6 +2105,33 @@ export function registerAdminApiRoutes(
     }, database, event);
   });
 
+  const serviceGrants = (body: Record<string, unknown>, config: AppEditorData, appDef: BetterPortalApp) => {
+    if (body.namedGrant === undefined && body.servicePermissions === undefined) return undefined;
+    let input = body.servicePermissions;
+    if (body.namedGrant !== undefined) {
+      const byService = new Map<string, Set<string>>();
+      const selected = Array.isArray(body.namedGrant) ? body.namedGrant : [body.namedGrant];
+      for (const value of selected) {
+        if (value === "") continue;
+        let item: unknown;
+        try { item = JSON.parse(String(value)); } catch { return false; }
+        if (!Array.isArray(item) || item.length !== 2 || !item.every(key => typeof key === "string")) return false;
+        if (!byService.has(item[0])) byService.set(item[0], new Set());
+        byService.get(item[0])!.add(item[1]);
+      }
+      input = [...byService].map(([serviceId, keys]) => ({ serviceId, permissions: [...keys] }));
+    }
+    const result = AppAuthRoleSchema.safeParse({ id: "check", title: "check", permissions: [], servicePermissions: input });
+    if (!result.success || !result.data.servicePermissions) return false;
+    const available = getAvailableServiceInstanceIdsForApp(config, appDef);
+    for (const grant of result.data.servicePermissions) {
+      const manifest = getCachedManifestForService(config, grant.serviceId);
+      if (!available.has(grant.serviceId) || !manifest || !grant.permissions.every(key => key === "webhook"
+        ? manifest.webhooks.length > 0 : manifest.permissions?.some(item => item.id === key))) return false;
+    }
+    return result.data.servicePermissions;
+  };
+
   app.post(`${API_BASE}/apps/:appId/auth/roles`, async (event) => {
     const appId = getParam(event, "appId");
     if (!appId) return jsonResponse({ error: "appId required" }, 400);
@@ -2096,7 +2149,10 @@ export function registerAdminApiRoutes(
       const authResult = requireAuthBlock(event, appDef);
       if (authResult.response) return authResult.response;
       const auth = authResult.auth!;
+      const named = serviceGrants(body, config, appDef);
+      if (named === false) return validationError(event, "Invalid service permissions");
       const role: AppAuthRoleEntry = {
+        ...(named ? { servicePermissions: named } : {}),
         id: roleId,
         title,
         description: body.description as string | undefined,
@@ -2108,7 +2164,7 @@ export function registerAdminApiRoutes(
       auth.roles.push(role);
       if (wantsHtmx(event)) return htmxReload(`/auth?appId=${encodeURIComponent(appId)}`);
       return jsonResponse(role as unknown as JsonValue, 201);
-    }, database, event);
+    }, database, event, body.namedGrant !== undefined || body.servicePermissions !== undefined);
   });
 
   app.put(`${API_BASE}/apps/:appId/auth/roles/:roleId`, async (event) => {
@@ -2139,6 +2195,9 @@ export function registerAdminApiRoutes(
         }
       }
       if (!role) return notFound();
+      const named = serviceGrants(body, config, appDef);
+      if (named === false) return validationError(event, "Invalid service permissions");
+      if (named) role.servicePermissions = named;
       if (typeof body.title === "string") role.title = body.title;
       if (typeof body.description === "string" || body.description === null) role.description = body.description ?? undefined;
       if (Array.isArray(body.permissions)) {
@@ -2156,8 +2215,8 @@ export function registerAdminApiRoutes(
         role.permissions = Array.from(byView.values());
       }
       if (wantsHtmx(event)) return htmxReload(`/auth?appId=${encodeURIComponent(appId)}`);
-      return jsonResponse((automatic ? defaultUserRole(role.permissions) : role) as unknown as JsonValue);
-    }, database, event);
+      return jsonResponse((automatic ? { ...defaultUserRole(role.permissions), servicePermissions: role.servicePermissions } : role) as unknown as JsonValue);
+    }, database, event, body.namedGrant !== undefined || body.servicePermissions !== undefined);
   });
 
   app.delete(`${API_BASE}/apps/:appId/auth/roles/:roleId`, async (event) => {

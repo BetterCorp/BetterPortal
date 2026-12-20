@@ -111,6 +111,8 @@ export async function readSyncConfig(
     select kind, entity_id as id, value from ${db.entities} where scope_id=$1 and (
       (kind='settings' and entity_id='platform')
       or (kind='apps' and entity_id in (select entity_id from apps))
+      or (kind='webhookTargets' and value->>'tenantId'=any($3::text[]) and
+          (value->>'serviceId'=$2 or value->>'serviceId' in (select entity_id from caller_activations)))
       or (kind='tenants' and entity_id in (select entity_id from tenants))
       or (kind='tenantServices' and entity_id in (select entity_id from tenant_services))
       or (kind='platformServices' and (entity_id in (select id from service_ids) or value->>'serviceId'=$2

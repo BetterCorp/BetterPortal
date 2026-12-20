@@ -23,9 +23,9 @@ node plugins/nodejs/betterportal-bsb/tests/helloView.mjs "$BSB_BASE_TGZ"
 The first test compares two clean packs against the exported schema and paths.
 The paired check packs the framework and plugin, installs all three tarballs
 directly into a fresh hello-view copy under `.tmp-run`, and checks npm's
-recorded tarball integrity. It writes the printed `bsb.schemaPackages` array
-only in that copy, then runs `npm run build` with the original hooks. Inspect
-the printed directory for the generated BSB metadata and BetterPortal contract.
+recorded tarball integrity. It checks the committed `bsb.schemaPackages` pin,
+runs `npm run build` with the original hooks and verifies the generated BSB
+metadata and BetterPortal contract in the printed directory.
 Check the nested `betterportal` defaults, sensitive/write-only field metadata
 and exact preview paths against the packed document.
 

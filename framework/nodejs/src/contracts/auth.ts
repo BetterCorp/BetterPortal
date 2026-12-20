@@ -79,6 +79,10 @@ export const AppAuthRoleSchema = av.object({
   id: NonEmptyStringSchema,
   title: NonEmptyStringSchema,
   description: av.optional(av.string()),
+  servicePermissions: av.optional(av.array(av.object({
+    serviceId: NonEmptyStringSchema,
+    permissions: av.array(NonEmptyStringSchema)
+  }))),
   permissions: av.array(AppAuthPermissionGrantSchema).default([])
 });
 export type AppAuthRole = Infer<typeof AppAuthRoleSchema>;

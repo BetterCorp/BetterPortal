@@ -28,6 +28,7 @@ The manifest is a service's self-description. Themes and admin tooling read it t
   "views": [ <view>, ... ],
   "configSchemas": [ <configSchema>, ... ],
   "permissions": [ <permission>, ... ],
+  "webhooks": [ <webhookEvent>, ... ],
   "adminApis": [ <adminApi>, ... ],
   "developerResources": [ <developerResource>, ... ],
   "cacheHints": {
@@ -58,7 +59,8 @@ The manifest is a service's self-description. Themes and admin tooling read it t
 | `shell` | object | Present only for shell services. Declares stable shell `service`, view `renderer`, and fragment definitions. |
 | `supportedRenderModes` | string[] | `page`, `fragment`, `embed`. |
 | `configSchemas` | array | Per-service config descriptors (see section 3). |
-| `permissions` | array | Permission strings this service defines (see `auth.md`). |
+| `permissions` | array | Service permission definitions (see section 5). |
+| `webhooks` | array | Typed [webhook events](webhooks.md) with publisher-owned schemas. |
 | `adminApis` | array | Admin-only endpoints surfaced for tooling. |
 | `developerResources` | array | Public guides, templates, skills, or examples (see section 7). |
 | `cacheHints.metadataTtlSeconds` | int | How long clients MAY cache this manifest. |
@@ -225,8 +227,7 @@ SDKs MUST be able to round-trip a schema through this format (parse the manifest
 
 ## 5. permissions
 
-The top-level permission definitions are descriptive catalog metadata. They do not
-create runtime grants or authorize routes by themselves.
+The service advertises named permissions with `id`, `title`, `description` and optional `defaultRoles`. Declaring one does not authorize access. An app role assigns the permission by installed service ID in `servicePermissions`. The built-in service grant `webhook` allows user subscriptions. Service code can check custom grants locally and attach them to response fields using `metadata.bpPermission`. The [webhook contract](webhooks.md) describes the producer and public schema rules.
 
 Runtime `auth.permissions` is an array of additional `{ serviceId, viewId,
 permissions: ["read" | "create" | "update" | "delete"] }` requirements. Every

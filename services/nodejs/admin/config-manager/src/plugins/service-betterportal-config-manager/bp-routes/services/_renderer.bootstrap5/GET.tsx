@@ -1,6 +1,7 @@
 /* @jsxImportSource @betterportal/framework */
 import { js } from "jsx-htmx";
 import type { HtmlRenderable } from "@betterportal/framework";
+import { webhookPanel, webhookScript } from "../../../webhookPanel.js";
 import { renderServiceConnections } from "../../../serviceConnections.js";
 import type { ResponseData } from "../GET.js";
 
@@ -375,6 +376,7 @@ export function render(data: ResponseData): HtmlRenderable {
       </div>
 
       <div id="bp-services-alerts"></div>
+      {selectedTenantId ? webhookPanel(selectedTenantId, selectedAppId, serviceBaseUrl.replace(/\/+$/, "") + adminApiBase) : null}
 
       <section class="card border-0 shadow-sm mb-4">
         <div class="card-body">
@@ -556,6 +558,7 @@ export function render(data: ResponseData): HtmlRenderable {
   // HTMX copies HTML attributes from the previous page while settling a swap.
   if (!root || root.__bpServicesReady) return;
   root.__bpServicesReady = true;
+  ${webhookScript}
   const tenantForm = root.querySelector("#bp-tenant-service-form");
   const sharedForm = root.querySelector("#bp-shared-service-form");
   const hostnameForm = root.querySelector("#bp-change-hostname-form");

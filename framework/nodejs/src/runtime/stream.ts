@@ -1,3 +1,4 @@
+import { filterFields } from "./permissions.js";
 import { PublicFailure } from "./publicError.js";
 import type { RouteHandlerContext } from "../contracts/route.js";
 import type { BpStreamHandler, StreamErrorFrame } from "../contracts/streaming.js";
@@ -74,7 +75,8 @@ export async function driveStream(
 async function runStream(
   handler: AnyStreamHandler,
   ctx: AnyCtx,
-  sink: Omit<StreamDriverSink, "onError">
+  sink: Omit<StreamDriverSink, "onError">,
+  deferToResponseSchema = false
 ): Promise<void> {
   const gen = handler.run(ctx);
   let count = 0;
@@ -85,14 +87,14 @@ async function runStream(
       ctx.signal?.throwIfAborted();
       const item = handler.itemSchema.parse(result.value);
       count++;
-      await waitForStreamWork(sink.onItem(item), ctx.signal);
+      await waitForStreamWork(sink.onItem(deferToResponseSchema ? item : filterFields(handler.itemSchema, item, ctx.can)), ctx.signal);
       ctx.signal?.throwIfAborted();
       result = await waitForStreamWork(gen.next(), ctx.signal);
     }
     ctx.signal?.throwIfAborted();
     if (result.value !== undefined && handler.summarySchema) {
       const summary = handler.summarySchema.parse(result.value);
-      await waitForStreamWork(sink.onSummary(summary), ctx.signal);
+      await waitForStreamWork(sink.onSummary(deferToResponseSchema ? summary : filterFields(handler.summarySchema, summary, ctx.can)), ctx.signal);
     }
     ctx.signal?.throwIfAborted();
     await waitForStreamWork(sink.onEnd(count), ctx.signal);
@@ -116,7 +118,9 @@ async function runStream(
  */
 export async function driveStreamBuffered(
   handler: AnyStreamHandler,
-  ctx: AnyCtx
+  ctx: AnyCtx,
+  /** Only the H3 adapter revalidates and filters the combined response. */
+  deferToResponseSchema = false
 ): Promise<BufferedStreamResult> {
   const items: unknown[] = [];
   let summary: unknown;
@@ -125,7 +129,7 @@ export async function driveStreamBuffered(
     onItem: (item) => { items.push(item); },
     onSummary: (s) => { summary = s; },
     onEnd: () => {}
-  });
+  }, deferToResponseSchema);
 
   return summary !== undefined ? { items, summary } : { items };
 }

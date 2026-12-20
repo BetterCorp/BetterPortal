@@ -53,9 +53,9 @@ import {
   createStorageFromConfig,
   getAvailableServiceInstanceIdsForApp,
   getServicePluginId,
-  PostgresStorage,
-  PlatformConfigStorageSchema
+  PostgresStorage
 } from "./storage/index.js";
+import { PlatformConfigStorageSchema } from "./storage/schema.js";
 import BetterportalConfigManagerClient from "../../.bsb/clients/service-betterportal-config-manager.js";
 
 // Parse-only base for relative request URLs. Never emit this origin.
@@ -137,7 +137,7 @@ const EventSchemas = createEventSchemas({
   emitEvents: {
     "webhook.delivery.available": createFireAndForgetEvent(
       WebhookDeliveryAvailableEventSchema,
-      "Wakes one config-manager instance to process durable webhook deliveries."
+      "Reserved for older replicas during rolling upgrades. Delivery runs on the publishing service."
     )
   },
   onEvents: {},
@@ -158,7 +158,6 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
   protected readonly requireBetterPortalConfigSource = false;
   private storage!: PlatformConfigStore;
   private readonly requestConfigs = new WeakMap<BetterPortalEvent, ReturnType<PlatformConfigStore["loadConfig"]>>();
-  private webhookRuntime?: { start(): void; stop(): void; drain(): Promise<void> };
   private previewExpiryTimer?: NodeJS.Timeout;
   private configChanges?: PostgresConfigChanges;
   private outboxTimer?: NodeJS.Timeout;
@@ -434,9 +433,6 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
     });
 
     await this.subscribeConfigChanges(_obs);
-    await this.selfClient.onWebhookDeliveryAvailable(_obs, async () => {
-      await this.webhookRuntime?.drain();
-    });
 
     setConfigManagerRouteContext({
       storage: this.storage,
@@ -466,7 +462,7 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
     registerAdminApiRoutes(this.app, this.storage, this.cpState, this.postgresStorage?.database);
     registerMenuEditorRoutes(this.app, this.storage, this.postgresStorage?.database);
     registerFragmentsEditorRoutes(this.app, this.storage, this.postgresStorage?.database);
-    this.webhookRuntime = registerWebhookRoutes(this.app, this.storage, this.postgresStorage, this.workerId);
+    registerWebhookRoutes(this.app, this.storage, this.cpState);
     registerPreviewDeploymentApi({
       app: this.app,
       storage: this.storage,
@@ -504,7 +500,6 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
     // Warm auth verifiers from persisted JWKS so the first authenticated request
     // after a restart never races an empty cache (#6).
     await this.warmAuthCache(_obs);
-    this.webhookRuntime?.start();
     this.startOutbox(_obs);
     await this.removeExpiredPreviews();
     this.previewExpiryTimer = setInterval(() => {
@@ -543,7 +538,6 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
   override async dispose(): Promise<void> {
     if (this.previewExpiryTimer) clearInterval(this.previewExpiryTimer);
     if (this.outboxTimer) clearInterval(this.outboxTimer);
-    this.webhookRuntime?.stop();
     await this.configChanges?.close();
     await this.outboxDrain;
     await super.dispose();
@@ -590,8 +584,6 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
             await this.events.emitBroadcast("platform-config.changed", obs, {
               revision: Number(record.payload.revision)
             });
-          } else if (record.eventName === "webhook.delivery.available") {
-            await this.events.emitEvent("webhook.delivery.available", obs, {});
           }
           await this.postgresStorage!.completeOutbox(record.id, this.workerId);
         } catch (error) {
@@ -1055,6 +1047,10 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
         title: svc.title,
         hostname: svc.hostname,
         manifestVersion: cachedManifest?.manifestVersion,
+        named: [
+          ...(cachedManifest?.webhooks.length ? [{ id: "webhook", title: "Subscribe to webhooks" }] : []),
+          ...(cachedManifest?.permissions ?? []).filter(permission => permission.id !== "webhook")
+        ],
         views
       };
     });

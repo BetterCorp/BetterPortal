@@ -9,6 +9,8 @@ import type {
 import type { AdminApiDescriptor, BpSchemaOutput, PluginManifest } from "../contracts/manifest.js";
 import type { ViewMetadata, ViewOperationMetadata } from "../contracts/view.js";
 import { sitemapMetadata } from "../contracts/seo.js";
+import { authUserRequest } from "./userChecks.js";
+import { filterFields, publicFields } from "./permissions.js";
 import { toPublishedJsonSchemaDocument } from "./jsonSchema.js";
 
 // -- Route resolution --------------------------------------------------
@@ -153,7 +155,7 @@ export interface ManifestBaseFields {
   configSchemas?: PluginManifest["configSchemas"];
   permissions?: PluginManifest["permissions"];
   adminApis?: PluginManifest["adminApis"];
-  webhooks?: PluginManifest["webhooks"];
+  webhooks?: import("./serviceWebhooks.js").WebhookDeclaration[];
   apiContracts?: PluginManifest["apiContracts"];
   m2mRequests?: PluginManifest["m2mRequests"];
   developerResources?: PluginManifest["developerResources"];
@@ -285,9 +287,10 @@ export function buildManifestFromRegistry(
     configSchemas: base.configSchemas ?? [],
     permissions: base.permissions ?? [],
     adminApis: deriveAdminApis(base),
-    webhooks: base.webhooks ?? [],
+    webhooks: base.webhooks?.map(({ prepare: _prepare, ...event }) => ({ ...event, payloadSchema: publicFields(event.payloadSchema) })) ?? [],
     apiContracts,
-    m2mRequests: base.m2mRequests ?? [],
+    m2mRequests: base.webhooks?.length && !base.m2mRequests?.some(request => request.id === "auth.users.check")
+      ? [...base.m2mRequests ?? [], authUserRequest()] : base.m2mRequests ?? [],
     developerResources: base.developerResources ?? [],
     ...(base.shell ? {
       shell: {
@@ -422,7 +425,7 @@ function operationToMetadata(
         ? toPublishedJsonSchemaDocument(operation.schemas.request, `${route.viewId} ${operation.method} RequestSchema`)
         : {},
     jsonResponseSchema: operation.schemas.response
-      ? toPublishedJsonSchemaDocument(operation.schemas.response, `${route.viewId} ${operation.method} ResponseSchema`)
+      ? toPublishedJsonSchemaDocument(operation.schemas.response, `${route.viewId} ${operation.method} ResponseSchema`, "output")
       : {},
     metadataResponseSchema: {},
     renderable,
@@ -431,12 +434,12 @@ function operationToMetadata(
       streaming: {
         itemSchema: toPublishedJsonSchemaDocument(
           operation.schemas.item,
-          `${route.viewId} ${operation.method} ItemSchema`
+          `${route.viewId} ${operation.method} ItemSchema`, "output"
         ),
         ...(operation.schemas.summary ? {
           summarySchema: toPublishedJsonSchemaDocument(
             operation.schemas.summary,
-            `${route.viewId} ${operation.method} SummarySchema`
+            `${route.viewId} ${operation.method} SummarySchema`, "output"
           )
         } : {})
       }
@@ -469,7 +472,7 @@ function operationToMetadata(
       ...(scenario.description ? { description: scenario.description } : {}),
       ...(scenario.match ? { match: scenario.match } : {}),
       response: (operation.raw !== true && operation.schemas.response
-        ? operation.schemas.response.parse(scenario.response) : scenario.response) as JsonValue
+        ? filterFields(operation.schemas.response, operation.schemas.response.parse(scenario.response)) : scenario.response) as JsonValue
     })),
     cacheHints: operation.cacheHints
   };

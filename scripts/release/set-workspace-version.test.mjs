@@ -45,3 +45,25 @@ test("release check rejects stale workspace versions and internal dependency pin
   writeFileSync(rootFile, JSON.stringify(root));
   assert.equal(check().status, 1);
 });
+
+test("internal BSB pins follow stable workspace versions without changing the reviewed digest", t => {
+  const directory = mkdtempSync(join(tmpdir(), "bp-schema-release-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  mkdirSync(join(directory, "framework/python"), { recursive: true });
+  writeFileSync(join(directory, "framework/python/pyproject.toml"), '[project]\nversion = "1.0.0"\n');
+  writeFileSync(join(directory, "package.json"), JSON.stringify({ version: "1.0.0", workspaces: ["provider", "consumer"] }));
+  for (const name of ["provider", "consumer"]) mkdirSync(join(directory, name));
+  writeFileSync(join(directory, "provider/package.json"), JSON.stringify({ name: "provider", version: "1.0.0" }));
+  const file = join(directory, "consumer/package.json");
+  const pin = { package: "provider", version: "0.9.0", sha256: "a".repeat(64) };
+  writeFileSync(file, JSON.stringify({
+    name: "consumer", version: "1.0.0", dependencies: { provider: "1.0.0" }, bsb: { schemaPackages: [pin] }
+  }));
+  const run = (...args) => spawnSync(process.execPath, [script.pathname, ...args], { cwd: directory });
+  assert.equal(run("1.0.0", "--check").status, 1);
+  assert.equal(run("1.0.1").status, 0);
+  assert.equal(run("1.0.1", "--check").status, 0);
+  assert.deepEqual(JSON.parse(readFileSync(file)).bsb.schemaPackages, [{ ...pin, version: "1.0.1" }]);
+  assert.equal(run("1.0.2-rc.1").status, 1);
+  assert.equal(run("1.0.1", "--check").status, 0);
+});

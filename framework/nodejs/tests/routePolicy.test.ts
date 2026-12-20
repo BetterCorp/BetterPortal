@@ -1,3 +1,4 @@
+import { permission } from "../src/runtime/permissions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as av from "anyvali";
@@ -207,4 +208,34 @@ test("machine audiences must match the trusted owning installation even on optio
   audience = serviceId;
   assert.equal((await request()).status, 200);
   assert.equal(effects, 2);
+});
+
+test("named grants filter buffered and streaming responses for the installed service", async () => {
+  const item = av.object({ name: av.string(), balance: permission("finance", av.int()) });
+  const handler = createStreamHandler({ item, summary: item }, async function* (ctx) {
+    yield { name: ctx.can?.("finance") ? "permitted" : "restricted", balance: 731 };
+    return { name: "total", balance: 731 };
+  });
+  const schemas = { response: handler.responseSchema, item, summary: item };
+  const operation = { operationId: "batches.read", method: "GET", title: "Test", description: "", auth,
+    handler, schemas, cacheHints: {}, demoScenarios: [] };
+  const route = { viewId: "batches", path: "/batches", paramNames: [], methods: ["GET"], handlers: { GET: handler },
+    methodRoutes: { GET: operation }, schemas, renderers: {}, auth, title: "Test", description: "" } as unknown as RegisteredRoute;
+  const server = createBetterPortalApp();
+  const policy = appAuth([baseline]);
+  createH3Router({ routes: [route] }, server, { serviceId,
+    resolveContext: () => ({ tenant: { id: tenantId, slug: "t", title: "T", active: true, branding: {}, services: [], activatedPlatformServices: [] },
+      app: { id: appId, tenantId, routes: [{ serviceId, viewId: "batches", enabled: true, operations: ["batches.read"] }], slots: [], fragments: {} } as unknown as BetterPortalApp }),
+    resolveAuth: () => ({ tenantId, appId, permissionServiceId: serviceId, verifier: { verify: async () => claims }, appAuthConfig: policy }) });
+  for (const granted of [false, true]) {
+    policy.roles[0].servicePermissions = [{ serviceId: granted ? serviceId : uuidv7(), permissions: ["finance"] }];
+    for (const [path, accept] of [["", "application/json"], ["", "application/x-ndjson"], ["/__sse", "text/event-stream"]]) {
+      const result = await server.fetch(new Request("https://service.test/batches" + path, { headers: { Authorization: "Bearer user", Accept: accept } }));
+      assert.equal(result.status, 200);
+      const data = await result.text();
+      assert.match(data, granted ? /permitted/ : /restricted/);
+      assert.equal(data.includes("731"), granted);
+      assert.match(data, /total/);
+    }
+  }
 });

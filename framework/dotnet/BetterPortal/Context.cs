@@ -111,6 +111,15 @@ public sealed class ScopedConfig
             return identifiers;
         }
     }
+    // OPTIONS can name X-BP-App-Id but cannot supply its value. Consult the prebuilt
+    // policies without copying a whole tenant and app for every possible origin.
+    internal OriginPolicy? WebhookOrigin(string? appId, string? origin)
+    {
+        bool Active(string id) => apps[id].ContainsKey("auth") && tenants[(string)apps[id]["tenantId"]!]["active"] is true;
+        if (appId is not null) return policies.TryGetValue(appId, out var policy) && Active(appId) ? policy : null;
+        return policies.FirstOrDefault(pair => pair.Value.Allows(origin) && Active(pair.Key)).Value;
+    }
+
     public ScopedContext? ById(string tenantId, string appId)
     {
         if (!apps.TryGetValue(appId, out var app) || !tenants.TryGetValue(tenantId, out var tenant) || tenant["active"] is not true

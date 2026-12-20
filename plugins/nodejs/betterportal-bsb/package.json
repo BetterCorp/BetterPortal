@@ -1,6 +1,6 @@
 {
   "name": "@betterportal/plugin-bsb",
-  "version": "11.0.24",
+  "version": "11.1.0",
   "description": "BetterPortal BSB integration for Node.js",
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
@@ -35,8 +35,8 @@
     "README.md"
   ],
   "dependencies": {
-    "@betterportal/framework": "11.0.24",
-    "@bsb/base": "^9.7.5",
+    "@betterportal/framework": "11.1.0",
+    "@bsb/base": "^9.7.9",
     "anyvali": "^1.1.7"
   },
   "devDependencies": {
