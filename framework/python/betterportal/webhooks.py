@@ -164,9 +164,12 @@ class Webhooks:
         if not re.fullmatch(r"[A-Za-z0-9._:-]{1,200}", key): raise ValueError("Invalid webhook idempotency key")
         validated = self._schemas[event_id].parse(payload)
         if len(encode(validated)) > 1024 * 1024: raise ValueError("Webhook payload exceeds 1 MiB")
-        try:
-            for target in state.config.get("webhookTargets", []):
-                if target["eventId"] != event_id: continue
+        failures = 0
+        for target in state.config.get("webhookTargets", []):
+            if target["eventId"] != event_id: continue
+            if state.retired.is_set() or not self.fresh():
+                raise WebhookError(503, "Webhook configuration unavailable", key)
+            try:
                 permissions = await self._permissions(state, scope, target)
                 if permissions is None: continue
                 prepared = deepcopy(validated)
@@ -176,14 +179,32 @@ class Webhooks:
                     if prepared is None: continue
                     prepared = self._schemas[event_id].parse(prepared)
                 data = filtered(self._service._webhook_schemas[event_id], prepared, permissions)
-                context._current(expected=state)
                 if len(encode(data)) > 1024 * 1024: raise ValueError("Webhook payload exceeds 1 MiB")
                 stored = {"value": data, "policy": self._policies[event_id], "used": sorted(permissions) if prepare else []}
+            except asyncio.CancelledError:
+                raise WebhookCancelled(key) from None
+            except Exception:
+                failures += 1
+                continue
+
+            # Losing shared policy invalidates every remaining destination.
+            try:
+                context._current(expected=state)
+            except ClientError:
+                raise WebhookError(503, "Webhook configuration unavailable", key) from None
+            if state.retired.is_set() or not self.fresh():
+                raise WebhookError(503, "Webhook configuration unavailable", key)
+            try:
                 await self.queue.enqueue(target, {"tenantId": scope.tenant_id, "appId": scope.app_id,
                     "serviceId": target["serviceId"], "eventId": event_id}, stored, key)
                 self._wake.set()
-        except asyncio.CancelledError: raise WebhookCancelled(key) from None
-        except Exception: raise WebhookError(503, "Webhook enqueue failed", key) from None
+            except asyncio.CancelledError:
+                raise WebhookCancelled(key) from None
+            except Exception:
+                failures += 1
+        if failures:
+            noun = "target" if failures == 1 else "targets"
+            raise WebhookError(503, f"Webhook enqueue failed for {failures} {noun}", key)
         return key
 
     async def _send(self, item):

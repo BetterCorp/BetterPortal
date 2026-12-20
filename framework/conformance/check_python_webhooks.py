@@ -109,6 +109,61 @@ async def retry_limits(service, publisher, admin, user, data, now):
     assert (await publisher.queue.status(SOURCE))["lastAttempt"]["state"] == "cancelled"
 
 
+async def independent_recipients(service, scope, data, admin_id, user_id):
+    from betterportal.webhooks import WebhookError, WebhookCancelled
+
+    with tempfile.TemporaryDirectory() as directory:
+        publisher = Webhooks(service, None, {}, 2, directory=Path(directory))
+        async def allowed(*args): return {"active": True, "permissions": ["webhook", "private"]}
+        publisher._check = allowed
+        enqueue = publisher.queue.enqueue
+        async def unavailable(target, *args):
+            if target["id"] == admin_id: raise ValueError("queue at capacity")
+            return await enqueue(target, *args)
+        publisher.queue.enqueue = unavailable
+        try:
+            await publisher.emit(scope, "changed", data, idempotency_key="partial")
+        except WebhookError as error:
+            assert error.idempotency_key == "partial" and error.status == 503
+            assert str(error) == "Webhook enqueue failed for 1 target"
+        else: raise AssertionError("Partial publication reported success")
+        assert (await publisher.queue.status(user_id))["pending"] == 1
+        assert (await publisher.queue.status(admin_id))["pending"] == 0
+        publisher.queue.enqueue = enqueue
+        assert await publisher.emit(scope, "changed", data, idempotency_key="partial") == "partial"
+        assert (await publisher.queue.status(user_id))["pending"] == 1
+        assert (await publisher.queue.status(admin_id))["pending"] == 1
+
+        async def offline(*args): raise TimeoutError
+        publisher._check = offline
+        publisher._grants.clear()
+        publisher.queue.enqueue = unavailable
+        try: await publisher.emit(scope, "changed", data, idempotency_key="both")
+        except WebhookError as error:
+            assert str(error) == "Webhook enqueue failed for 2 targets"
+        else: raise AssertionError("Owner lookup error was lost")
+        publisher._check = allowed
+
+        attempted = []
+        async def cancel(target, *args):
+            attempted.append(target["id"])
+            raise asyncio.CancelledError
+        publisher.queue.enqueue = cancel
+        try: await publisher.emit(scope, "changed", data, idempotency_key="stopped")
+        except WebhookCancelled as error: assert error.idempotency_key == "stopped"
+        else: raise AssertionError("Cancellation lost")
+        assert attempted == [admin_id]
+
+        from unittest.mock import patch
+        with patch.object(scope, "_current", side_effect=[scope._current(), ClientError(503, "retired")]):
+            try: await publisher.emit(scope, "changed", data, idempotency_key="retired")
+            except WebhookError as error:
+                assert error.idempotency_key == "retired" and str(error) == "Webhook configuration unavailable"
+            else: raise AssertionError("Stale publication accepted")
+        assert attempted == [admin_id]
+        await publisher.aclose()
+
+
 async def buffered_permissions():
     from betterportal.authorization import AuthorizedCaller
     from betterportal.finite import FiniteHandler
@@ -175,6 +230,7 @@ async def main():
             publisher = service._webhooks = worker()
             scope = service.clients.scope(TENANT, APP)
             data = {"name": "a", "detail": "protected"}
+            await independent_recipients(service, scope, data, admin["id"], user["id"])
             from betterportal.handler import HandlerContext, RequestContext
             from betterportal.authorization import AuthorizedCaller
             from betterportal.sse import EventScope, LocalEvents, SseRoute

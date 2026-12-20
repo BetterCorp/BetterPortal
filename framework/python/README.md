@@ -1046,7 +1046,9 @@ Use `await context.webhook(event_id, payload, idempotency_key=key)` in a handler
 or `await service.clients.scope(tenant_id, app_id).webhook(...)` in a background
 job. A successful call returns the publication key once local enqueue completes.
 After enqueue starts, `WebhookError` and `WebhookCancelled` expose
-`idempotency_key` for retries. Reuse a stable key for the same business event.
+`idempotency_key` for retries. If one recipient fails, the publisher attempts
+the remaining recipients before reporting the failure count. Retry with the
+same key so recipients already queued for that event are deduplicated.
 
 ```python
 import anyvali as av
