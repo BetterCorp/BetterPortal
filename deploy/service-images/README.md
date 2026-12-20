@@ -25,7 +25,10 @@ The source gate verifies the annotated tag, tested master commit, npm release an
 
 ## Receipts
 
-The publisher refuses existing version tags. It downloads the manifest and all layers anonymously by digest and verifies the config against the tested bytes. Keep each version in Forgejo. GitHub retains the resolved lock and publication receipt for 90 days. The receipt contains the release and workflow commits, full digest reference, platform and config digests, lock hash and association status.
+The publisher refuses existing version tags. It downloads the manifest and all layers anonymously by digest and verifies the config against the tested bytes. Keep each version in Forgejo. The workflow requests 90 days of artifact retention on GitHub.
+
+- The image job saves `resolved-lock.json` and `receipt.json` after a successful publication. The receipt records the release and workflow commits, full digest reference, platform and config digests, and lock hash. In this workflow `receipt.json` always contains `repositoryLinked: false` because verification is pending. This value says nothing about the actual Forgejo link.
+- Only the association job’s `verified-receipt.json` with `repositoryLinked: true` confirms the link to BetterCorp/BetterPortal at verification time. Keep that file alongside the original receipt and lock.
 
 ### Recovery after a push
 
