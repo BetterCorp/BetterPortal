@@ -2,7 +2,7 @@ import * as av from "anyvali";
 import { JsonObjectSchema, JSON_VALUE_DEFINITION, JsonValueSchemaNode } from "./json.js";
 import { UuidV7Schema } from "./common.js";
 import {
-  BetterPortalAppSchema, BetterPortalTenantSchema, TenantServiceRegistrationSchema,
+  WebhookTargetSchema, BetterPortalAppSchema, BetterPortalTenantSchema, TenantServiceRegistrationSchema,
   BetterPortalRouteMountSchema, BetterPortalFragmentAssignmentSchema, M2MBindingSchema, M2MGrantSchema
 } from "./platformConfig.js";
 
@@ -39,6 +39,7 @@ export const ScopedAppSchema = project(BetterPortalAppSchema, ["layoutId", "stat
   appFragments: av.optional(av.record(av.array(BetterPortalFragmentAssignmentSchema)))
 });
 export const ScopedServiceConfigSchema = av.object({
+  webhookTargets: av.optional(av.array(WebhookTargetSchema)),
   serviceIdentity: av.optional(av.object({ id: text, publicKeyPem: av.optional(text), keyId: av.optional(text) })),
   m2m: av.optional(av.object({
     localServiceIds: av.array(text),

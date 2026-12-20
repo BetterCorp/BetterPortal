@@ -329,3 +329,9 @@ snapshot; removal clears the overlay without rewriting ordinary settings.
 The [capability ledger](../framework/conformance/CAPABILITIES.md) tracks schema,
 crypto, sync, persistence, readiness, and isolation gates. Compilation alone
 does not establish interoperability.
+
+## Scoped webhook configuration
+
+`tenant.webhooksEnabled` controls all targets in the tenant. `app.userWebhooksEnabled` controls user targets in the app. Omission means enabled for both. Turning either setting off disables existing targets in its scope and rotates their revisions in the same mutation. A later policy change MUST NOT implicitly enable a target. Disabling an app's user switch leaves administrator-managed targets alone.
+
+The scoped service snapshot may include `webhookTargets` for installations represented by that service. It must not include destinations or signing keys for other publishers. User registrations carry both `ownerId` and `ownerAuthServiceId`. A change of auth service cannot transfer ownership. The service stores pending deliveries and attempt history locally. See [webhooks](webhooks.md).

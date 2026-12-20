@@ -23,7 +23,7 @@ _LIMIT = 16 * 1024 * 1024
 def build_submission(manifest: PluginManifest, *, key_pair: KeyPair | None = None,
                      auth_provider: AuthProviderRuntimeMetadataInput | None = None) -> ControlPlaneSubmission:
     value = parse("PluginManifestSchema", manifest)
-    result = {key: value[key] for key in ("title", "capabilities", "configSchemas", "webhooks", "apiContracts", "m2mRequests", "developerResources")}
+    result = {key: value[key] for key in ("title", "capabilities", "configSchemas", "permissions", "webhooks", "apiContracts", "m2mRequests", "developerResources")}
     result.update(manifestVersion=value["version"], viewIndex={})
     if "shell" in value: result["shell"] = value["shell"]
     if auth_provider is not None: result["authProvider"] = auth_provider
@@ -128,7 +128,12 @@ class ControlPlaneSync:
             async for chunk in response.aiter_bytes(chunk_size=8192):
                 if len(data) + len(chunk) > _LIMIT: raise ValueError("Snapshot exceeds 16 MiB")
                 data.extend(chunk)
-        await self.service.apply_snapshot(loads(data.decode("utf-8")), manifest_submitted=True)
+        snapshot = loads(data.decode("utf-8"))
+        # Only webhook services poll periodically while a healthy stream is open.
+        # Keep their current permission cache across equivalent liveness checks.
+        if not self._submission.get("webhooks") or not self.service.ready or ScopedConfig(snapshot).document() != self.service.snapshot():
+            await self.service.apply_snapshot(snapshot, manifest_submitted=True)
+        self._webhooks.synced()
         self._updates += 1; self._error = None
 
     async def _stream(self) -> None:
@@ -157,7 +162,7 @@ class ControlPlaneSync:
                         if snapshot != self.service.snapshot(): await self.service.apply_snapshot(snapshot)
                     except Exception:
                         self._error = "invalid_update"
-                    else: self._updates += 1; self._error = None
+                    else: self._updates += 1; self._error = None; self._webhooks.synced()
 
     async def _run(self) -> None:
         assert self._first is not None
@@ -170,7 +175,10 @@ class ControlPlaneSync:
                     await asyncio.wait_for(self._poll(), self._timeout)
                     if self._closed: return
                     if not self._first.done(): self._first.set_result(True)
-                    await self._stream()
+                    if self._submission.get("webhooks"):
+                        try: await asyncio.wait_for(self._stream(), 75)
+                        except asyncio.TimeoutError: continue
+                    else: await self._stream()
                     self._error = "stream_closed"
                 except asyncio.CancelledError: raise
                 except Exception: self._error = "sync_failed"

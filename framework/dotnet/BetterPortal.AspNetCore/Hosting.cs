@@ -23,7 +23,7 @@ public static class Hosting
         try { return Utf8.GetString(System.Web.HttpUtility.UrlDecodeToBytes(value.Replace("+", "%2B", StringComparison.Ordinal), Utf8)); }
         catch (DecoderFallbackException) { throw new RequestException(400, "Invalid path encoding"); }
     }
-    private static readonly HashSet<string> SingleHeaders = new(["host", "origin", "referer", "authorization", "content-type", "content-length", "x-bp-service-id", "x-bp-tenant-id", "x-bp-app-id", "x-bp-service-authorization"], StringComparer.OrdinalIgnoreCase);
+    private static readonly HashSet<string> SingleHeaders = new(["host", "origin", "referer", "authorization", "x-bp-webhook-ticket", "content-type", "content-length", "x-bp-service-id", "x-bp-tenant-id", "x-bp-app-id", "x-bp-service-authorization"], StringComparer.OrdinalIgnoreCase);
     private static Dictionary<string, string> Headers(HttpRequest request)
     {
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); var size = 0;
@@ -177,7 +177,7 @@ public static class Hosting
         }
     }
     /// <summary>Map service and discovery endpoints with BP authorization, input bounds, representation selection and host cancellation.</summary>
-    public static WebApplication MapBetterPortal(this WebApplication endpoints, Service service, int maxBodyBytes = 1024 * 1024, string mode = "service", ServiceInstallation? installation = null)
+    public static WebApplication MapBetterPortal(this WebApplication endpoints, Service service, int maxBodyBytes = 1024 * 1024, string mode = "service", ServiceInstallation? installation = null, ServiceWebhooks? webhooks = null)
     {
         if (maxBodyBytes < 1 || mode is not ("service" or "theme")) throw new ArgumentException("Invalid hosting options");
         if (installation is not null && !ReferenceEquals(installation.Service, service)) throw new ArgumentException("Installation belongs to a different service");
@@ -255,6 +255,56 @@ public static class Hosting
             catch (OperationCanceledException) when (stopping.IsCancellationRequested) { context.Abort(); }
             catch (Exception) { await Reply(context, new { error = "Installation failed", installed = installation.Installed }, 500, responseHeaders); }
         });
+        if (webhooks is not null)
+        {
+            if (!ReferenceEquals(webhooks.Publisher, service)) throw new ArgumentException("Webhook runtime belongs to a different service");
+            void Webhook(string path, string operation, params string[] methods) =>
+                Map("/.well-known/bp/webhooks/" + path, methods.Append("OPTIONS"), async context =>
+                {
+                    var preflight = context.Request.Method == "OPTIONS";
+                    context.Response.Headers.CacheControl = "private, no-store";
+                    context.Response.Headers.Vary = preflight ? "Origin, Access-Control-Request-Method, Access-Control-Request-Headers" : "Origin";
+                    try
+                    {
+                        var request = context.Request;
+                        var headers = Headers(request);
+                        if (request.Query["appId"].Count > 1 || request.Query["serviceId"].Count > 1)
+                            throw new RequestException(400, "Duplicate webhook scope");
+                        var appId = request.Query["appId"].SingleOrDefault();
+                        var cors = webhooks.CorsHeaders(operation, methods, appId, headers, preflight);
+                        foreach (var (name, value) in cors) context.Response.Headers[name] = value;
+                        if (preflight) { await Reply(context, null, 204); return; }
+                        object? body = null;
+                        if (operation == "targets" && request.Method is "POST" or "PATCH")
+                        {
+                            if (!request.HasJsonContentType()) throw new RequestException(415, "Webhook changes require JSON");
+                            var bytes = await ReadBody(request, Math.Min(maxBodyBytes, 65536), context.RequestAborted);
+                            try { body = Json.Read(Utf8.GetString(bytes)); }
+                            catch (Exception ex) when (ex is System.Text.Json.JsonException or ArgumentException)
+                            { throw new RequestException(400, "Invalid JSON body"); }
+                        }
+                        var result = await webhooks.HandleAsync(request.Method, operation, (string?)request.RouteValues["targetId"],
+                            appId, request.Query["serviceId"].SingleOrDefault(), headers, body,
+                            int.TryParse(request.Query["limit"], out var limit) ? limit : 50, context.RequestAborted);
+                        await Reply(context, result.Value, result.Status);
+                    }
+                    catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested) { throw; }
+                    catch (RequestException ex) { await Reply(context, new { error = ex.Message }, ex.Status); }
+                    catch (CorsDeniedException)
+                    {
+                        context.Response.Headers.Remove("Access-Control-Allow-Origin");
+                        context.Response.Headers.Remove("Access-Control-Allow-Credentials");
+                        await Reply(context, new { error = "Origin or preflight is not allowed" }, 403);
+                    }
+                    catch (Exception) { await Reply(context, new { error = "Webhook operation unavailable" }, 503); }
+                });
+            Webhook("events", "events", "GET");
+            Webhook("targets", "targets", "GET", "POST");
+            Webhook("targets/{targetId}", "targets", "PATCH", "DELETE");
+            Webhook("targets/{targetId}/status", "status", "GET");
+            Webhook("targets/{targetId}/deliveries", "deliveries", "GET");
+            Webhook("targets/{targetId}/test", "test", "POST");
+        }
         const string configPath = "/.well-known/bp/config";
         Map(configPath, ["GET", "HEAD", "POST", "OPTIONS"], async (HttpContext context) =>
         {

@@ -453,32 +453,14 @@ test("auth cache drops removed apps and JWKS", async () => {
   assert.equal(plugin.authConfigCache.size, 0);
 });
 
-test("webhooks claim only the next delivery and bound fetch lifetime", async () => {
-  const order: string[] = [];
-  let claimed = 0;
-  const transport = async (_url: string, options: RequestInit) => {
-    assert.ok(options.signal instanceof AbortSignal);
-    order.push("fetch");
-    return new Response(new ReadableStream({ cancel() { order.push("cancel"); } }));
-  };
-  const runtime = registerWebhookRoutes(new H3(), {
-    loadConfig: async () => { throw new Error("Webhook polling must not load config"); }
-  } as never, {
-    database: { scope: "default", entities: '"entities"', pool: { query: async (_sql: string, params: unknown[]) => {
-      assert.deepEqual(params, ["default", "target"]);
-      return { rows: [{ value: { id: "target", tenantId: "tenant", enabled: true, secret: "secret", url: "https://webhook.test" } }] };
-    } } },
-    claimWebhookDeliveries: async (_owner: string, count: number) => {
-      assert.equal(count, 1);
-      order.push("claim");
-      if (claimed++ === 2) return [];
-      return [{ id: String(claimed), targetId: "target", attempts: 0, maxAttempts: 3, payload: {} }];
-    },
-    finishWebhookDelivery: async () => { order.push("finish"); },
-    cleanupWebhookDeliveries: async () => {}
-  } as never, "single", transport);
-  await runtime.drain();
-  assert.deepEqual(order, ["claim", "fetch", "cancel", "finish", "claim", "fetch", "cancel", "finish", "claim"]);
+test("configuration manager has no publisher delivery endpoint or delivery worker", async () => {
+  const app = new H3();
+  const runtime = registerWebhookRoutes(app, {
+    loadConfig: async () => { throw new Error("No delivery operations should reach storage"); }
+  } as never, {} as never);
+  assert.equal(runtime, undefined);
+  const response = await app.fetch(new Request("http://cp.test/.well-known/bp/webhooks/events", { method: "POST" }));
+  assert.equal(response.status, 404);
 });
 
 test("dependency analysis finds disabled routes by plugin id", async () => {

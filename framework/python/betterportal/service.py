@@ -6,6 +6,7 @@ from copy import deepcopy
 import json
 from typing import Any, Iterable, Mapping, TYPE_CHECKING, cast
 
+from .permissions import grants
 from .access import AppAccess
 from .elevation import ElevationRequired
 from .authorization import AuthContext, _bearer, authorize_user, authorize_request, is_machine_request
@@ -78,6 +79,8 @@ class Service:
         if any(renderer.identity[3] < 400 for renderer in self.status_renderers): raise ValueError("Global status renderers require an error status")
         self._webhooks: Webhooks | None = None
         self.registry = registry
+        self.webhook_handlers: dict[str, Any] = {}
+        self._webhook_schemas = {entry["id"]: deepcopy(entry["payloadSchema"]) for entry in declaration.get("webhooks", [])}
         self._schema = registry.schema(declaration)
         self._config_api = config_api or ConfigApi()
         self._config_schema = self._config_api.schema(self._schema["manifest"]["pluginId"], self._schema["manifest"]["configSchemas"])
@@ -375,7 +378,8 @@ class Service:
             response_headers["cache-control"] = f"private, max-age={hints['ttlSeconds']}"
             response_headers["vary"] += ", Referer, Authority, Alt-Used, Authorization, Cookie, X-BP-Tenant-Id, X-BP-App-Id, X-BP-Service-Id, X-BP-Service-Authorization"
         if hints["varyBy"]: response_headers["vary"] += ", " + ", ".join(hints["varyBy"])
-        return RequestContext(scope, caller, cast(HttpMethod, method), path, config=values,
+        permissions = grants(scope.app, (caller.user or {}).get("roles", []), owner or "")
+        return RequestContext(scope, caller, cast(HttpMethod, method), path, config=values, permissions=permissions,
                               url_context=self.urls(scope, path, normalized, scheme), client_context=clients, _retired=state.retired), response_headers
 
     def _effective_settings(self, state, scope, response_headers=None):
@@ -419,6 +423,10 @@ class Service:
     async def initialize(self) -> None:
         if self._closed: raise RuntimeError("Service is closed")
         await self._config_api.initialize()
+        if self._webhook_schemas and not self.managed and self._webhooks is None:
+            from .webhooks import Webhooks
+            self._webhooks = Webhooks(self, None, {}, 10)
+            self._webhooks.synced()
 
     async def __aenter__(self) -> Service:
         try: await self.initialize()

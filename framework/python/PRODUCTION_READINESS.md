@@ -17,7 +17,7 @@ Neither CI nor package publication modifies a production installation.
 | Deployment configuration | `DeploymentConfig`, mounted secret, persistent stores, explicit peer proxy trust, non-root Docker scaffold; `check_python_deployment.py` |
 | Observability | Replaceable span/log/metric/HTTP sinks, nested traces and bounded propagation; `check_python_observability.py` |
 | Health | Minimal public readiness, management-user diagnostics and private cache policy; `check_python_health.py` |
-| Webhooks | Declared validated payloads, trusted current scope, cancellation, explicit idempotency; `check_python_webhooks.py`; actual CP duplicate/revocation in Docker, plus Node regression |
+| Webhooks | Declared validated payloads, trusted current scope, cancellation, explicit idempotency; `check_python_webhooks.py`; service queue deduplication and credential revocation in Docker, plus Node regression |
 | Discovery and SEO | Public resource bounds, shell task guides and complete local drop; private/public sitemap and robots projection in `check_python_deployment.py` |
 | Cross-language delivery | All six generated caller/host pairs, plus Python raw/stream/feed consumption; `client_cases.py` |
 | Packaged installation | `check_packages.py`, `check_scaffold.py`, wheel-only import/export, actual CP installation and encrypted state restart |
@@ -69,8 +69,14 @@ clients require an explicit event schema because the current manifest does not
 publish that schema. Dynamic/provider sitemap entries are conservatively omitted
 until concrete URLs are supplied. These are explicit transport/discovery limits.
 
-The control plane retains in-memory webhook idempotency IDs for seven days with a
-10,000-ID limit per service/tenant publisher and rejects that publisher's new
-events at capacity without blocking other publishers. That store resets on restart;
-use PostgreSQL-backed delivery for durable deduplication across control-plane
-restarts. Python publishers do not automatically retry uncertain delivery.
+Webhook queues live under the service state directory in `webhooks/<pluginId>`.
+Protect the volume because queued payloads remain on disk until completion.
+Each target allows 512 pending deliveries and up to 16 MiB of pending records.
+The service retains up to 100 attempt summaries without payloads and 1,024
+completed IDs per target for at most seven days. It also expires pending work
+after seven days. Provision dedicated disk quotas and monitor free space.
+A private volume limits recovery and diagnostics to the replica that owns it.
+Replicas coordinating via shared queue files require working advisory file
+locks and atomic replacement. Keep other service state private per replica.
+A crash after a successful HTTP request can repeat a delivery. Receivers must
+deduplicate the stable delivery ID.

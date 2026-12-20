@@ -1,3 +1,4 @@
+import { filterFields } from "./permissions.js";
 import * as av from "anyvali";
 import type { Infer } from "anyvali";
 import { RenderMode } from "../contracts/common.js";
@@ -95,16 +96,16 @@ export function createViewDefinition<
       querySchema: toPublishedJsonSchemaDocument(input.schemas.query, `${input.viewId} ${input.method} QuerySchema`),
       headersSchema: toPublishedJsonSchemaDocument(input.schemas.headers, `${input.viewId} ${input.method} HeadersSchema`),
       bodySchema: toPublishedJsonSchemaDocument(input.schemas.body, `${input.viewId} ${input.method} RequestSchema`),
-      jsonResponseSchema: toPublishedJsonSchemaDocument(input.schemas.response, `${input.viewId} ${input.method} ResponseSchema`),
+      jsonResponseSchema: toPublishedJsonSchemaDocument(input.schemas.response, `${input.viewId} ${input.method} ResponseSchema`, "output"),
       metadataResponseSchema: toPublishedJsonSchemaDocument(
         ViewMetadataSchema,
-        `${input.viewId} ${input.method} MetadataResponseSchema`
+        `${input.viewId} ${input.method} MetadataResponseSchema`, "output"
       ),
       html: input.html,
       auth: input.auth,
       demoScenarios: (input.demoScenarios ?? []).map((scenario) => ({
         ...scenario,
-        response: input.schemas.response.parse(scenario.response) as JsonValue
+        response: filterFields(input.schemas.response, input.schemas.response.parse(scenario.response)) as JsonValue
       })),
       cacheHints: input.cacheHints
     }]
@@ -130,10 +131,11 @@ export function negotiateViewResponse<ResponseSchema extends AnySchema>(
   acceptHeader: string | undefined,
   jsonBody: Infer<ResponseSchema>,
   rendererKey: string | undefined,
-  renderHtml: ((renderer: string, mode: RenderMode, body: Infer<ResponseSchema>) => HtmlRenderable) | undefined
+  renderHtml: ((renderer: string, mode: RenderMode, body: Infer<ResponseSchema>) => HtmlRenderable) | undefined,
+  can?: (permission: string) => boolean
 ): NegotiatedViewResponse {
   const requested = resolveRequestedRepresentation(acceptHeader);
-  const validatedJsonBody = view.schemas.response.parse(jsonBody) as JsonValue;
+  const validatedJsonBody = filterFields(view.schemas.response, view.schemas.response.parse(jsonBody), can) as JsonValue;
 
   if (requested.kind === "metadata") {
     return {
@@ -196,7 +198,7 @@ export function negotiateViewResponse<ResponseSchema extends AnySchema>(
   return {
     status: 200,
     contentType: `text/html; mode=${mode}`,
-    body: renderHtml(rendererKey, mode, jsonBody)
+    body: renderHtml(rendererKey, mode, validatedJsonBody)
   };
 }
 

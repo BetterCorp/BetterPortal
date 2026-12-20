@@ -221,7 +221,7 @@ def run_sync(urls, labels):
                 source["declaration"].update(shell={"service": "example", "renderer": "bootstrap5"},
                     configSchemas=[{"id": "settings", "title": "Settings", "description": "Settings", "scope": "tenant", "jsonSchema": {}, "fields": []}],
                     m2mRequests=[{"id": "read-peer", "title": "Read peer", "contractId": "write", "methods": ["GET"]}],
-                    webhooks=[{"id": "changed", "title": "Changed", "payloadSchema": {}}],
+                    webhooks=[{"id": "changed", "title": "Changed", "payloadSchema": source["routes"][0]["operations"][0]["response"]}],
                     developerResources=[{"id": "guide", "kind": "guide", "title": "Guide", "mediaType": "text/plain", "content": "Example guide"}])
                 actual, _ = scenario("payload", declaration=source["declaration"], routes=source["routes"], generateKey=True,
                     authProvider={"issuer": "https://auth.test", "audience": "app", "jwksUri": "https://auth.test/keys"}, until={"phase": "connected"})
@@ -232,7 +232,9 @@ def run_sync(urls, labels):
                 assert write["auth"] == source["routes"][0]["operations"][1]["declaration"]["auth"], value
                 assert read["auth"]["required"] == read["authRequired"] and read["auth"]["permissions"] == read["permissions"], value
                 assert write["authRequired"] and write["raw"] and write["schemas"]["response"] == {} and "metadataResponse" in write["schemas"], value
-                assert len(value["apiContracts"]) == len(value["configSchemas"]) == len(value["m2mRequests"]) == len(value["webhooks"]) == len(value["developerResources"]) == 1, value
+                assert len(value["apiContracts"]) == len(value["configSchemas"]) == len(value["webhooks"]) == len(value["developerResources"]) == 1, value
+                assert [item["id"] for item in value["m2mRequests"]] == ["read-peer", "auth.users.check"], value
+                assert value["m2mRequests"][1]["mode"] == "service" and value["m2mRequests"][1]["optional"]
                 assert value["shell"]["renderer"] == "bootstrap5" and value["authProvider"]["audience"] == "app", value
                 assert value["publicKeyPem"].startswith("-----BEGIN PUBLIC KEY-----") and len(value["keyId"]) == 16 and "PRIVATE KEY" not in json.dumps(value), value
                 for target in urls:

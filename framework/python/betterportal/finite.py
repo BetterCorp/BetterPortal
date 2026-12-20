@@ -6,6 +6,7 @@ from types import MappingProxyType
 from typing import Any, AsyncIterator, Awaitable, Callable, Generic, Iterable, Mapping, cast
 import anyvali as av
 
+from .permissions import public_fields
 from .contracts import export, parse
 from .generated_types import StreamErrorFrame, StreamShellContext
 from .handler import Body, Handler, HandlerContext, Headers, Params, Query, RequestContext
@@ -44,12 +45,13 @@ class FiniteHandler(Handler[Params, Query, Headers, Body, dict[str, Any]], Gener
         self.stream_renderers = MappingProxyType({value.renderer: value for value in sets})
         if len(self.stream_renderers) != len(sets): raise ValueError("Duplicate stream renderer")
         async def buffered(context: HandlerContext[Params, Query, Headers, Body]) -> dict[str, Any]:
-            return await self.stream.buffered(context, max_items=max_items, max_bytes=max_bytes)
+            # Handler.execute validates the complete producer result before projecting it once.
+            return await self.stream._buffered(context, max_items=max_items, max_bytes=max_bytes, protect=False)
         super().__init__(self.stream.response_schema, buffered, params=params, query=query, headers=headers, request=request, renderers=renderers)
 
     def streaming_metadata(self) -> dict[str, Any]:
-        return {"itemSchema": export(self.stream.item_schema),
-                **({"summarySchema": export(self.stream.summary_schema)} if self.stream.summary_schema is not None else {})}
+        return {"itemSchema": public_fields(export(self.stream.item_schema)),
+                **({"summarySchema": public_fields(export(self.stream.summary_schema))} if self.stream.summary_schema is not None else {})}
 
     def open_stream(self, context: RequestContext, values: Mapping[str, Any], *, sse: bool = False,
                     render_context: Callable[[str, Any, Any], RenderContext] | None = None) -> RawResponse:

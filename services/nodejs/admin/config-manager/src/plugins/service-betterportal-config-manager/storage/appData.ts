@@ -43,6 +43,7 @@ export class AppData {
     await client.query(`create table if not exists ${this.roles} (
       scope_id text not null, app_id text not null, id text not null, title text not null,
       description text, position integer not null, primary key (scope_id, app_id, id), ${parent})`);
+    await client.query(`alter table ${this.roles} add column if not exists service_permissions jsonb`);
     await client.query(`create table if not exists ${this.grants} (
       scope_id text not null, app_id text not null, role_id text not null,
       service_id text not null, view_id text not null, actions text[] not null
@@ -82,7 +83,7 @@ export class AppData {
       rows.set(key, row);
     };
     app?.auth?.roles.forEach((role, position) => {
-      add(roles, role.id, { id: role.id, title: role.title, description: role.description ?? null, position });
+      add(roles, role.id, { id: role.id, title: role.title, description: role.description ?? null, service_permissions: role.servicePermissions ? JSON.stringify(role.servicePermissions) : null, position });
       role.permissions.forEach((grant, grant_position) => {
         const row = { role_id: role.id, service_id: grant.serviceId, view_id: grant.viewId, actions: grant.permissions, grant_position };
         add(grants, JSON.stringify([role.id, grant_position]), row);
@@ -142,7 +143,7 @@ export class AppData {
 
   private childTables() {
     return {
-      roles: [this.roles, "app_id, id, title, description, position"],
+      roles: [this.roles, "app_id, id, title, description, service_permissions, position"],
       grants: [this.grants, "app_id, role_id, service_id, view_id, actions, grant_position"],
       routes: [this.routes, "app_id, id, kind, path, service_id, view_id, title, icon, enabled, operations, position, options"],
       menus: [this.menus, "app_id, id, parent_id, position, type, title, icon, route_id, href, enabled, service_status, auth_status, roles_any_of, default_expanded"]
@@ -174,7 +175,7 @@ export class AppData {
     for (const row of data.roles.sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))) {
       const app = byId.get(row.app_id);
       if (!app?.auth) throw new Error("Role references an app without auth");
-      const role = { id: row.id, title: row.title, ...(row.description !== null ? { description: row.description } : {}), permissions: [] as Row[] };
+      const role = { id: row.id, title: row.title, ...(row.description !== null ? { description: row.description } : {}), ...(row.service_permissions ? { servicePermissions: row.service_permissions } : {}), permissions: [] as Row[] };
       app.auth.roles.push(role); roles.set(JSON.stringify([row.app_id, row.id]), role);
     }
     for (const row of data.grants.sort((a, b) => a.grant_position - b.grant_position)) {

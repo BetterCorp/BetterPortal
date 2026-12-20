@@ -13,7 +13,7 @@ import { ConfigSchemaDescriptorSchema } from "./config.js";
 import { JsonObjectSchema } from "./json.js";
 import { ApiContractDescriptorSchema, M2MCallerModeSchema, M2MRequestDescriptorSchema } from "./m2m.js";
 import { DeveloperResourceSchema, ShellManifestSchema, WebhookEventDescriptorSchema } from "./manifest.js";
-import { OperationDependencySchema, ViewDemoScenarioSchema } from "./view.js";
+import { OperationDependencySchema, ViewDemoScenarioSchema, ViewPermissionDefinitionSchema } from "./view.js";
 import { BetterPortalRouteChromeSchema } from "./chrome.js";
 export { BetterPortalRouteChromeSchema, BetterPortalRouteChromeValueSchema } from "./chrome.js";
 export type { BetterPortalRouteChrome, BetterPortalRouteChromeValue } from "./chrome.js";
@@ -118,6 +118,7 @@ export type PlatformService = Infer<typeof PlatformServiceSchema>;
 // -- Tenant -----------------------------------------------------------
 
 export const BetterPortalTenantSchema = av.object({
+  webhooksEnabled: av.optional(av.bool()),
   id: UuidV7Schema,
   slug: NonEmptyStringSchema,
   title: NonEmptyStringSchema,
@@ -291,6 +292,7 @@ export const BetterPortalShellFragmentSettingSchema = av.union([
 export type BetterPortalShellFragmentSetting = Infer<typeof BetterPortalShellFragmentSettingSchema>;
 
 export const BetterPortalAppSchema = av.object({
+  userWebhooksEnabled: av.optional(av.bool()),
   id: UuidV7Schema,
   tenantId: UuidV7Schema,
   slug: NonEmptyStringSchema,
@@ -435,6 +437,7 @@ export const ServiceManifestCacheEntrySchema = av.object({
   apiContracts: av.array(ApiContractDescriptorSchema).default([]),
   developerResources: av.array(DeveloperResourceSchema).default([]),
   configSchemas: av.array(ConfigSchemaDescriptorSchema).default([]),
+  permissions: av.optional(av.array(ViewPermissionDefinitionSchema)),
   webhooks: av.array(WebhookEventDescriptorSchema).default([]),
   shell: av.optional(ShellManifestSchema),
   viewIndex: av.record(av.object({
@@ -496,6 +499,11 @@ export const ServiceManifestCacheEntrySchema = av.object({
 export type ServiceManifestCacheEntry = Infer<typeof ServiceManifestCacheEntrySchema>;
 
 export const WebhookTargetSchema = av.object({
+  ownerId: av.optional(NonEmptyStringSchema),
+  ownerAuthServiceId: av.optional(NonEmptyStringSchema),
+  permissions: av.optional(av.array(NonEmptyStringSchema)),
+  revision: av.optional(NonEmptyStringSchema),
+  disabledReason: av.optional(NonEmptyStringSchema),
   id: UuidV7Schema,
   tenantId: NonEmptyStringSchema,
   appId: av.optional(NonEmptyStringSchema),

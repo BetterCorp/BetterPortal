@@ -146,6 +146,8 @@ export const MultipartRequestSchema: av.BaseSchema<unknown, MultipartRequest> = 
 });
 
 export interface WebhookEmitOptions {
+  /** Propagate enqueue errors to the handler. Otherwise warn without failing the business request. */
+  strict?: boolean;
   tenantId?: string;
   appId?: string;
   /** Stable domain-event id. Reuse it when retrying an uncertain emission. */
@@ -170,6 +172,8 @@ export interface RouteHandlerContextBase<
   readonly multipart?: MultipartRequest;
   readonly method: HttpMethod;
   readonly path: string;
+  readonly can?: (permission: string) => boolean;
+  readonly requirePermission?: (permission: string) => void;
   readonly rawEvent?: unknown;
   readonly obs?: BetterPortalObservability;
   /** Validated user claims when auth resolver succeeds. `undefined` for anonymous or invalid token. */
@@ -223,7 +227,7 @@ export interface RouteHandlerContextBase<
    * Do not pass internal renderer navigation URLs through an API response.
    */
   readonly route: RouteResolver;
-  /** Emit a dev-declared webhook event through the control plane. */
+  /** Enqueue a declared event on this service for eligible recipients. */
   readonly webhook?: (eventId: string, payload: JsonValue, options?: WebhookEmitOptions) => Promise<void>;
   readonly response: (body?: RawResponseBody, init?: ResponseInit) => Response;
   readonly file: (body: RawResponseBody, options?: FileResponseOptions) => Response;
@@ -330,6 +334,7 @@ export type SseMapperContext<
   readonly route?: RouteHandlerContext["route"];
   readonly obs?: BetterPortalObservability;
   readonly config?: TServiceConfig;
+  readonly can?: (permission: string) => boolean;
   /** Aborted when the browser closes the SSE connection. */
   readonly signal?: AbortSignal;
 } & PluginHandlerContext<TPlugin>;
