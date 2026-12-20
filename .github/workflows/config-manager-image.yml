@@ -1,0 +1,89 @@
+name: Config Manager 11.0.25 image
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - .github/workflows/config-manager-image.yml
+      - deploy/config-manager-image/**
+  workflow_dispatch:
+    inputs:
+      publish:
+        type: boolean
+        default: false
+        description: Publish the tested image to the approved private Forgejo package
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  manager:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/master'
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 25
+    environment: ${{ inputs.publish && 'production' || 'manager-image-test' }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: deploy/config-manager-image
+    env:
+      SOURCE: 8cf001cb4dd1a77489b0de067574df460fc4c682
+      PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/master' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify the exact signed release, master CI and npm publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bash verify-source.sh
+          bash test-handoff.sh
+          git show "$SOURCE:deploy/easy1/services.json" > "$RUNNER_TEMP/services.json"
+
+      - uses: useblacksmith/setup-docker-builder@9657a6e02ca6445e6d6ce5ffaf370f4828dea50d
+        with:
+          cache-key: manager-11-0-25
+
+      - name: Build once and test the final runtime with PostgreSQL and six 11.0.24 peers
+        run: |
+          docker buildx build --platform linux/amd64 --provenance=false --sbom=false --load -t manager-test:local .
+          tested=$(docker image inspect manager-test:local --format '{{.Id}}')
+          bash smoke.sh "$tested" "$RUNNER_TEMP/services.json"
+          echo "TESTED=$tested" >> "$GITHUB_ENV"
+
+      - name: Require an existing private package before publication
+        if: env.PUBLISH == 'true'
+        env:
+          PROBE: ${{ vars.CONFIG_MANAGER_PRIVATE_PROBE }}
+        run: |
+          if ! command -v skopeo >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends skopeo
+          fi
+          bash private.sh "$PROBE"
+          echo "PROBE=$PROBE" >> "$GITHUB_ENV"
+
+      - name: Login to BetterCorp Forgejo
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
+        with:
+          registry: code.bettercorp.dev
+          username: ${{ secrets.BC_CODE_USER }}
+          password: ${{ secrets.BC_CODE_PACKAGE_TOKEN }}
+
+      - name: Push only the tested image and verify by digest
+        if: env.PUBLISH == 'true'
+        run: bash publish.sh
+
+      - name: Retain the verified digest handoff
+        if: env.PUBLISH == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: manager-11.0.25-${{ github.run_id }}-${{ github.run_attempt }}
+          path: deploy/config-manager-image/receipt.json
+          if-no-files-found: error
+          retention-days: 90
