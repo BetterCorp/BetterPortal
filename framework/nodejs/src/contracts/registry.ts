@@ -62,6 +62,7 @@ export interface ViewAppContext {
 }
 
 export interface ViewRenderContext {
+  readonly can?: (permission: string) => boolean;
   /** Stable, non-secret tenant presentation context. */
   readonly tenant: ViewTenantContext;
   /** Stable, non-secret app presentation and navigation context. */

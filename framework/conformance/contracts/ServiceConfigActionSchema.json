@@ -6,7 +6,9 @@
     "values": [
       "schema.read",
       "config.read",
-      "config.write"
+      "config.write",
+      "webhook.read",
+      "webhook.test"
     ]
   },
   "definitions": {},

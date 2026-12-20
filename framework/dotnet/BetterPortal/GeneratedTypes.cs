@@ -1,4 +1,4 @@
-// Generated from AnyVali documents; do not edit. SHA256: 512c8d3c81bc86af88198f36cfa322706e954c0c279ea313ab84f788c0b2070b
+// Generated from AnyVali documents; do not edit. SHA256: 99e662d47f268a3367bb0d837ad5e3dbb2211ccb86fb136d4ddbf50f14c5d2eb
 #nullable enable
 using BetterPortal;
 using System.Collections.Generic;
@@ -371,6 +371,9 @@ public sealed record AppAuthRole
     [JsonPropertyName("description")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<string> Description { get; init; }
+    [JsonPropertyName("servicePermissions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<IReadOnlyList<AppAuthRoleServicePermissionsItem>> ServicePermissions { get; init; }
     [JsonPropertyName("permissions")]
     public required IReadOnlyList<AppAuthPermissionGrant> Permissions { get; init; }
 }
@@ -384,9 +387,28 @@ public sealed record AppAuthRoleInput
     [JsonPropertyName("description")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<string> Description { get; init; }
+    [JsonPropertyName("servicePermissions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<IReadOnlyList<AppAuthRoleInputServicePermissionsItem>> ServicePermissions { get; init; }
     [JsonPropertyName("permissions")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<IReadOnlyList<AppAuthPermissionGrantInput>> Permissions { get; init; }
+}
+
+public sealed record AppAuthRoleInputServicePermissionsItem
+{
+    [JsonPropertyName("serviceId")]
+    public required string ServiceId { get; init; }
+    [JsonPropertyName("permissions")]
+    public required IReadOnlyList<string> Permissions { get; init; }
+}
+
+public sealed record AppAuthRoleServicePermissionsItem
+{
+    [JsonPropertyName("serviceId")]
+    public required string ServiceId { get; init; }
+    [JsonPropertyName("permissions")]
+    public required IReadOnlyList<string> Permissions { get; init; }
 }
 
 public sealed record AppAuthViewReference
@@ -633,6 +655,9 @@ public sealed record BPRouteReferenceInputArgs
 
 public sealed record BetterPortalApp
 {
+    [JsonPropertyName("userWebhooksEnabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<bool> UserWebhooksEnabled { get; init; }
     [JsonPropertyName("id")]
     public required string Id { get; init; }
     [JsonPropertyName("tenantId")]
@@ -683,6 +708,9 @@ public sealed record BetterPortalApp
 
 public sealed record BetterPortalAppInput
 {
+    [JsonPropertyName("userWebhooksEnabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<bool> UserWebhooksEnabled { get; init; }
     [JsonPropertyName("id")]
     public required string Id { get; init; }
     [JsonPropertyName("tenantId")]
@@ -4304,6 +4332,9 @@ public sealed record BetterPortalSlotAssignmentInput
 
 public sealed record BetterPortalTenant
 {
+    [JsonPropertyName("webhooksEnabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<bool> WebhooksEnabled { get; init; }
     [JsonPropertyName("id")]
     public required string Id { get; init; }
     [JsonPropertyName("slug")]
@@ -4325,6 +4356,9 @@ public sealed record BetterPortalTenant
 
 public sealed record BetterPortalTenantInput
 {
+    [JsonPropertyName("webhooksEnabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<bool> WebhooksEnabled { get; init; }
     [JsonPropertyName("id")]
     public required string Id { get; init; }
     [JsonPropertyName("slug")]
@@ -5241,6 +5275,9 @@ public sealed record ControlPlaneSubmission
     public required IReadOnlyList<DeveloperResource> DeveloperResources { get; init; }
     [JsonPropertyName("configSchemas")]
     public required IReadOnlyList<ConfigSchemaDescriptor> ConfigSchemas { get; init; }
+    [JsonPropertyName("permissions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<IReadOnlyList<ViewPermissionDefinition>> Permissions { get; init; }
     [JsonPropertyName("webhooks")]
     public required IReadOnlyList<WebhookEventDescriptor> Webhooks { get; init; }
     [JsonPropertyName("shell")]
@@ -5281,6 +5318,9 @@ public sealed record ControlPlaneSubmissionInput
     [JsonPropertyName("configSchemas")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<IReadOnlyList<ConfigSchemaDescriptorInput>> ConfigSchemas { get; init; }
+    [JsonPropertyName("permissions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<IReadOnlyList<ViewPermissionDefinitionInput>> Permissions { get; init; }
     [JsonPropertyName("webhooks")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<IReadOnlyList<WebhookEventDescriptorInput>> Webhooks { get; init; }
@@ -7764,6 +7804,9 @@ public enum RsaPublicJwkUse
 
 public sealed record ScopedApp
 {
+    [JsonPropertyName("userWebhooksEnabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<bool> UserWebhooksEnabled { get; init; }
     [JsonPropertyName("id")]
     public required string Id { get; init; }
     [JsonPropertyName("tenantId")]
@@ -7888,6 +7931,9 @@ public sealed record ScopedAppAuthRolesItem
     [JsonPropertyName("description")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<string> Description { get; init; }
+    [JsonPropertyName("servicePermissions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<IReadOnlyList<AppAuthRoleServicePermissionsItem>> ServicePermissions { get; init; }
     [JsonPropertyName("permissions")]
     public required IReadOnlyList<AppAuthPermissionGrant> Permissions { get; init; }
 }
@@ -7919,6 +7965,9 @@ public sealed record ScopedAppFragmentsItemItemResolvedPolicy
 
 public sealed record ScopedAppInput
 {
+    [JsonPropertyName("userWebhooksEnabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<bool> UserWebhooksEnabled { get; init; }
     [JsonPropertyName("id")]
     public required string Id { get; init; }
     [JsonPropertyName("tenantId")]
@@ -8055,6 +8104,9 @@ public sealed record ScopedAppInputAuthRolesItem
     [JsonPropertyName("description")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<string> Description { get; init; }
+    [JsonPropertyName("servicePermissions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<IReadOnlyList<AppAuthRoleInputServicePermissionsItem>> ServicePermissions { get; init; }
     [JsonPropertyName("permissions")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<IReadOnlyList<AppAuthPermissionGrantInput>> Permissions { get; init; }
@@ -10969,6 +11021,9 @@ public sealed record ScopedAppThemeConfigLight
 
 public sealed record ScopedServiceConfig
 {
+    [JsonPropertyName("webhookTargets")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<IReadOnlyList<WebhookTarget>> WebhookTargets { get; init; }
     [JsonPropertyName("serviceIdentity")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<ScopedServiceConfigServiceIdentity> ServiceIdentity { get; init; }
@@ -11025,6 +11080,9 @@ public sealed record ScopedServiceConfigConfigManagementContext
 
 public sealed record ScopedServiceConfigConfigManagementContextTenant
 {
+    [JsonPropertyName("webhooksEnabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<bool> WebhooksEnabled { get; init; }
     [JsonPropertyName("id")]
     public required string Id { get; init; }
     [JsonPropertyName("slug")]
@@ -11159,6 +11217,9 @@ public enum ScopedServiceConfigConfigManagementContextTenantServicesItemSource
 
 public sealed record ScopedServiceConfigInput
 {
+    [JsonPropertyName("webhookTargets")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<IReadOnlyList<WebhookTargetInput>> WebhookTargets { get; init; }
     [JsonPropertyName("serviceIdentity")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<ScopedServiceConfigInputServiceIdentity> ServiceIdentity { get; init; }
@@ -11215,6 +11276,9 @@ public sealed record ScopedServiceConfigInputConfigManagementContext
 
 public sealed record ScopedServiceConfigInputConfigManagementContextTenant
 {
+    [JsonPropertyName("webhooksEnabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<bool> WebhooksEnabled { get; init; }
     [JsonPropertyName("id")]
     public required string Id { get; init; }
     [JsonPropertyName("slug")]
@@ -11457,6 +11521,9 @@ public sealed record ScopedServiceConfigServiceIdentity
 
 public sealed record ScopedTenant
 {
+    [JsonPropertyName("webhooksEnabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<bool> WebhooksEnabled { get; init; }
     [JsonPropertyName("id")]
     public required string Id { get; init; }
     [JsonPropertyName("slug")]
@@ -11478,6 +11545,9 @@ public sealed record ScopedTenant
 
 public sealed record ScopedTenantInput
 {
+    [JsonPropertyName("webhooksEnabled")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<bool> WebhooksEnabled { get; init; }
     [JsonPropertyName("id")]
     public required string Id { get; init; }
     [JsonPropertyName("slug")]
@@ -11725,6 +11795,10 @@ public enum ServiceConfigAction
     ConfigRead,
     [JsonStringEnumMemberName("config.write")]
     ConfigWrite,
+    [JsonStringEnumMemberName("webhook.read")]
+    WebhookRead,
+    [JsonStringEnumMemberName("webhook.test")]
+    WebhookTest,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<ServiceConfigActionInput>))]
@@ -11736,6 +11810,10 @@ public enum ServiceConfigActionInput
     ConfigRead,
     [JsonStringEnumMemberName("config.write")]
     ConfigWrite,
+    [JsonStringEnumMemberName("webhook.read")]
+    WebhookRead,
+    [JsonStringEnumMemberName("webhook.test")]
+    WebhookTest,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<ServiceConfigManagementMode>))]
@@ -12116,6 +12194,9 @@ public sealed record ServiceManifestCacheEntry
     public required IReadOnlyList<DeveloperResource> DeveloperResources { get; init; }
     [JsonPropertyName("configSchemas")]
     public required IReadOnlyList<ConfigSchemaDescriptor> ConfigSchemas { get; init; }
+    [JsonPropertyName("permissions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<IReadOnlyList<ViewPermissionDefinition>> Permissions { get; init; }
     [JsonPropertyName("webhooks")]
     public required IReadOnlyList<WebhookEventDescriptor> Webhooks { get; init; }
     [JsonPropertyName("shell")]
@@ -12154,6 +12235,9 @@ public sealed record ServiceManifestCacheEntryInput
     [JsonPropertyName("configSchemas")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<IReadOnlyList<ConfigSchemaDescriptorInput>> ConfigSchemas { get; init; }
+    [JsonPropertyName("permissions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<IReadOnlyList<ViewPermissionDefinitionInput>> Permissions { get; init; }
     [JsonPropertyName("webhooks")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<IReadOnlyList<WebhookEventDescriptorInput>> Webhooks { get; init; }
@@ -13704,6 +13788,9 @@ public sealed record WebhookEventDescriptor
     [JsonPropertyName("description")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<string> Description { get; init; }
+    [JsonPropertyName("permissions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<IReadOnlyList<string>> Permissions { get; init; }
     [JsonPropertyName("payloadSchema")]
     public required JsonObject PayloadSchema { get; init; }
 }
@@ -13717,12 +13804,30 @@ public sealed record WebhookEventDescriptorInput
     [JsonPropertyName("description")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<string> Description { get; init; }
+    [JsonPropertyName("permissions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<IReadOnlyList<string>> Permissions { get; init; }
     [JsonPropertyName("payloadSchema")]
     public required JsonObjectInput PayloadSchema { get; init; }
 }
 
 public sealed record WebhookTarget
 {
+    [JsonPropertyName("ownerId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> OwnerId { get; init; }
+    [JsonPropertyName("ownerAuthServiceId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> OwnerAuthServiceId { get; init; }
+    [JsonPropertyName("permissions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<IReadOnlyList<string>> Permissions { get; init; }
+    [JsonPropertyName("revision")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> Revision { get; init; }
+    [JsonPropertyName("disabledReason")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> DisabledReason { get; init; }
     [JsonPropertyName("id")]
     public required string Id { get; init; }
     [JsonPropertyName("tenantId")]
@@ -13748,6 +13853,21 @@ public sealed record WebhookTarget
 
 public sealed record WebhookTargetInput
 {
+    [JsonPropertyName("ownerId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> OwnerId { get; init; }
+    [JsonPropertyName("ownerAuthServiceId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> OwnerAuthServiceId { get; init; }
+    [JsonPropertyName("permissions")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<IReadOnlyList<string>> Permissions { get; init; }
+    [JsonPropertyName("revision")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> Revision { get; init; }
+    [JsonPropertyName("disabledReason")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<string> DisabledReason { get; init; }
     [JsonPropertyName("id")]
     public required string Id { get; init; }
     [JsonPropertyName("tenantId")]

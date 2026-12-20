@@ -6,6 +6,7 @@ import re
 from types import MappingProxyType
 from typing import Any, Iterable, Mapping, cast
 
+from .permissions import public_fields, filtered
 from .contracts import contract, export, parse
 from .generated_types import OperationDeclarationInput, OperationDeclaration, ManifestDeclarationInput, PluginManifest, BpSchemaOutput, ViewRenderError
 from .handler import Handler, RequestContext, Invocation
@@ -55,11 +56,11 @@ class Operation:
         result = deepcopy(self._declaration)
         if self.handler.response_schema is not None:
             for scenario in result["demoScenarios"]:
-                scenario["response"] = self.handler.response_schema.parse(scenario["response"])
+                scenario["response"] = filtered(export(self.handler.response_schema), self.handler.response_schema.parse(scenario["response"]), frozenset())
         result.update({target: export(self.handler.schemas[source]) if source in self.handler.schemas else {}
                        for source, target in (("query", "querySchema"), ("headers", "headersSchema"), ("request", "bodySchema"))})
         html = html_metadata(self.handler.renderers, self.handler.stream_renderers if isinstance(self.handler, FiniteHandler) else ())
-        result.update(jsonResponseSchema=export(self.handler.response_schema) if self.handler.response_schema is not None else {}, metadataResponseSchema={}, renderable=bool(html["renderers"]), html=html)
+        result.update(jsonResponseSchema=public_fields(export(self.handler.response_schema)) if self.handler.response_schema is not None else {}, metadataResponseSchema={}, renderable=bool(html["renderers"]), html=html)
         if self.handler.is_raw: result["raw"] = True
         if isinstance(self.handler, FiniteHandler): result["streaming"] = self.handler.streaming_metadata()
         result.setdefault("sitemap", {"kind": "default"})
@@ -155,6 +156,11 @@ class Registry:
 
     def manifest(self, declaration: ManifestDeclarationInput) -> PluginManifest:
         result = parse("ManifestDeclarationSchema", declaration)
+        for event in result["webhooks"]:
+            if event["payloadSchema"]: event["payloadSchema"] = public_fields(event["payloadSchema"])
+        if result["webhooks"] and not any(item["id"] == "auth.users.check" for item in result["m2mRequests"]):
+            result["m2mRequests"].append({"id": "auth.users.check", "title": "Auth users check", "contractId": "auth.users.check",
+                "version": "1.0.0", "mode": "service", "methods": ["POST"], "permissions": ["create"], "requiredCapabilities": [], "optional": True})
         resources = result["developerResources"]
         if len({resource["id"] for resource in resources}) != len(resources): raise ValueError("Duplicate developer resource ID")
         if any(len(resource["content"].encode("utf-8")) > 512 * 1024 for resource in resources):

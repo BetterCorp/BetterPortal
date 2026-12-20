@@ -1,4 +1,9 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { FileStorage } from "../src/plugins/service-betterportal-config-manager/storage/file.js";
 import { editAppRows, readAppEditor, readAppPage, readRequestConfig, readCacheData, readDirectory, readTenantPage } from "../src/plugins/service-betterportal-config-manager/appQueries.js";
+import { disableWebhookTargets } from "../src/plugins/service-betterportal-config-manager/webhooks.js";
 import { deleteApp, deleteTenant } from "../src/plugins/service-betterportal-config-manager/tenantManagement.js";
 import { setConfigManagerRouteContext } from "../src/plugins/service-betterportal-config-manager/routeContext.js";
 import assert from "node:assert/strict";
@@ -1385,3 +1390,112 @@ pgTest("metadata snapshots exclude unrelated manifest bodies and preserve concur
   assert.equal(persisted.manifestCache.length, config.manifestCache.length);
   assert.equal(persisted.manifestCache.find(entry => entry.serviceId === config.tenants[1].services[0].id)!.title, "Concurrent manifest");
 });
+
+pgTest("service grants round-trip and scoped sync sends targets only to the publisher", async t => {
+  const config = fixture();
+  const tenant = config.tenants[0];
+  const app = config.apps[0];
+  const [publisher, sibling] = tenant.services;
+  tenant.webhooksEnabled = true;
+  app.userWebhooksEnabled = true;
+  app.defaultRoleEnabled = false;
+  app.auth!.roles.push({ id: "subscriber", title: "Subscriber", permissions: [],
+    servicePermissions: [{ serviceId: publisher.id, permissions: ["webhook", "client.read"] }] });
+  config.webhooks.targets.push({
+    id: uuidv7(), tenantId: tenant.id, appId: app.id, serviceId: publisher.id, ownerId: "user", ownerAuthServiceId: app.auth!.serviceId, revision: uuidv7(),
+    eventId: "created", permissions: ["client.read"], enabled: true, secret: "test-only", url: "https://receiver.example",
+    createdAt: new Date().toISOString(), maxAttempts: 10
+  });
+  const { makeStore } = await database(t, config);
+  const store = makeStore();
+  const sync = (id: string) => store.getScopedConfig(id, "tenant", tenant.id);
+  const own = await sync(publisher.id);
+  assert.deepEqual(own.webhookTargets, config.webhooks.targets);
+  assert.equal(own.tenants[0].webhooksEnabled, true);
+  assert.equal(own.apps[0].userWebhooksEnabled, true);
+  assert.deepEqual(own.apps[0].auth?.roles, app.auth?.roles);
+  assert.deepEqual((await sync(sibling.id)).webhookTargets, []);
+  const next = await store.loadConfig();
+  next.apps[0].auth!.roles[0].servicePermissions![0].permissions = ["webhook"];
+  await store.saveConfig(next);
+  assert.deepEqual((await sync(publisher.id)).apps[0].auth?.roles, next.apps[0].auth?.roles);
+  const inactive = await store.loadConfig();
+  inactive.tenants[0].active = false;
+  disableWebhookTargets(inactive, tenant.id);
+  await store.saveConfig(inactive);
+  const disabled = (await store.loadConfig()).webhooks.targets[0];
+  assert.equal(disabled.enabled, false);
+  assert.notEqual(disabled.revision, config.webhooks.targets[0].revision);
+});
+
+for (const backend of ["file", "postgres"] as const) {
+  const run = backend === "file" ? test : pgTest;
+  run(`${backend} background publishers receive tenant-wide apps and only explicitly selected sibling apps`, async (t: TestContext) => {
+    const config = fixture();
+    for (const app of config.apps) {
+      app.routes = [];
+      delete app.auth;
+    }
+    const [tenant, other] = config.tenants;
+    const [first, second, third, fourth] = config.apps;
+    const [tenantWide, appOnly] = tenant.services;
+    const createdAt = new Date().toISOString();
+    const platform = uuidv7(), catalog = uuidv7(), sharedTenant = uuidv7(), sharedApp = uuidv7(), retired = uuidv7();
+    config.platformServices.push({ id: platform, title: "Platform", hostname: "https://platform.example",
+      enabled: true, createdAt, capabilities: [], apiKeyHash: "" });
+    for (const entry of config.tenants) entry.activatedPlatformServices.push(platform);
+    config.sharedServiceCatalog.push({ id: catalog, serviceId: "org.example.shared", title: "Shared",
+      baseUrl: "https://shared.example", enabled: true, tags: [], apiKeyHash: "" });
+    const shared = { sharedServiceId: catalog, enabled: true, activatedAt: createdAt };
+    config.sharedServiceActivations.push(
+      { ...shared, id: sharedTenant, tenantId: tenant.id },
+      { ...shared, id: sharedApp, tenantId: other.id, appId: fourth.id },
+      { ...shared, id: uuidv7(), tenantId: other.id, appId: third.id },
+      { ...shared, id: retired, tenantId: other.id, enabled: false }
+    );
+    const register = (serviceId: string, tenantId: string, appId?: string) => {
+      const id = uuidv7();
+      config.webhooks.targets.push({ id, serviceId, tenantId, appId, eventId: "created", enabled: true,
+        createdAt, revision: uuidv7(), url: "https://receiver.example", secret: uuidv7(), permissions: [], maxAttempts: 10 });
+      return id;
+    };
+    const tenantTargetId = register(tenantWide.id, tenant.id);
+    const appTargetId = register(appOnly.id, tenant.id, first.id);
+    const platformIds = [register(platform, tenant.id), register(platform, other.id, third.id)];
+    const sharedIds = [register(sharedTenant, tenant.id), register(sharedApp, other.id, fourth.id)];
+    register(retired, other.id);
+    const disabled = other.services[0];
+    disabled.enabled = false;
+    register(disabled.id, other.id);
+
+    let store: BaseStorage;
+    if (backend === "file") {
+      const directory = mkdtempSync(join(tmpdir(), "bp-webhook-scope-"));
+      t.after(() => rmSync(directory, { recursive: true, force: true }));
+      const file = join(directory, "config.yaml");
+      store = new FileStorage(file);
+      await store.saveConfig(config);
+      // A stale hand-edited file can name an app from a different tenant.
+      register(appOnly.id, other.id, second.id);
+      const inactive = structuredClone(config);
+      inactive.sharedServiceCatalog[0].enabled = false;
+      writeFileSync(file, JSON.stringify(inactive));
+      const retiredCatalog = await store.getScopedConfig(catalog, "tenant", tenant.id);
+      assert.deepEqual(retiredCatalog.apps, []);
+      assert.deepEqual(retiredCatalog.webhookTargets, []);
+      writeFileSync(file, JSON.stringify(config));
+    } else {
+      store = (await database(t, config)).makeStore();
+    }
+    const verify = async (id: string, apps: string[], targets: string[], scope?: string) => {
+      const sync = await store.getScopedConfig(id, scope ? "tenant" : "platform", scope);
+      assert.deepEqual(sync.apps.map(app => app.id).sort(), apps.sort());
+      assert.deepEqual(sync.webhookTargets?.map(target => target.id).sort(), targets.sort());
+    };
+    await verify(tenantWide.id, [first.id, second.id], [tenantTargetId], tenant.id);
+    await verify(appOnly.id, [first.id], [appTargetId], tenant.id);
+    await verify(platform, [first.id, second.id, third.id], platformIds);
+    await verify(catalog, [first.id, second.id, fourth.id], sharedIds);
+    await verify(disabled.id, [], [], other.id);
+  });
+}

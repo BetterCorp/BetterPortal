@@ -1,0 +1,107 @@
+name: Forgejo service images
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - .github/workflows/service-image*.yml
+      - .github/workflows/deploy-easy1.yml
+      - deploy/service-images/**
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Signed backfill version
+        type: choice
+        options: ['11.0.25', '11.1.0']
+        required: true
+      publish:
+        type: boolean
+        default: false
+        description: Publish tested public service images to BetterCorp Forgejo
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: forgejo-images-${{ github.event.workflow_run.head_branch || inputs.version || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: >-
+      github.repository == 'BetterCorp/BetterPortal' &&
+      (github.event_name == 'pull_request' ||
+       (github.ref == 'refs/heads/master' &&
+        (github.event_name == 'workflow_dispatch' ||
+         (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
+          github.event.workflow_run.head_repository.full_name == github.repository &&
+          startsWith(github.event.workflow_run.head_branch, 'v') &&
+          github.event.workflow_run.head_branch != 'v11.0.25' && github.event.workflow_run.head_branch != 'v11.1.0'))))
+    runs-on: ubuntu-latest
+    outputs:
+      source: ${{ steps.plan.outputs.source }}
+      version: ${{ steps.plan.outputs.version }}
+      services: ${{ steps.plan.outputs.services }}
+      publish: ${{ steps.plan.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify release and select public images
+        id: plan
+        working-directory: deploy/service-images
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version || '11.0.25' }}
+          TRIGGER_SHA: ${{ github.event.workflow_run.head_sha }}
+          TRIGGER_TAG: ${{ github.event.workflow_run.head_branch }}
+          PUBLISH: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'workflow_run' && vars.FORGEJO_SIGNED_IMAGES == 'true') }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then VERSION=${TRIGGER_TAG#v}; fi
+          bash verify-source.sh
+          node --test catalog.test.mjs
+          bash test-handoff.sh
+          if [[ "$PUBLISH" == true ]] && ! command -v skopeo >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends skopeo
+          fi
+          node plan.mjs >> "$GITHUB_OUTPUT"
+          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+
+  manager:
+    needs: plan
+    if: needs.plan.outputs.version != '11.0.25'
+    uses: ./.github/workflows/service-image.yml
+    with:
+      service: config-manager
+      source: ${{ needs.plan.outputs.source }}
+      version: ${{ needs.plan.outputs.version }}
+      publish: ${{ needs.plan.outputs.publish == 'true' }}
+    secrets:
+      BC_CODE_USER: ${{ secrets.BC_CODE_USER }}
+      BC_CODE_PACKAGE_TOKEN: ${{ secrets.BC_CODE_PACKAGE_TOKEN }}
+
+  services:
+    needs: [plan, manager]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      (needs.manager.result == 'success' || (needs.manager.result == 'skipped' && needs.plan.outputs.version == '11.0.25'))
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.plan.outputs.services) }}
+    uses: ./.github/workflows/service-image.yml
+    with:
+      service: ${{ matrix.service }}
+      source: ${{ needs.plan.outputs.source }}
+      version: ${{ needs.plan.outputs.version }}
+      publish: ${{ needs.plan.outputs.publish == 'true' }}
+    secrets:
+      BC_CODE_USER: ${{ secrets.BC_CODE_USER }}
+      BC_CODE_PACKAGE_TOKEN: ${{ secrets.BC_CODE_PACKAGE_TOKEN }}

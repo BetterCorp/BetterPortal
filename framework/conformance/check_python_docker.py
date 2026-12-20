@@ -75,6 +75,17 @@ try:
         definition = project / 'my_service/definition.py'
         definition.write_text(definition.read_text() + '''
 import anyvali as av
+# Test image only. Keep the public HTTPS policy in the production service.
+import httpx
+import os
+import betterportal.webhooks
+async def loopback(destination, headers, body):
+    assert destination == "https://receiver.example/events"
+    assert "x-bp-webhook-envelope-signature" in headers and "authorization" not in headers
+    async with httpx.AsyncClient(follow_redirects=False, trust_env=False) as client:
+        response = await client.post("http://127.0.0.1:" + str(int(os.environ["RECEIVER_PORT"])) + "/events", headers=headers, content=body)
+        return response.status_code
+betterportal.webhooks._transport = loopback
 from betterportal.contracts import export
 from betterportal.handler import Handler
 from betterportal.registry import Operation, Route
@@ -134,14 +145,14 @@ def registry():
                 app['auth'] = {'serviceId': TARGET, 'expectedIssuer': fixtures()['access']['iss'], 'expectedAudience': fixtures()['access']['aud'], 'jwksUri': key_url + '/auth-keys', 'roles': [{'id': 'reader', 'title': 'Reader', 'permissions': [{'serviceId': TARGET, 'viewId': 'hello.index', 'permissions': ['read']}, {'serviceId': TARGET, 'viewId': 'publish', 'permissions': ['create']}]}]}
                 app['shell'] = {'serviceId': SOURCE}
                 config['manifestCache'] = [{'serviceId': SOURCE, 'manifestVersion': '1.0.0', 'fetchedAt': '2026-09-01T00:00:00Z', 'shell': {'service': 'bootstrap1', 'renderer': 'bootstrap5', 'fragments': []}}]
-                config['webhooks'] = {'targets': [{'id': SOURCE, 'tenantId': TENANT, 'appId': APP, 'serviceId': TARGET, 'eventId': 'changed', 'url': f'http://127.0.0.1:{receiver.server_port}/events', 'secret': secrets.token_hex(32), 'createdAt': '2026-09-25T00:00:00Z'}]}
+                config['webhooks'] = {'targets': [{'id': SOURCE, 'tenantId': TENANT, 'appId': APP, 'serviceId': TARGET, 'eventId': 'changed', 'url': 'https://receiver.example/events', 'secret': secrets.token_hex(32), 'createdAt': '2026-09-25T00:00:00Z'}]}
                 control = post(peer_url, {'action': 'sync-peer', 'command': 'start', 'config': config, 'setup': True, 'shell': True, 'serviceUrl': service_url, 'jwks': [signer]})
                 origin = control['url']
                 key_file = tmp / 'bootstrap-key'
                 key_file.write_text('bp_bsk_' + base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip('=')); key_file.chmod(0o444)
                 common = ['--network', 'host', '--read-only', '--tmpfs', '/tmp', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
                     '--mount', f'type=volume,source={volume},target=/data', '--mount', f'type=bind,source={key_file},target=/run/bp-key,readonly',
-                    '-e', 'BP_BOOTSTRAP_MASTER_KEY_FILE=/run/bp-key', '-e', 'BP_CP_URL=' + origin, '-e', 'BP_PUBLIC_ORIGIN=' + service_url]
+                    '-e', 'RECEIVER_PORT=' + str(receiver.server_port), '-e', 'BP_BOOTSTRAP_MASTER_KEY_FILE=/run/bp-key', '-e', 'BP_CP_URL=' + origin, '-e', 'BP_PUBLIC_ORIGIN=' + service_url]
                 def start(tag, suffix):
                     name = prefix + '-' + suffix; containers.append(name)
                     run([*docker, 'run', '-d', '--name', name, '--health-interval=1s', '--health-start-period=1s',
@@ -164,6 +175,8 @@ def registry():
                 assert request(service_url + '/hello', headers=headers) == 'Hello'
                 assert '<p>Hello</p>' in request(service_url + '/hello', headers={**headers, 'accept': 'text/html'})
                 for _ in range(2): assert request(service_url + '/publish', data={'key': 'duplicate-test', 'payload': 'hello'}, headers=headers) == 'duplicate-test'
+                deadline = time.monotonic() + 15
+                while not deliveries and time.monotonic() < deadline: time.sleep(.1)
                 assert len(deliveries) == 1 and deliveries[0]['payload'] == 'hello', deliveries
                 browser = root / 'framework/conformance/check_python_browser.mjs'
                 run(['node', str(browser), origin], cwd=root, input=token)
@@ -175,7 +188,12 @@ def registry():
                 state = post(peer_url, {'action': 'sync-peer', 'command': 'state', 'id': control['id']})
                 assert sum(call['path'] == '/.well-known/bp/services/redeem' for call in state['calls']) == 1
                 post(peer_url, {'action': 'sync-peer', 'command': 'update', 'id': control['id'], 'revoke': True})
-                request(service_url + '/publish', 500, data={'key': 'revoked-test', 'payload': 'hello'}, headers=headers)
+                # Delivery no longer contacts the control plane. Restart the service
+                # with persisted credentials and verify the denied poll closes readiness.
+                run([*docker, 'stop', active])
+                start(image, 'revoked')
+                ready(service_url + '/.well-known/bp/health', 503)
+                request(service_url + '/publish', 503, data={'key': 'revoked-test', 'payload': 'hello'}, headers=headers)
                 assert len(deliveries) == 1
                 print('Docker acceptance passed: installed wheel, authenticated Bootstrap browser, duplicate webhook, revoked key, persistent restart, upgrade and rollback', flush=True)
         finally:

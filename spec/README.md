@@ -17,6 +17,7 @@ If you are writing a service in a language other than TypeScript, this is your s
 | [fragment-html.md](fragment-html.md) | HTML conventions for fragments and view bodies: required attributes, relative URLs, HTMX patterns the client rewriter expects. |
 | [config.md](config.md) | `bp-config.yaml` (platform), per-service config schemas, `/.well-known/bp/config*` endpoints. |
 | [auth.md](auth.md) | BP access/refresh JWTs, scoped roles, service/delegated auth, and config tickets. |
+| [webhooks.md](webhooks.md) | Event declarations, scoped targets, diagnostics, signatures and retries. |
 | [sse.md](sse.md) | Server-Sent Events conventions: per-view streams (`/__sse`), per-renderer tick output, control-plane config sync. |
 | [streaming.md](streaming.md) | Partial responses: frame envelope, NDJSON streaming, per-frame validation, streamed HTML rendering, deferred components. |
 | [search.md](search.md) | Federated search: `search.v1` capability, provider endpoint, pinned result schema, aggregator rules (viewId link resolution, hiding, custom result HTML). |

@@ -1,3 +1,4 @@
+import type { AuthUserLookup, UserScope } from "@betterportal/framework";
 import {
   type BSBServiceConstructor,
   createConfigSchema,
@@ -235,6 +236,30 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
     this.syncTimer.unref?.();
   }
 
+  async lookupUsers(scope: UserScope, ids: string[]): Promise<(AuthUserLookup | null)[]> {
+    const config = this.getWorkOSAppConfig(scope.tenantId, scope.appId);
+    if (!config?.organizationId || (config.roleClaimPath && config.roleClaimPath !== "roles")) {
+      throw new Error("Background checks require an organization and standard WorkOS role claims");
+    }
+    const { organizationId } = config;
+    const directory = this.client(config).userManagement;
+    const result: (AuthUserLookup | null)[] = [];
+    for (let i = 0; i < ids.length; i += 5) {
+      result.push(...await Promise.all(ids.slice(i, i + 5).map(async userId => {
+        const memberships = await directory.listOrganizationMemberships({ userId, organizationId, statuses: ["active"] });
+        const member = memberships.data.find(m => m.userId === userId && m.organizationId === organizationId && m.status === "active");
+        if (!member) return null;
+        const user = member.user;
+        return {
+          roles: (member.roles ?? [member.role]).map(role => role.slug),
+          name: user?.id === userId ? user.name ?? undefined : undefined,
+          picture: user?.id === userId ? user.profilePictureUrl ?? undefined : undefined
+        };
+      })));
+    }
+    return result;
+  }
+
   protected definition(): BPServiceDefinition {
     return {
       manifest: {
@@ -395,7 +420,12 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
     const hasLegacyDefault = !app?.defaultRoleEnabled && app?.auth?.roles.some(role => role.id === DEFAULT_USER_ROLE_ID);
     const roles = (await this.listWorkOSRoles(config))
       .filter(role => role.slug !== DEFAULT_USER_ROLE_ID || hasLegacyDefault)
-      .map((role) => this.toBpRole(role, currentSlugs));
+      .map((role) => {
+        // WorkOS owns membership, BP owns service-specific permission groups.
+        const existing = app?.auth?.roles.find(group => group.id === role.slug);
+        return { ...this.toBpRole(role, currentSlugs),
+          ...(existing?.servicePermissions ? { servicePermissions: existing.servicePermissions } : {}) };
+      });
     await this.updateAuthoritativeService(tenantId, appId, "auth", { roles });
     this.markRoleMappings(tenantId, appId, roles.map((role) => role.id));
     this.markAppSync(tenantId, appId, { roles: true });
@@ -972,6 +1002,7 @@ const ROLE_EVENTS = new Set([
 ]);
 
 export type PluginFeature = Pick<Plugin,
+  | "lookupUsers"
   | "authenticateWithCode"
   | "claimOAuthState"
   | "getAuthorizationUrl"

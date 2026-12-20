@@ -1,3 +1,4 @@
+import { filterFields } from "./permissions.js";
 import type { RouteHandlerContext } from "../contracts/route.js";
 import type { BpStreamHandler, StreamErrorFrame } from "../contracts/streaming.js";
 
@@ -61,7 +62,8 @@ function waitForStreamWork<T>(work: Promise<T> | T, signal?: AbortSignal): Promi
 export async function driveStream(
   handler: AnyStreamHandler,
   ctx: AnyCtx,
-  sink: StreamDriverSink
+  sink: StreamDriverSink,
+  buffered = false
 ): Promise<void> {
   const gen = handler.run(ctx);
   let count = 0;
@@ -72,14 +74,14 @@ export async function driveStream(
       ctx.signal?.throwIfAborted();
       const item = handler.itemSchema.parse(result.value);
       count++;
-      await waitForStreamWork(sink.onItem(item), ctx.signal);
+      await waitForStreamWork(sink.onItem(buffered ? item : filterFields(handler.itemSchema, item, ctx.can)), ctx.signal);
       ctx.signal?.throwIfAborted();
       result = await waitForStreamWork(gen.next(), ctx.signal);
     }
     ctx.signal?.throwIfAborted();
     if (result.value !== undefined && handler.summarySchema) {
       const summary = handler.summarySchema.parse(result.value);
-      await waitForStreamWork(sink.onSummary(summary), ctx.signal);
+      await waitForStreamWork(sink.onSummary(buffered ? summary : filterFields(handler.summarySchema, summary, ctx.can)), ctx.signal);
     }
     ctx.signal?.throwIfAborted();
     await waitForStreamWork(sink.onEnd(count), ctx.signal);
@@ -103,7 +105,9 @@ export async function driveStream(
  */
 export async function driveStreamBuffered(
   handler: AnyStreamHandler,
-  ctx: AnyCtx
+  ctx: AnyCtx,
+  /** Only the H3 adapter revalidates and filters the combined response. */
+  deferToResponseSchema = false
 ): Promise<BufferedStreamResult> {
   const items: unknown[] = [];
   let summary: unknown;
@@ -114,7 +118,7 @@ export async function driveStreamBuffered(
     onSummary: (s) => { summary = s; },
     onError: (frame) => { failure = frame; },
     onEnd: () => {}
-  });
+  }, deferToResponseSchema);
 
   if (failure) {
     const err = new Error(failure.message);

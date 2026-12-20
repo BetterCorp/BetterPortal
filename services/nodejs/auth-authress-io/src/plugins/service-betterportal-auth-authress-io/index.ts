@@ -1,3 +1,4 @@
+import type { AuthUserLookup, UserScope } from "@betterportal/framework";
 import {
   type BSBServiceConstructor,
   createConfigSchema,
@@ -79,6 +80,7 @@ export interface AuthressAppConfig {
   emailClaimPath?: string;
   pictureClaimPath?: string;
   clientSecret?: string;
+  activeUserGroup?: string;
   apiKey?: string;
 }
 
@@ -104,6 +106,7 @@ export const AuthressConfigSchemas: ConfigSchemaDescriptor[] = [
       emailClaimPath: "string",
       pictureClaimPath: "string",
       clientSecret: "string",
+      activeUserGroup: "string",
       apiKey: "string"
     },
     groups: [
@@ -127,6 +130,7 @@ export const AuthressConfigSchemas: ConfigSchemaDescriptor[] = [
       { key: "emailClaimPath", title: "Email Claim Path", description: "Dot path to email in the Authress token.", scope: "app", visibility: "protected", ownership: "bp", sourceOfTruth: "bp", groupId: "claims", order: 40, defaultValue: "email", required: false },
       { key: "pictureClaimPath", title: "Picture Claim Path", description: "Dot path to avatar URL in the Authress token.", scope: "app", visibility: "protected", ownership: "bp", sourceOfTruth: "bp", groupId: "claims", order: 50, defaultValue: "picture", required: false },
       { key: "clientSecret", title: "Client Secret", description: "Optional Authress client secret for server-side Authress flows.", scope: "app", visibility: "secret", ownership: "bp", sourceOfTruth: "bp", groupId: "secrets", order: 10, required: false },
+      { key: "activeUserGroup", title: "Active app user group", description: "Live membership in this group authorizes background account checks for the app. Remove disabled users from this group.", scope: "app", visibility: "protected", ownership: "bp", sourceOfTruth: "bp", groupId: "claims", order: 60, required: false },
       { key: "apiKey", title: "API Key", description: "Optional Authress service-client access key. When it can read Authress:Groups, group names matching BP role IDs are synced hourly.", scope: "app", visibility: "secret", ownership: "bp", sourceOfTruth: "bp", groupId: "secrets", order: 20, required: false }
     ]
   }
@@ -155,6 +159,34 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
       jwksUri: `${this.config.issuer.replace(/\/+$/, "")}/.well-known/jwks.json`,
       jwks: { keys: [jwk] }
     });
+  }
+
+  async lookupUsers(scope: UserScope, ids: string[]): Promise<(AuthUserLookup | null)[]> {
+    const config = this.getAuthressAppConfig(scope.tenantId, scope.appId);
+    // Token-only roles and cached groups cannot prove current app membership.
+    if (!config?.apiKey || !config.activeUserGroup || !config.authressApiUrl.startsWith("https://")
+      || config.subjectClaimPath && config.subjectClaimPath !== "sub") {
+      throw new Error("Background checks require a directory key, app membership group and standard subject");
+    }
+    const rolesByUser = await fetchAuthressGroupRoles(config);
+    const token = await new ServiceClientTokenProvider(config.apiKey, config.authressApiUrl).getToken();
+    const result: (AuthUserLookup | null)[] = [];
+    for (let i = 0; i < ids.length; i += 5) {
+      result.push(...await Promise.all(ids.slice(i, i + 5).map(async id => {
+        const roles = rolesByUser[id] ?? [];
+        if (!roles.includes(config.activeUserGroup!) || id === "." || id === "..") return null;
+        const response = await fetch(config.authressApiUrl + "/v1/users/" + encodeURIComponent(id), {
+          headers: { authorization: "Bearer " + token, accept: "application/json" },
+          redirect: "error", signal: AbortSignal.timeout(5_000)
+        });
+        if (response.status === 404) return null;
+        if (!response.ok) throw new Error("Authress directory unavailable");
+        const user = await response.json() as { userId: string; disabled?: boolean; active?: boolean; name?: string; picture?: string };
+        if (user.userId !== id || user.disabled || user.active === false) return null;
+        return { roles, name: user.name, picture: user.picture };
+      })));
+    }
+    return result;
   }
 
   protected definition(): BPServiceDefinition {
@@ -339,12 +371,13 @@ export function resolveAuthressAppConfig(raw: Record<string, unknown> | undefine
     ...(nonEmptyString(raw?.emailClaimPath) ? { emailClaimPath: nonEmptyString(raw?.emailClaimPath) } : {}),
     ...(nonEmptyString(raw?.pictureClaimPath) ? { pictureClaimPath: nonEmptyString(raw?.pictureClaimPath) } : {}),
     ...(nonEmptyString(raw?.clientSecret) ? { clientSecret: nonEmptyString(raw?.clientSecret) } : {}),
+    ...(nonEmptyString(raw?.activeUserGroup) ? { activeUserGroup: nonEmptyString(raw?.activeUserGroup) } : {}),
     ...(nonEmptyString(raw?.apiKey) ? { apiKey: nonEmptyString(raw?.apiKey) } : {})
   };
 }
 
 export type PluginFeature = Pick<Plugin,
-  "issueTokenPair" | "resolveAuthressRoles" | "verifyAuthressToken" | "verifyRefreshToken"
+  "lookupUsers" | "issueTokenPair" | "resolveAuthressRoles" | "verifyAuthressToken" | "verifyRefreshToken"
 >;
 
 export { Config, EventSchemas };
@@ -357,18 +390,24 @@ type AuthressGroupCollection = {
 async function fetchAuthressGroupRoles(config: AuthressAppConfig): Promise<Record<string, string[]>> {
   if (!config.apiKey) return {};
   const token = await new ServiceClientTokenProvider(config.apiKey, config.authressApiUrl).getToken();
-  const rolesByUser: Record<string, string[]> = {};
+  const rolesByUser: Record<string, string[]> = Object.create(null);
   let cursor: string | undefined;
+  const seen = new Set<string>();
+  const signal = AbortSignal.timeout(8_000);
   do {
+    if (cursor && seen.has(cursor)) throw new Error("Repeated Authress page");
+    if (cursor) seen.add(cursor);
     const url = new URL(`${config.authressApiUrl}/v1/groups`);
     url.searchParams.set("limit", "100");
     if (cursor) url.searchParams.set("cursor", cursor);
     const response = await fetch(url, {
+      redirect: "error", signal,
       headers: { authorization: `Bearer ${token}`, accept: "application/json" }
     });
     if (!response.ok) throw new Error(`GET /v1/groups returned ${response.status}`);
     const body = await response.json() as AuthressGroupCollection;
-    for (const group of body.groups ?? []) {
+    if (!Array.isArray(body.groups)) throw new Error("Incomplete Authress directory");
+    for (const group of body.groups) {
       if (typeof group.name !== "string" || !group.name) continue;
       for (const user of group.users ?? []) {
         if (typeof user.userId !== "string" || !user.userId) continue;

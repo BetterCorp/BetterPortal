@@ -68,7 +68,7 @@ public sealed class StreamHandler<TItem, TSummary, TContext>
                     if (summarized) throw new StreamException("Stream produced a value after its summary");
                     var value = producer.Current;
                     var schema = value.IsSummary ? SummarySchema ?? throw new StreamException("Stream has no summary schema") : ItemSchema;
-                    frame = new() { ["kind"] = value.IsSummary ? "summary" : "item", ["data"] = Contracts.Parse(schema, value.Data) };
+                    frame = new() { ["kind"] = value.IsSummary ? "summary" : "item", ["data"] = Permissions.Project(schema, Contracts.Parse(schema, value.Data), context as IPermissionContext) };
                     if (Encoding.UTF8.GetByteCount(Json.Write(frame)) > maxFrameBytes) throw new StreamException("Stream frame exceeds its byte limit");
                     if (value.IsSummary) summarized = true; else count++;
                 }

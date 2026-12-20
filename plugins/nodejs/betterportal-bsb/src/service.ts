@@ -1,3 +1,5 @@
+import { ServiceWebhooks, UserChecks } from "@betterportal/framework";
+import { registerServiceWebhooks } from "./webhookRoutes.js";
 import { createNavigationAccess, parseAcceptHeader, resolveRequestedRepresentation, resolveRequestPermissionServiceId, type BetterPortalApp, type NavigationAccess } from "@betterportal/framework";
 import { resolveThemeAuth } from "@betterportal/framework";
 import {
@@ -9,7 +11,7 @@ import {
   type Observable
 } from "@bsb/base";
 import * as av from "anyvali";
-import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { resolve, dirname } from "node:path";
 import {
@@ -17,6 +19,8 @@ import {
   FileBackedServiceConfigStore,
   InMemoryServiceConfigStore,
   buildOriginPolicy,
+  buildHostCandidates,
+  findAppByHost,
   buildManifestFromRegistry,
   buildBpSchema,
   buildPreviewConfigSchema,
@@ -162,6 +166,9 @@ export interface BetterPortalConfig {
    * without sharing CM's source-of-truth bp-config.yaml. Default is per-service.
    */
   scopedConfigCachePath?: string;
+  scopedConfigIdleMs?: number;
+  scopedConfigMaxBytes?: number;
+  webhookDirectory?: string;
   trustedProxyHeaders?: boolean;
   cfProxy?: boolean;
   trustedProxyIps?: string[];
@@ -189,6 +196,9 @@ export const BetterPortalConfigSchema = av.optional(av.object({
   controlPlaneUrl: av.optional(av.string().minLength(1)),
   serviceApiKey: av.optional(av.string().minLength(1).describe("Control-plane service credential", { sensitive: true, writeonly: true })),
   bootstrapStatePath: av.string().minLength(1).default(DEFAULT_BOOTSTRAP_STATE_PATH),
+  scopedConfigIdleMs: av.optional(av.int().min(1000).max(86_400_000)),
+  scopedConfigMaxBytes: av.optional(av.int().min(1024)),
+  webhookDirectory: av.optional(av.string().minLength(1)),
   scopedConfigCachePath: av.string().minLength(1).default(DEFAULT_SCOPED_CONFIG_CACHE_PATH),
   trustedProxyHeaders: av.bool().default(false),
   cfProxy: av.bool().default(false),
@@ -327,6 +337,12 @@ export abstract class BPService<
   private scopedConfig: ScopedServiceConfig | null = null;
   private registeredRoutes: ReadonlyArray<RegisteredRoute> = [];
   private scopedConfigCache!: ScopedConfigCache;
+  private webhookRuntime?: ServiceWebhooks;
+  private lastSync?: number;
+  private webhookConfigFresh(): boolean {
+    return this.lastSync !== undefined && performance.now() - this.lastSync < 60_000;
+  }
+  protected readonly userChecks = new UserChecks((id, tenant, app) => this.m2mClient(id, tenant, app));
   private s2sKeyPair: RsaKeyPair | null = null;
   private s2sIdentityReady = false;
   private sseAbortController: AbortController | null = null;
@@ -376,9 +392,9 @@ export abstract class BPService<
         title: t.title,
         active: t.active,
         defaultRoleEnabled: t.defaultRoleEnabled,
-        branding: t.branding,
-        services: (t.services ?? []).map((svc) => ({ ...svc, apiKeyHash: "" })) as any,
-        activatedPlatformServices: [...(t.activatedPlatformServices ?? [])]
+        get branding() { return t.branding; },
+        get services() { return (t.services ?? []).map((svc) => ({ ...svc, apiKeyHash: "" })) as any; },
+        get activatedPlatformServices() { return [...(t.activatedPlatformServices ?? [])]; }
       })) as any,
       apps: s.apps.map((a) => ({
         id: a.id,
@@ -387,18 +403,18 @@ export abstract class BPService<
         slug: a.slug,
         title: a.title,
         hostnames: [...a.hostnames],
-        originOverrides: [...(a.originOverrides ?? [])],
-        refererOverrides: [...(a.refererOverrides ?? [])],
+        get originOverrides() { return [...(a.originOverrides ?? [])]; },
+        get refererOverrides() { return [...(a.refererOverrides ?? [])]; },
         shell: a.shell ? { serviceId: a.shell.serviceId } : undefined,
-        themeConfig: a.themeConfig,
-        defaultRoute: a.defaultRoute ?? "/",
-        routes: [...a.routes],
-        menu: [...(a.menu ?? [])],
-        slots: [...(a.slots ?? [])],
-        fragments: a.fragments,
-        shellFragments: a.shellFragments,
-        managementAuthServiceOrigins: a.managementAuthServiceOrigins,
-        auth: a.auth
+        get themeConfig() { return a.themeConfig; },
+        get defaultRoute() { return a.defaultRoute ?? "/"; },
+        get routes() { return [...a.routes]; },
+        get menu() { return [...(a.menu ?? [])]; },
+        get slots() { return [...(a.slots ?? [])]; },
+        get fragments() { return a.fragments; },
+        get shellFragments() { return a.shellFragments; },
+        get managementAuthServiceOrigins() { return a.managementAuthServiceOrigins; },
+        get auth() { return a.auth; }
       })) as any
     } as unknown as PlatformConfig;
   }
@@ -839,6 +855,7 @@ export abstract class BPService<
     const verifier = auth.publicKeys
       ? createStaticJwksVerifier({ ...common, jwks: auth.publicKeys })
       : createJwksVerifier({ ...common, jwksUri: auth.jwksUri });
+    if (verifiers.size >= 256) verifiers.delete(verifiers.keys().next().value!);
     verifiers.set(key, { metadata, verifier });
     return verifier;
   }
@@ -1017,7 +1034,14 @@ export abstract class BPService<
     });
 
     this.scopedConfigCache = new ScopedConfigCache({
-      filePath: this.bp.scopedConfigCachePath ?? DEFAULT_SCOPED_CONFIG_CACHE_PATH
+      filePath: this.bp.scopedConfigCachePath ?? DEFAULT_SCOPED_CONFIG_CACHE_PATH,
+      idleMs: this.bp.scopedConfigIdleMs, maxBytes: this.bp.scopedConfigMaxBytes,
+      onDamage: () => {
+        if (this.lastSync === undefined || !this.sseAbortController || this.sseAbortController.signal.aborted) return;
+        this.lastSync = undefined;
+        obs.log.warn("Scoped configuration cache damaged. Requesting a fresh snapshot.");
+        void this.connectToControlPlane(obs).catch(() => obs.log.warn("Scoped configuration refresh failed"));
+      }
     });
     // Pre-load cached scoped config so the service can serve requests
     // immediately on restart, before the first sync push from the CP completes.
@@ -1066,6 +1090,34 @@ export abstract class BPService<
       this.registerDefaultConfigRoutes();
     }
 
+    if (def.manifest.webhooks?.length) {
+      const current = () => this.scopedConfig ?? undefined;
+      const fresh = () => this.webhookConfigFresh();
+      const target = (id: string) => this.scopedConfig?.webhookTargets
+        ? this.scopedConfig.webhookTargets.find(row => row.id === id) : this.scopedConfigCache.target(id);
+      this.webhookRuntime = new ServiceWebhooks({
+        current, fresh, target,
+        directory: this.bp.webhookDirectory ?? resolve(dirname(this.bp.scopedConfigCachePath ?? DEFAULT_SCOPED_CONFIG_CACHE_PATH), "deliveries"),
+        events: def.manifest.webhooks,
+        forEvent: (tenant, app, event) => this.scopedConfig?.webhookTargets?.filter(row =>
+          row.tenantId === tenant && (!row.appId || row.appId === app) && row.eventId === event)
+          ?? this.scopedConfigCache.forEvent(tenant, app, event),
+        check: (tenant, app, user, service) => {
+          const { binding } = this.resolveM2MClient("auth.users.check", tenant, app, "service");
+          if (binding.sourceServiceId !== service || binding.targetServiceId !== this.getAppAuthConfig(tenant, app)?.serviceId) {
+            throw new Error("Missing check binding for webhook publisher");
+          }
+          return this.userChecks.check(tenant, app, user);
+        },
+        onError: () => obs.log.warn("Local webhook processing failed")
+      });
+      registerServiceWebhooks(this.app, {
+        runtime: this.webhookRuntime, config: current, fresh, target,
+        verifier: (tenant, app) => this.getJwtVerifier(tenant, app),
+        allowed: async (tenant, app) => (await this.validateTenantApp(tenant, app)).allowed,
+        authority: () => this.bootstrapState.read(), origin: () => this.controlPlaneCredentials()?.url
+      });
+    }
     this.registerInstallEndpoint(obs);
     this.registerHostnameChangeEndpoint(obs);
 
@@ -1180,6 +1232,9 @@ export abstract class BPService<
   }
 
   async dispose(): Promise<void> {
+    this.webhookRuntime?.delivery.stop();
+    this.scopedConfigCache?.clear?.();
+    this.userChecks?.clear();
     this.sseAbortController?.abort();
     clearTimeout(this.syncReconnectTimer);
     if (this.server.listening) {
@@ -1204,20 +1259,24 @@ export abstract class BPService<
     let lastAppliedConfig: string | undefined;
     const applyScopedConfig = (rawConfig: unknown, source: "poll" | "stream"): void => {
       const nextConfig = ScopedServiceConfigSchema.parse(rawConfig) as unknown as ScopedServiceConfig;
-      const serialized = JSON.stringify(nextConfig);
+      const serialized = createHash("sha256").update(JSON.stringify(nextConfig)).digest("hex");
+      this.lastSync = performance.now();
       if (serialized === lastAppliedConfig) return;
       this.applyPreviewConfig(nextConfig);
       this.scopedConfig = nextConfig;
+      this.userChecks?.clear();
+      this.configuredJwtVerifiers?.clear();
       this.seoProbeCache.clear();
       this.updateS2SIdentityState(obs);
       // Persist for restart resilience - the service owns its cache; CM's
       // bp-config.yaml is never shared.
       try {
-        this.scopedConfigCache.write(nextConfig);
+        this.scopedConfig = this.scopedConfigCache.write(nextConfig) ?? nextConfig;
         lastAppliedConfig = serialized;
       } catch (err) {
         obs.log.warn("Failed to persist scoped config cache: {msg}", { msg: (err as Error).message });
       }
+      this.webhookRuntime?.delivery.start();
       obs.log.info("BP SYNC CLIENT: config applied service={serviceId} source={source} tenants={tenants} apps={apps} managementOrigins={managementOrigins}", {
         serviceId: this.manifest.pluginId,
         source,
@@ -1323,6 +1382,7 @@ export abstract class BPService<
           title: this.manifest.title,
           capabilities: this.manifest.capabilities,
           configSchemas: this.manifest.configSchemas,
+          permissions: this.manifest.permissions,
           webhooks: this.manifest.webhooks,
           apiContracts: this.manifest.apiContracts,
           m2mRequests: this.manifest.m2mRequests,
@@ -1367,6 +1427,8 @@ export abstract class BPService<
       });
       if (controller.signal.aborted) return false;
       if (!bootstrap) {
+        // Preserve ordinary request state but suspend delivery on a failed registration refresh.
+        this.lastSync = undefined;
         failures++;
         this.manifestSync.outcome = outcome;
         this.manifestSync.state = "retrying";
@@ -1378,15 +1440,33 @@ export abstract class BPService<
         url
       });
 
+      // A stalled connection may never produce another frame or a close event.
+      const expired = new AbortController();
+      const streamSignal = AbortSignal.any([controller.signal, expired.signal]);
+      let watchdog: ReturnType<typeof setTimeout> | undefined;
+      const renewWatchdog = () => {
+        if (!this.webhookRuntime) return;
+        clearTimeout(watchdog);
+        watchdog = setTimeout(() => {
+          if (streamSignal.aborted) return;
+          this.lastSync = undefined;
+          expired.abort();
+          scheduleReconnect();
+        }, 60_000);
+        watchdog.unref();
+      };
+      renewWatchdog();
       fetch(url, {
         redirect: "error",
         headers: {
           Accept: "text/event-stream",
           Authorization: `Bearer ${apiKey}`
         },
-        signal: controller.signal
+        signal: streamSignal
       }).then(async (response) => {
+        if (streamSignal.aborted) { await response.body?.cancel(); return; }
         if (!response.ok || !response.body) {
+          this.lastSync = undefined;
           await response.body?.cancel();
           obs.log.warn("BP SYNC CLIENT: stream rejected status={status}", { status: response.status });
           scheduleReconnect();
@@ -1404,6 +1484,7 @@ export abstract class BPService<
         let dataLines: string[] = [];
 
         const dispatchEvent = async (): Promise<void> => {
+          if (streamSignal.aborted) return;
           const data = dataLines.join("\n");
           if (eventType === "config" && dataLines.length > 0) {
             obs.log.info("BP SYNC CLIENT: SSE config event received service={serviceId} bytes={bytes} lines={lines}", {
@@ -1414,11 +1495,22 @@ export abstract class BPService<
             try {
               const parsed: unknown = JSON.parse(data);
               applyScopedConfig(parsed, "stream");
+              renewWatchdog();
             } catch (error) {
+              this.lastSync = undefined;
               obs.log.warn("BP SYNC CLIENT: invalid streamed configuration");
               await reader.cancel().catch(() => {});
               throw error;
             }
+          } else if (eventType === "heartbeat" && data === "keepalive" && this.lastSync !== undefined) {
+            if (this.webhookRuntime && !this.webhookConfigFresh()) {
+              // A delayed heartbeat cannot vouch for a missed policy change.
+              this.lastSync = undefined;
+              await reader.cancel().catch(() => {});
+              throw new Error("Webhook configuration expired");
+            }
+            this.lastSync = performance.now();
+            renewWatchdog();
           } else if (dataLines.length > 0) {
             obs.log.warn("BP SYNC CLIENT: ignored SSE event service={serviceId} event={event} bytes={bytes}", {
               serviceId: this.manifest.pluginId,
@@ -1451,17 +1543,16 @@ export abstract class BPService<
           }
         }
 
+        if (streamSignal.aborted) return;
         obs.log.warn("BP SYNC CLIENT: SSE update stream closed service={serviceId}; reconnecting", {
           serviceId: this.manifest.pluginId
         });
         scheduleReconnect();
-      }).catch((err) => {
-        if ((err as Error).name !== "AbortError") {
-
-          obs.log.warn("BP SYNC CLIENT: stream connection failed service={serviceId}", { serviceId: this.manifest.pluginId });
-          scheduleReconnect();
-        }
-      });
+      }).catch(() => {
+        if (streamSignal.aborted) return;
+        obs.log.warn("BP SYNC CLIENT: stream connection failed service={serviceId}", { serviceId: this.manifest.pluginId });
+        scheduleReconnect();
+      }).finally(() => clearTimeout(watchdog));
       return bootstrap;
     };
 
@@ -1484,11 +1575,15 @@ export abstract class BPService<
 
   protected async resolveRequestContext(event: BetterPortalEvent): Promise<BetterPortalResolvedRequestContext | null> {
     if (this.scopedConfig) {
-      const portalConfig = this.getPortalConfig();
-      const context = portalConfig
-        ? resolveEmbeddedRequestContext(portalConfig, eventHeaders(event), this.headerTrustOptions(event))
-        : null;
-      return context ? this.resolveScopedContextById(context.tenant.id, context.app.id) : null;
+      // Resolve against the in-memory routing index without loading every tenant.
+      for (const { host } of buildHostCandidates(eventHeaders(event), "service", this.headerTrustOptions(event))) {
+        const app = findAppByHost(this.scopedConfig, host);
+        if (app) {
+          const context = this.resolveScopedContextById(app.tenantId, app.id);
+          if (context) return context;
+        }
+      }
+      return null;
     }
 
     if (!this.configProvider) {
@@ -1638,7 +1733,9 @@ export abstract class BPService<
       return undefined;
     }
 
-    if (origin && this.isConfigManagementPath(event.url.pathname)) {
+    const adminWebhook = event.url.pathname.startsWith("/.well-known/bp/webhooks/") &&
+      (event.req.headers.has("x-bp-webhook-ticket") || allowHeaders.some(key => key.toLowerCase() === "x-bp-webhook-ticket"));
+    if (origin && (adminWebhook || this.isConfigManagementPath(event.url.pathname))) {
       const allowedOrigins = await this.managementOrigins();
       if (!allowedOrigins.includes(origin)) {
         return this.rejectCors(
@@ -1879,49 +1976,28 @@ export abstract class BPService<
       ...(app ? { app } : {}),
       config: this.effectiveServiceConfig(tenant?.id, app?.id),
       ...(bpContext.__bpResponseModel ? { responseModel: bpContext.__bpResponseModel } : {}),
-      webhook: (eventId, payload, options) => this.emitWebhook(event, eventId, payload, {
-        tenantId: options?.tenantId ?? bpContext.__bpTenantId,
-        appId: options?.appId ?? bpContext.__bpAppId,
-        idempotencyKey: options?.idempotencyKey
-      })
+      webhook: async (eventId, payload, options) => {
+        try {
+          if (!tenant || !app || options?.tenantId && options.tenantId !== tenant.id || options?.appId && options.appId !== app.id) {
+            throw new Error("Webhook must use the current request scope");
+          }
+          await this.emitWebhook(eventId, payload, { tenantId: tenant.id, appId: app.id,
+            idempotencyKey: options?.idempotencyKey ?? event.req.headers.get("idempotency-key") ?? randomUUID() });
+        } catch (error) {
+          // Existing handlers may already have committed their business transaction.
+          if (options?.strict) throw error;
+          eventObservability(event)?.logger.warn("BP webhook enqueue failed for {eventId}", { eventId });
+        }
+      }
     };
   }
 
-  private async emitWebhook(event: BetterPortalEvent, eventId: string, payload: unknown, scope: { tenantId?: string; appId?: string; idempotencyKey?: string }): Promise<void> {
-    const credentials = this.controlPlaneCredentials();
-    const obs = eventObservability(event);
-    if (!credentials) {
-      obs?.logger.warn("BP WEBHOOK: skipped event={eventId} service={serviceId} reason=missing_control_plane", {
-        eventId,
-        serviceId: this.manifest.pluginId
-      });
-      return;
-    }
-    const response = await fetch(`${credentials.url}/.well-known/bp/webhooks/events`, {
-      redirect: "error",
-      method: "POST",
-      headers: {
-        Accept: "application/json",
-        "content-type": "application/json",
-        "Idempotency-Key": scope.idempotencyKey ?? event.req.headers.get("idempotency-key") ?? randomBytes(24).toString("base64url"),
-        Authorization: `Bearer ${credentials.apiKey}`
-      },
-      body: JSON.stringify({
-        eventId,
-        payload,
-        tenantId: scope.tenantId,
-        appId: scope.appId
-      })
-    });
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      obs?.logger.warn("BP WEBHOOK: emit failed event={eventId} service={serviceId} status={status} body={body}", {
-        eventId,
-        serviceId: this.manifest.pluginId,
-        status: response.status,
-        body
-      });
-    }
+  /** For jobs with no incoming HTTP request. */
+  protected async emitWebhook(eventId: string, payload: JsonValue, scope: {
+    tenantId: string; appId?: string; idempotencyKey?: string; serviceId?: string;
+  }): Promise<string[]> {
+    if (!this.webhookRuntime) throw new Error("No webhook declarations");
+    return this.webhookRuntime.emit(eventId, payload, scope);
   }
 
   protected effectiveServiceConfig(tenantId?: string, appId?: string): Record<string, unknown> {

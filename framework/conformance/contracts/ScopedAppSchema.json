@@ -4,6 +4,15 @@
   "root": {
     "kind": "object",
     "properties": {
+      "userWebhooksEnabled": {
+        "kind": "optional",
+        "inner": {
+          "kind": "optional",
+          "inner": {
+            "kind": "bool"
+          }
+        }
+      },
       "id": {
         "kind": "string",
         "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
@@ -5397,6 +5406,33 @@
                         "kind": "optional",
                         "inner": {
                           "kind": "string"
+                        }
+                      }
+                    },
+                    "servicePermissions": {
+                      "kind": "optional",
+                      "inner": {
+                        "kind": "array",
+                        "items": {
+                          "kind": "object",
+                          "properties": {
+                            "serviceId": {
+                              "kind": "string",
+                              "minLength": 1
+                            },
+                            "permissions": {
+                              "kind": "array",
+                              "items": {
+                                "kind": "string",
+                                "minLength": 1
+                              }
+                            }
+                          },
+                          "required": [
+                            "serviceId",
+                            "permissions"
+                          ],
+                          "unknownKeys": "strip"
                         }
                       }
                     },

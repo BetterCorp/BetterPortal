@@ -1,4 +1,5 @@
 import { ManagedRoleGrant } from "../../managedRoleConfig.js";
+import type { AuthUserLookup, UserScope } from "@betterportal/framework";
 import {
   type BSBServiceConstructor,
   createConfigSchema,
@@ -91,6 +92,45 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
 
   constructor(cfg: BSBServiceConstructor<InstanceType<typeof Config>, typeof EventSchemas>) {
     super({ ...cfg, eventSchemas: EventSchemas });
+  }
+
+  async lookupUsers(scope: UserScope, ids: string[]): Promise<(AuthUserLookup | null)[]> {
+    const policy = await this.policy(scope);
+    const dir = { tenantId: scope.tenantId, appId: policy.isolation === "app" ? scope.appId : "" };
+    return this.identity.storage.transaction(scope, async tx => {
+      const result: (AuthUserLookup | null)[] = [];
+      for (const id of ids) {
+        const user = await tx.get<User>("user", id, dir);
+        if (!user?.enabled) { result.push(null); continue; }
+        // A shared directory account must also have joined this app.
+        if (policy.isolation === "tenant" && !(await tx.get("roles", id, scope))?.initialized) {
+          result.push(null);
+          continue;
+        }
+        const metadata = await tx.get("userMetadata", JSON.stringify([scope.serviceId, id]), scope);
+        result.push({
+          roles: await this.identity.roles(tx, scope, user, policy),
+          name: user.name, picture: user.picture,
+          metadata: metadata?.values as Record<string, string> | undefined
+        });
+      }
+      return result;
+    });
+  }
+
+  async searchUsers(scope: UserScope, request: { query: string; after?: string }) {
+    const policy = await this.policy(scope);
+    if (policy.isolation === "tenant" && !policy.canManageDirectory) throw new Error("Directory access denied");
+    const dir = { tenantId: scope.tenantId, appId: policy.isolation === "app" ? scope.appId : "" };
+    return this.identity.storage.transaction(scope, async tx => {
+      const page = await tx.page<User>("user", dir, { limit: 51, after: request.after });
+      const query = request.query.toLowerCase();
+      return {
+        users: page.slice(0, 50).flatMap(user => user.enabled && user.name?.toLowerCase().includes(query)
+          ? [{ userId: user.id, name: user.name }] : []),
+        after: page.length > 50 ? page[49].id : undefined
+      };
+    });
   }
 
   protected definition(): BPServiceDefinition {
@@ -326,6 +366,6 @@ export interface AuthRuntime {
   readonly refreshTokenSeconds: number;
 }
 
-export type PluginFeature = Pick<Plugin, "runtime" | "managedRoleGrants">;
+export type PluginFeature = Pick<Plugin, "runtime" | "managedRoleGrants" | "lookupUsers" | "searchUsers">;
 
 export { Config, EventSchemas };

@@ -18,7 +18,8 @@ export default createHandler({ request: RequestSchema, response: ResponseSchema 
   const runtime = ctx.plugin.runtime;
   try {
     const { prefix, subject, roles } = RequestSchema.parse(ctx.request);
-    const access = managedScope(ctx, ctx.plugin.managedRoleGrants, runtime.isManagement({ tenantId: ctx.tenant.id, appId: ctx.app.id }), prefix);
+    const scope = { tenantId: ctx.tenant.id, appId: ctx.app.id };
+    const access = managedScope(ctx, ctx.plugin.managedRoleGrants, runtime.isManagement(scope), prefix);
     return await replaceManaged(runtime.identity, await runtime.policy(access.scope), access, subject, roles);
   } catch (error) {
     if (!(error instanceof AuthError)) throw error;
