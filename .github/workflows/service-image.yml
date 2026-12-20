@@ -27,6 +27,8 @@ permissions:
 
 jobs:
   image:
+    outputs:
+      artifact: ${{ steps.retain.outputs.artifact-id }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 30
     environment: ${{ inputs.publish && 'production' || 'manager-image-test' }}
@@ -93,11 +95,12 @@ jobs:
           username: ${{ secrets.BC_CODE_USER }}
           password: ${{ secrets.BC_CODE_PACKAGE_TOKEN }}
 
-      - name: Publish the tested bytes and verify anonymous pull and package association
+      - name: Publish the tested bytes and verify anonymous pull
         if: env.PUBLISH == 'true'
         run: bash publish.sh
 
       - name: Keep the resolved lock and publication receipt
+        id: retain
         if: always() && hashFiles('deploy/service-images/resolved-lock.json') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -105,5 +108,45 @@ jobs:
           path: |
             deploy/service-images/resolved-lock.json
             deploy/service-images/receipt.json
+          if-no-files-found: error
+          retention-days: 90
+
+  association:
+    needs: image
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SERVICE: ${{ inputs.service }}
+      SOURCE: ${{ inputs.source }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify the original receipt and current package association
+        working-directory: deploy/service-images
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ needs.image.outputs.artifact }}
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT" =~ ^[0-9]+$ ]]
+          endpoint="repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT"
+          gh api "$endpoint" | jq -e --arg run "$GITHUB_RUN_ID" '(.workflow_run.id | tostring) == $run and .expired == false'
+          gh api "$endpoint/zip" > "$RUNNER_TEMP/receipt.zip"
+          for file in receipt.json resolved-lock.json; do
+            unzip -p "$RUNNER_TEMP/receipt.zip" "$file" > "$file"
+          done
+          if ! command -v skopeo >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends skopeo
+          fi
+          bash verify-link.sh
+      - name: Keep verified handoff
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-${{ inputs.service }}-${{ inputs.version }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: deploy/service-images/verified-receipt.json
           if-no-files-found: error
           retention-days: 90

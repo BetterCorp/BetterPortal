@@ -41,23 +41,10 @@ skopeo copy --preserve-digests --src-no-creds \
 test "sha256:$(sha256sum "$work/readback/manifest.json" | cut -d' ' -f1)" = "$platform_digest"
 jq -e --arg config "$config_digest" '.config.digest == $config' "$work/readback/manifest.json"
 
-# Forgejo attempts auto-linking only when it creates a package. A new tag cannot fix a missed link.
-linked=false
-if curl --fail --silent --show-error --retry 3 --max-time 20 \
-  "https://code.bettercorp.dev/api/v1/packages/bettercorp/container/${repo##*/}/$tag" |
-  jq -e --arg tag "$tag" --arg mirror "$mirror" --arg name "${repo##*/}" '
-    .type == "container" and .name == $name and .version == $tag and
-    .repository.full_name == "BetterCorp/BetterPortal" and .repository.html_url == $mirror'; then
-  linked=true
-fi
-jq -n --arg service "$SERVICE" --argjson linked "$linked" --arg mirror "$mirror" --arg ref "$ref" --arg config "$config_digest" --arg commit "$SOURCE" \
+jq -n --arg service "$SERVICE" --arg mirror "$mirror" --arg ref "$ref" --arg config "$config_digest" --arg commit "$SOURCE" \
   --arg recipe "$GITHUB_SHA" --arg lock "$(sha256sum resolved-lock.json | cut -d' ' -f1)" \
   --arg amd64 "$platform_digest" --arg tag "$tag" --arg run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
   '{service:$service, version:$tag, platform:"linux/amd64", image:$ref,
     amd64Digest:$amd64, configDigest:$config, releaseCommit:$commit, recipeCommit:$recipe, lockSha256:$lock,
-    mirror:$mirror, repositoryLinked:$linked, retentionTag:$tag, run:$run, checks:{anonymousReadback:true, postgres:($service=="config-manager"), healthyProbes:3},
+    mirror:$mirror, repositoryLinked:false, retentionTag:$tag, run:$run, checks:{anonymousReadback:true, postgres:($service=="config-manager"), healthyProbes:3},
     workerPullVerified:false, rollbackVerified:false}' > receipt.json
-if [[ "$linked" != true ]]; then
-  echo "::error::Image published and verified. Check package Settings → Link Repository → BetterCorp/BetterPortal, then verify the existing tag before handoff. Do not republish."
-  exit 1
-fi

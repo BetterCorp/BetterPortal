@@ -3,7 +3,7 @@
 set -euo pipefail
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-cp publish.sh catalog.mjs "$tmp/"
+cp publish.sh verify-link.sh catalog.mjs "$tmp/"
 cp seed-lock.json "$tmp/resolved-lock.json"
 cd "$tmp"
 export EXPECTED=code.bettercorp.dev/bettercorp/betterportal-auth-default
@@ -19,6 +19,7 @@ export REMOTE="$PLATFORM"
 cat > docker <<'MOCK'
 #!/usr/bin/env bash
 set -eu
+if [[ ${READ_ONLY:-no} == yes ]]; then touch docker-was-called; exit 1; fi
 case "$1" in
   image) tar -cf - config.json manifest.json ;;
   tag) test "$2" = "$TESTED" && test "$3" = "$EXPECTED:11.0.25" ;;
@@ -42,7 +43,8 @@ case "$1" in
       esac
       exit 1
     fi
-    test "$*" = "inspect --no-creds --raw docker://$EXPECTED@$REMOTE"
+    if [[ "$REMOTE" != "$PLATFORM" && "$*" == "inspect --no-creds --raw docker://$EXPECTED@$PLATFORM" ]]; then cat platform.json; exit 0; fi
+    [[ "$*" == "inspect --no-creds --raw docker://$EXPECTED@$REMOTE" || "$*" == "inspect --no-creds --raw docker://$EXPECTED:$VERSION" ]]
     cat "${MANIFEST:-platform}.json" ;;
   copy)
     test "$2 $3 $4" = "--preserve-digests --src-no-creds docker://$EXPECTED@$PLATFORM"
@@ -69,12 +71,23 @@ printf 'different' > config.json
 if bash publish.sh; then exit 1; fi
 printf 'fixture' > config.json
 test ! -e receipt.json
-if LINK=BetterCorp/other bash publish.sh >link.log 2>&1; then exit 1; fi
+bash publish.sh
+export READ_ONLY=yes
+if LINK=BetterCorp/other bash verify-link.sh >link.log 2>&1; then exit 1; fi
 grep -q 'Link Repository' link.log
 jq -e '.repositoryLinked == false' receipt.json
-bash publish.sh
+if GITHUB_RUN_ID=99 bash verify-link.sh; then exit 1; fi
+if SOURCE=other bash verify-link.sh; then exit 1; fi
+if MANIFEST=index bash verify-link.sh; then exit 1; fi
+test ! -e verified-receipt.json
+bash verify-link.sh
+test ! -e docker-was-called
+unset READ_ONLY
 jq -e --arg ref "$EXPECTED@$REMOTE" --arg digest "$GOOD" \
   '.image == $ref and .configDigest == $digest and .workerPullVerified == false and .rollbackVerified == false
-   and .repositoryLinked and .checks.anonymousReadback' receipt.json
-MANIFEST=index REMOTE="sha256:$(sha256sum index.json | cut -d' ' -f1)" bash publish.sh
-jq -e --arg child "$PLATFORM" '.amd64Digest == $child and .repositoryLinked' receipt.json
+   and .repositoryLinked and .checks.anonymousReadback' verified-receipt.json
+export MANIFEST=index REMOTE="sha256:$(sha256sum index.json | cut -d' ' -f1)"
+bash publish.sh
+READ_ONLY=yes bash verify-link.sh
+test ! -e docker-was-called
+jq -e --arg child "$PLATFORM" '.amd64Digest == $child and .repositoryLinked' verified-receipt.json
