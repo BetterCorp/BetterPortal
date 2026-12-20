@@ -4,8 +4,10 @@ import {
   BetterPortalConfigSchema, createBetterPortalApp, generateKeyPair, publicKeyToJwk, signJwt, uuidv7,
   type BetterPortalConfig
 } from "@betterportal/framework";
+import { registerWebhookRoutes } from "../src/plugins/service-betterportal-config-manager/webhooks.js";
+import { verifyServiceConfigTicket } from "@betterportal/framework";
 import { registerRawManagementAccessControl } from "../src/plugins/service-betterportal-config-manager/accessControl.js";
-import { registerAdminApiRoutes } from "../src/plugins/service-betterportal-config-manager/adminApi.js";
+import { purgeServiceReferences, registerAdminApiRoutes } from "../src/plugins/service-betterportal-config-manager/adminApi.js";
 import { registerMenuEditorRoutes } from "../src/plugins/service-betterportal-config-manager/menuEditor.js";
 import { issueBootstrapAdminToken } from "../src/plugins/service-betterportal-config-manager/bootstrapAccess.js";
 import type { CpBootstrapState } from "../src/plugins/service-betterportal-config-manager/cpBootstrap.js";
@@ -60,12 +62,13 @@ function fixture() {
   const app = createBetterPortalApp();
   registerRawManagementAccessControl(app, storage, cpState);
   registerAdminApiRoutes(app, storage, cpState);
+  registerWebhookRoutes(app, storage, cpState);
   registerMenuEditorRoutes(app, storage);
   registerSetupEndpoints({ app, storage, cpState });
-  const token = (scopeAppId: string, scopeTenantId: string, roles: string[] = ["*"]) => signJwt({
+  const token = (scopeAppId: string, scopeTenantId: string, roles: string[] = ["*"], sub = "user-1") => signJwt({
     privateKeyPem: authKey.privateKeyPem, kid: authKey.kid,
     claims: { iss: auth.expectedIssuer, aud: auth.expectedAudience, expiresInSeconds: 300,
-      sub: "user-1", realm: "runtime", tenantId: scopeTenantId, appId: scopeAppId,
+      sub, realm: "runtime", tenantId: scopeTenantId, appId: scopeAppId,
       roles, tokenType: "access" }
   });
   const send = (path: string, method = "GET", body?: object, authorization?: string) =>
@@ -337,4 +340,158 @@ test("raw administrator routes reject oversized streamed bodies before form or J
   assert.equal(request.headers.get("content-length"), null);
   assert.equal((await app.fetch(request)).status, 413);
   assert.equal(storage.saves, 0);
+});
+
+function webhookFixture() {
+  const { storage, token, appId, tenantId, ...rest } = fixture();
+  const serviceId = storage.config.tenants[0].services[0].id;
+  storage.config.apps[0].auth!.roles[0].servicePermissions = [{ serviceId, permissions: ["webhook", "read.balance"] }];
+  storage.config.manifestCache.push({
+    serviceId, manifestVersion: "1", title: "Test", fetchedAt: new Date().toISOString(),
+    capabilities: [], m2mRequests: [], apiContracts: [], developerResources: [], viewIndex: {}, configSchemas: [],
+    permissions: ["read.balance", "read.secrets"].map(id => ({ id, title: id, description: id, defaultRoles: [] })),
+    webhooks: [{ id: "created", title: "Created", payloadSchema: {} },
+      { id: "paid", title: "Paid", permissions: ["read.balance"], payloadSchema: {} }]
+  });
+  const admin = "/.well-known/bp/admin/webhooks";
+  const user = (suffix = "") => "/.well-known/bp/manage/webhooks/targets" + suffix + "?appId=" + appId + "&serviceId=" + serviceId;
+  return { ...rest, storage, appId, tenantId, serviceId, user, admin,
+    target: { url: "https://receiver.example", eventId: "created" },
+    root: token(appId, tenantId), alice: token(appId, tenantId, ["editor"]),
+    bob: token(appId, tenantId, ["editor"], "user-2"), noGrant: token(appId, tenantId, ["menu-reader"]) };
+}
+
+test("webhook management checks audience, owner, explicit grants and optional permission ceilings", async () => {
+  const { send, user, admin, alice, bob, target, noGrant, storage } = webhookFixture();
+  assert.equal((await send(user(), "POST", target)).status, 401);
+  assert.equal((await send(user(), "POST", target, noGrant)).status, 403);
+  assert.equal((await send(admin + "/targets", "GET", undefined, alice)).status, 403);
+  assert.equal((await send(user(), "POST", { ...target, url: "https://127.0.0.1/" }, alice)).status, 400);
+  assert.equal((await send(user(), "POST", { ...target, permissions: ["read.secrets"] }, alice)).status, 403);
+  assert.equal((await send(user(), "POST", { ...target, eventId: "paid", permissions: [] }, alice)).status, 403);
+  assert.equal((await send(user(), "POST", { ...target, padding: "x".repeat(70_000) }, alice)).status, 413);
+  const created = await send(user(), "POST", { ...target, ownerId: "user-2" }, alice);
+  assert.equal(created.status, 201);
+  const first = await created.json();
+  assert.equal(first.ownerId, "user-1");
+  assert.ok(first.secret);
+  assert.deepEqual(first.permissions, ["webhook", "read.balance"]);
+  const path = user("/" + first.id);
+  assert.deepEqual(await (await send(user(), "GET", undefined, bob)).json(), []);
+  assert.equal((await send(path, "PATCH", { enabled: false }, bob)).status, 404);
+  assert.equal((await send(path, "DELETE", undefined, bob)).status, 404);
+  assert.equal((await send(path, "PATCH", { permissions: ["read.secrets"] }, alice)).status, 403);
+  const edited = await (await send(path, "PATCH", { permissions: [] }, alice)).json();
+  assert.deepEqual(edited.permissions, []);
+  assert.notEqual(edited.revision, first.revision);
+  assert.equal(edited.secret, undefined);
+  const list = await (await send(user(), "GET", undefined, alice)).json();
+  assert.equal(list.length, 1);
+  assert.equal(list[0].secret, undefined);
+  storage.config.apps[0].auth!.serviceId = uuidv7();
+  assert.deepEqual(await (await send(user(), "GET", undefined, alice)).json(), []);
+  assert.equal((await send(path, "DELETE", undefined, alice)).status, 404);
+  storage.config.apps[0].auth = undefined;
+  assert.equal((await send(user(), "GET", undefined, alice)).status, 404);
+});
+
+test("provider changes allow admin disable and prevent silent subscription transfer", async () => {
+  const { storage, send, user, admin, root, alice, target, tenantId, serviceId } = webhookFixture();
+  const subscription = await (await send(user(), "POST", target, alice)).json();
+  const url = "/.well-known/bp/admin/tenants/" + tenantId + "/services/" + serviceId + "/migrate-to-shared/preview";
+  const preview = await (await send(url, "GET", undefined, root)).json();
+  assert.ok(preview.blockers.some((message: string) => message.includes("webhook targets")));
+  const auth = storage.config.apps[0].auth!;
+  const original = auth.serviceId;
+  auth.serviceId = uuidv7();
+  const path = admin + "/targets/" + subscription.id;
+  const response = await send(path, "PATCH", { enabled: false }, root);
+  assert.equal(response.status, 200);
+  const updated = await response.json();
+  assert.equal(updated.enabled, false);
+  assert.notEqual(updated.revision, subscription.revision);
+  assert.equal((await send(path, "PATCH", { enabled: true }, root)).status, 409);
+  auth.serviceId = original;
+  assert.equal((await send(user("/" + subscription.id), "PATCH", { enabled: true }, alice)).status, 200);
+  purgeServiceReferences(storage.config, tenantId, original);
+  assert.equal(storage.config.webhooks.targets[0].enabled, false);
+  assert.equal(storage.config.webhooks.targets[0].disabledReason, "auth_changed");
+});
+
+test("global and user switches retain and invalidate affected targets until explicitly enabled", async () => {
+  const { send, user, admin, root, alice, target, tenantId, appId, serviceId, cpState } = webhookFixture();
+  const subscribe = async (targetApp?: string) => {
+    const response = await send(admin + "/targets", "POST", {
+      ...target, tenantId, appId: targetApp, serviceId, permissions: ["read.balance"]
+    }, root);
+    assert.equal(response.status, 201);
+    return response.json();
+  };
+  assert.equal((await send(admin + "/targets", "POST", { ...target, tenantId, serviceId }, root)).status, 400);
+  const tenantTarget = await subscribe();
+  const appTarget = await subscribe(appId);
+  const mine = await (await send(user(), "POST", target, alice)).json();
+  const path = user("/" + mine.id);
+  const all = async () => (await send(admin + "/targets", "GET", undefined, root)).json();
+  const toggle = async (enabled: boolean, selected?: string) =>
+    (await send(admin + "/settings", "PATCH", { tenantId, appId: selected, enabled }, root)).status;
+  assert.equal((await (await send(user(), "GET", undefined, alice)).json()).length, 1);
+  assert.equal(await toggle(false, appId), 200);
+  assert.deepEqual((await all()).map(entry => entry.enabled), [true, true, false]);
+  assert.equal((await send(path, "PATCH", { enabled: true }, alice)).status, 403);
+  assert.equal((await send(user(), "POST", target, alice)).status, 403);
+  assert.equal(await toggle(true, appId), 200);
+  const disabled = await (await send(user(), "GET", undefined, alice)).json();
+  assert.equal(disabled[0].disabledReason, "app_disabled");
+  const ownerTarget = admin + "/targets/" + mine.id;
+  assert.equal((await send(ownerTarget, "PATCH", { enabled: true }, root)).status, 403);
+  assert.equal((await send(ownerTarget, "PATCH", { url: "https://new.example" }, root)).status, 403);
+  assert.equal((await send(ownerTarget, "PATCH", { permissions: [] }, root)).status, 403);
+  const renamed = await (await send(path, "PATCH", { url: "https://new.example" }, alice)).json();
+  assert.equal(renamed.disabledReason, "app_disabled");
+  assert.notEqual(renamed.revision, disabled[0].revision);
+  assert.notEqual(disabled[0].revision, mine.revision);
+  assert.equal((await send(path, "PATCH", { enabled: true }, alice)).status, 200);
+  assert.equal(await toggle(false), 200);
+  assert.equal(await toggle(true), 200);
+  assert.deepEqual((await all()).map(entry => entry.enabled), [false, false, false]);
+  const ticketPath = admin + "/targets/" + tenantTarget.id + "/ticket";
+  assert.equal((await send(ticketPath, "POST", { action: "webhook.read" }, alice)).status, 403);
+  assert.equal((await send(ticketPath, "POST", { action: "webhook.test" }, root)).status, 403);
+  const { ticket } = await (await send(ticketPath, "POST", { action: "webhook.read" }, root)).json();
+  const claims = await verifyServiceConfigTicket(ticket, { keyResolver: () => cpState.keyPair.publicKeyPem, issuer: cpState.issuer, serviceId });
+  assert.equal(claims.bindingId, tenantTarget.id);
+  assert.deepEqual(claims.actions, ["webhook.read"]);
+  assert.equal((await send(admin + "/targets/" + appTarget.id, "DELETE", undefined, root)).status, 200);
+  assert.equal((await send(path, "DELETE", undefined, alice)).status, 200);
+  assert.equal((await all()).length, 1);
+  const another = await (await send(user(), "POST", target, alice)).json();
+  const anotherPath = admin + "/targets/" + another.id;
+  const before = await (await send(user(), "GET", undefined, alice)).json();
+  for (const change of [{ url: "https://new.example" }, { permissions: [] }]) {
+    const mixed = await send(anotherPath, "PATCH", { enabled: false, ...change }, root);
+    assert.equal(mixed.status, 403);
+    assert.deepEqual(await (await send(user(), "GET", undefined, alice)).json(), before);
+  }
+  const stopped = await send(anotherPath, "PATCH", { enabled: false }, root);
+  assert.equal(stopped.status, 200);
+  const snapshot = await stopped.json();
+  assert.equal(snapshot.enabled, false);
+  assert.equal((await send(anotherPath, "PATCH", { enabled: true }, root)).status, 403);
+  assert.deepEqual(await (await send(user(), "GET", undefined, alice)).json(), [snapshot]);
+  assert.equal((await send(anotherPath, "DELETE", undefined, root)).status, 200);
+  assert.deepEqual(await (await send(user(), "GET", undefined, alice)).json(), []);
+});
+
+test("permission editor stores named grants independently from view grants", async () => {
+  const { send, root, appId, serviceId, storage } = webhookFixture();
+  const url = "/.well-known/bp/admin/apps/" + appId + "/auth/roles/editor";
+  const role = storage.config.apps[0].auth!.roles[0];
+  const grants = [{ serviceId, permissions: ["webhook", "read.secrets"] }];
+  assert.equal((await send(url, "PUT", { servicePermissions: grants }, root)).status, 200);
+  assert.deepEqual(role.servicePermissions, grants);
+  assert.equal(role.permissions[0].viewId, "config.index");
+  assert.equal((await send(url, "PUT", { servicePermissions: [{ serviceId, permissions: ["unknown"] }] }, root)).status, 400);
+  assert.equal((await send(url, "PUT", { namedGrant: "" }, root)).status, 200);
+  assert.deepEqual(role.servicePermissions, []);
 });

@@ -112,7 +112,7 @@ export async function editAppRows<T>(db: AppDatabase, appId: string, obs: Better
         const allowed = getAvailableServiceInstanceIdsForApp(current, after);
         for (const serviceId of [
           ...after.routes.map(route => route.serviceId),
-          ...(after.auth?.roles ?? []).flatMap(role => role.permissions.map(grant => grant.serviceId)),
+          ...(after.auth?.roles ?? []).flatMap(role => [...role.permissions, ...(role.servicePermissions ?? [])].map(grant => grant.serviceId)),
           ...(after.auth?.serviceId ? [after.auth.serviceId] : []),
           ...(after.shell?.serviceId ? [after.shell.serviceId] : []),
           ...after.slots.map(slot => slot.serviceId),
@@ -222,7 +222,7 @@ export async function readCacheData(db: AppDatabase): Promise<CacheData> {
       and kind in ('apps','tenants','tenantServices','platformServices','sharedServiceCatalog','sharedServiceActivations','settings','manifestCache') order by ordinal`, [db.scope]);
     const values = (kind: string) => result.rows.filter(row => row.kind === kind).map(row => row.value);
     const apps = values("apps");
-    const roles = await client.query(`select app_id,id,title,description,position from ${db.appData.roles} where scope_id=$1`, [db.scope]);
+    const roles = await client.query(`select app_id,id,title,description,service_permissions,position from ${db.appData.roles} where scope_id=$1`, [db.scope]);
     const grants = await client.query(`select app_id,role_id,service_id,view_id,actions,grant_position from ${db.appData.grants} where scope_id=$1`, [db.scope]);
     db.appData.hydrate(apps, { roles: roles.rows, grants: grants.rows, routes: [], menus: [] });
     const tenants = values("tenants");
@@ -314,7 +314,7 @@ export async function readManagementAccess(db: AppDatabase, select: (config: Bet
     const app = select(config);
     if (app) {
       const result = await client.query(`select
-        coalesce((select json_agg(r) from (select app_id,id,title,description,position from ${db.appData.roles}
+        coalesce((select json_agg(r) from (select app_id,id,title,description,service_permissions,position from ${db.appData.roles}
           where scope_id=$1 and app_id=$2) r),'[]'::json) as roles,
         coalesce((select json_agg(r) from (select app_id,role_id,service_id,view_id,actions,grant_position from ${db.appData.grants}
           where scope_id=$1 and app_id=$2) r),'[]'::json) as grants`, [db.scope, app.id]);

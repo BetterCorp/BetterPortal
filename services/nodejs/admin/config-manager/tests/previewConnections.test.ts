@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { chromium } from "@playwright/test";
 import { buildBetterPortalShellRuntimeAsset } from "@betterportal/theme-runtime";
-import { BetterPortalConfigSchema, createBetterPortalApp, uuidv7 } from "@betterportal/framework";
+import { authUserContract, authUserRequest, BetterPortalConfigSchema, createBetterPortalApp, uuidv7 } from "@betterportal/framework";
 import { createPreviewGroup, provisionPreviewDeployment, reconcilePreviewService } from "../src/plugins/service-betterportal-config-manager/previewEnvironments.js";
 import { buildPreviewConnections, PreviewConnectionsSchema, connectionActions } from "../src/plugins/service-betterportal-config-manager/previewConnections.js";
 import { handleGet, handlePost, handleDelete } from "../src/plugins/service-betterportal-config-manager/previewConnections.js";
@@ -18,7 +18,7 @@ import { auth as readAuth } from "../src/plugins/service-betterportal-config-man
 import { auth as approveAuth } from "../src/plugins/service-betterportal-config-manager/bp-routes/preview-connections/POST.js";
 import { auth as revokeAuth } from "../src/plugins/service-betterportal-config-manager/bp-routes/preview-connections/DELETE.js";
 import { setConfigManagerRouteContext } from "../src/plugins/service-betterportal-config-manager/routeContext.js";
-import { approveM2MConnections, buildM2MConnectionModel, revokeM2MConnection } from "../src/plugins/service-betterportal-config-manager/m2mConnections.js";
+import { approveM2MConnections, buildM2MConnectionModel, reconcilePreviewConnections, revokeM2MConnection } from "../src/plugins/service-betterportal-config-manager/m2mConnections.js";
 import { render } from "../src/plugins/service-betterportal-config-manager/bp-routes/preview-connections/_renderer.bootstrap5/panel.GET.js";
 import { render as renderList } from "../src/plugins/service-betterportal-config-manager/bp-routes/preview-environments/_renderer.bootstrap5/GET.js";
 const renderContext = { route: (input: { path?: string; query?: Record<string, string>; component?: string }) => {
@@ -179,6 +179,29 @@ test('only synced deployment members participate in preview diagnostics and appr
   reconcilePreviewService(config, caller.serviceId, caller);
   assert.equal(preview()[0].status, 'connected');
   assert.deepEqual(config.m2m.bindings.map(row => row.targetServiceId), [target.id]);
+});
+
+test('preview user checks connect only to the configured auth instance in service mode', () => {
+  const { config, deployments } = fixture();
+  const deployment = deployments[0];
+  const app = config.apps.find(row => row.id === deployment.appId)!;
+  const manifest = (name: string) => config.manifestCache.find(row =>
+    row.serviceId === deployment.services.find(service => service.serviceId === 'org.example.' + name)!.instanceId)!;
+  const source = manifest('workbench'), target = manifest('auth');
+  const request = authUserRequest('check');
+  source.m2mRequests = [request];
+  target.apiContracts = [{ ...authUserContract('check'), viewId: request.id, methods: ['POST'], modes: ['service', 'delegated'] }];
+  assert.equal(reconcilePreviewConnections(config, deployment.id), false, 'An unconfigured provider is ineligible');
+  app.auth = { serviceId: target.serviceId, expectedIssuer: 'https://auth.example', expectedAudience: 'app',
+    jwksUri: 'https://auth.example/jwks', roles: [] };
+  source.m2mRequests = [{ ...request, mode: 'delegated' }];
+  assert.equal(reconcilePreviewConnections(config, deployment.id), false);
+  assert.equal(config.m2m.grants.length, 0);
+  source.m2mRequests = [request];
+  assert.equal(reconcilePreviewConnections(config, deployment.id), true);
+  assert.deepEqual(config.m2m.bindings.map(row => [row.appId, row.targetServiceId, row.mode]),
+    [[app.id, target.serviceId, 'service']]);
+  assert.deepEqual(app.auth.roles, []);
 });
 
 test('automatic preview approval leaves ambiguous and incompatible contracts unbound', () => {

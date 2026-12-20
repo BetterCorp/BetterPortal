@@ -6,7 +6,7 @@ import { JsonObjectSchema, JsonValueSchema } from "./json.js";
 const NonEmptyStringSchema = av.string().minLength(1);
 const NonEmptyStringArraySchema = av.array(NonEmptyStringSchema).minItems(1);
 
-export const ServiceConfigActionSchema = av.enum_(["schema.read", "config.read", "config.write"] as const);
+export const ServiceConfigActionSchema = av.enum_(["schema.read", "config.read", "config.write", "webhook.read", "webhook.test"] as const);
 export type ServiceConfigAction = Infer<typeof ServiceConfigActionSchema>;
 
 export const ServiceConfigManagementModeSchema = av.enum_(["static", "bp-managed", "hybrid"] as const);

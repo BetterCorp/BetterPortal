@@ -35,7 +35,7 @@ from .finite import FiniteHandler
 from .observability import Observability, ObservabilityMiddleware
 from .themes import ShellFragments
 
-_SINGLE = {"host", "origin", "referer", "authorization", "content-type", "content-length", "x-bp-service-id", "x-bp-tenant-id", "x-bp-app-id", "x-bp-service-authorization"}
+_SINGLE = {"x-bp-webhook-ticket", "host", "origin", "referer", "authorization", "content-type", "content-length", "x-bp-service-id", "x-bp-tenant-id", "x-bp-app-id", "x-bp-service-authorization"}
 
 
 def _request_path(request: Request) -> str:
@@ -504,6 +504,9 @@ def create_app(service: Service, *, max_body_bytes: int = 1024 * 1024, mode: str
         except Exception: return JSONResponse({"error": "Request failed"}, status_code=500, headers=response_headers)
     paths.append("/.well-known/bp/config")
     routes.append(HttpRoute(paths[-1], config_endpoint, methods=["GET", "POST", "OPTIONS"]))
+    if service.manifest["webhooks"]:
+        from .webhook_routes import register
+        register(service, routes, paths, _headers, _body)
     entries = [(route, path) for route in service.registry.routes for path in route.paths]
     groups: dict[str, dict[str, tuple[Route, str]]] = {}
     for route, path in entries:

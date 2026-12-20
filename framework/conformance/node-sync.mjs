@@ -10,7 +10,6 @@ import { BetterPortalConfigSchema } from "../nodejs/lib/contracts/platformConfig
 import { FileStorage } from "../../services/nodejs/admin/config-manager/lib/plugins/service-betterportal-config-manager/storage/file.js";
 import { hashApiKey } from "../../services/nodejs/admin/config-manager/lib/plugins/service-betterportal-config-manager/storage/core.js";
 import { registerSyncEndpoint } from "../../services/nodejs/admin/config-manager/lib/plugins/service-betterportal-config-manager/syncApi.js";
-import { registerWebhookRoutes } from "../../services/nodejs/admin/config-manager/lib/plugins/service-betterportal-config-manager/webhooks.js";
 import { registerSetupEndpoints } from "../../services/nodejs/admin/config-manager/lib/plugins/service-betterportal-config-manager/setupTokens.js";
 import { generateKeyPair, publicKeyToJwk } from "../nodejs/lib/runtime/auth/keypair.js";
 
@@ -26,9 +25,6 @@ export async function syncPeer(body) {
       await store.saveConfig(config);
       const app = createBetterPortalApp();
       registerSyncEndpoint(app, store);
-      // This isolated conformance peer delivers to the loopback receiver in
-      // check_python_docker.py. Keep production delivery on the guarded transport.
-      registerWebhookRoutes(app, store, undefined, "single", fetch);
       const calls = [];
       const handler = toNodeHandler(app);
       const server = createServer((request, response) => {

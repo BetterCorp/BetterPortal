@@ -249,7 +249,7 @@ var scope = new EventScope("tenant-from-context", "app-from-context");
 await using var subscription = await route.Subscribe(scope, null);
 await route.Publish(scope, "tick");
 await using var events = subscription.Read().GetAsyncEnumerator();
-if (!await events.MoveNextAsync() || events.Current != "tick") throw new Exception("Missing tick");
+if (!await events.MoveNextAsync() || events.Current is not "tick") throw new Exception("Missing tick");
 ```
 
 `route.WriteSse(scope, context, destination, render: ...)` owns the subscription.
@@ -362,7 +362,7 @@ async IAsyncEnumerable<StreamValue<string, int>> Rows(HandlerContext<object?, ob
     yield return StreamValue<string, int>.Summary(1);
 }
 var handler = new FiniteHandler<object?, object?, object?, object?, string, int>(Contracts.Get("JsonValueSchema"), Rows,
-    summary: Contracts.Get("JsonValueSchema"), streamRenderers: [new("bootstrap5",
+    summary: Contracts.Get("JsonValueSchema"), streamRenderers: [new StreamRenderers<string, int>("bootstrap5",
         (data, context) => ValueTask.FromResult("<div hx-ext=\"sse\" hx-sse:connect=\"" + WebUtility.HtmlEncode(data.SseConnectPath)
             + "\"><div sse-swap=\"item\" hx-swap=\"beforeend\"></div></div>"),
         (value, context) => ValueTask.FromResult("<p>" + WebUtility.HtmlEncode(value) + "</p>"))]);
@@ -878,6 +878,100 @@ policy, transport and cancellation to the runtime. `--check` detects stale outpu
 without writing files. Neither command requires Node or BSB. AnyVali 1.1.2 resolves
 Python's coercion-export gap, so empty and from-string configurations survive export
 and reimport.
+
+## Named permissions and service webhooks
+
+Declare custom permissions on the service manifest. Assign them to app roles
+under `servicePermissions` for the installed service ID. Use `context.Can(key)`
+in a handler or renderer and `context.RequirePermission(key)` in a handler.
+`Permissions.Permission(key, schema)` guards an object property in a response,
+stream item or webhook. The producer still supplies required fields. The public
+schema allows omission, and the service removes fields the recipient cannot read.
+`Handler.Invoke` returns `object?` and `Subscription.Read` yields `object?`.
+Without permission annotations these values retain the validated CLR type.
+With annotations the service returns projected JSON values, including dictionaries
+for objects. Direct SSE render callbacks also receive this public value. For
+handler and feed HTML, use `Renderer<object?>` or a separate public renderer type
+with optional members for every field that may be withheld. Likewise, use
+`StreamRenderers<PublicItem, PublicSummary>` for finite streams with guarded fields. The mapper and
+handler still return the producer type.
+
+The following example declares a guarded event and emits it into an empty
+subscription list. Replace the sample snapshot with managed sync and use a
+persistent private directory in production.
+
+```csharp
+using AnyVali;
+using BetterPortal;
+using BetterPortal.Generated;
+
+var payloadSchema = V.Object(new() {
+    ["id"] = V.String(),
+    ["email"] = Permissions.Permission("clients.email", V.String())
+});
+var declaration = Contracts.Parse<ManifestDeclarationInput>("ManifestDeclarationSchema", new {
+    pluginId = "org.example.clients", version = "1.0.0", title = "Clients", description = "Client events",
+    permissions = new[] { new { id = "clients.email", title = "Client email", description = "Read client email addresses" } },
+    webhooks = new[] { new { id = "client.changed", title = "Client changed", payloadSchema = V.Export(payloadSchema) } }
+});
+var tenantId = Guid.CreateVersion7().ToString();
+var appId = Guid.CreateVersion7().ToString();
+var serviceId = Guid.CreateVersion7().ToString();
+var snapshot = new ScopedConfig(new {
+    serviceIdentity = new { id = serviceId },
+    tenants = new[] { new { id = tenantId, slug = "tenant", title = "Tenant", services = new[] {
+        new { id = serviceId, hostname = "https://clients.example.test", createdAt = DateTime.UtcNow.ToString("O") }
+    } } },
+    apps = new[] { new { id = appId, tenantId, slug = "app", title = "App", hostnames = new[] { "example.test" } } },
+    managementOrigins = Array.Empty<string>()
+});
+await using var service = new Service(new Registry([]), declaration, snapshot);
+var directory = Directory.CreateTempSubdirectory("example-webhooks-");
+try {
+    var hooks = service.OpenWebhooks(directory.FullName);
+    var scope = new WebhookScope(tenantId, appId, serviceId, "client.changed");
+    var deliveries = await hooks.EmitAsync(scope, new { id = "42", email = "client@example.test" }, "change-482");
+    await hooks.DrainAsync();
+    Console.WriteLine(deliveries.Count);
+}
+finally { directory.Delete(true); }
+```
+
+For user-owned targets pass `service.OpenWebhooks(directory, authId => contracts[authId])`,
+where `contracts` maps each configured auth installation ID to its exported
+`ClientContract`. The SDK declares the optional service-mode `auth.users.check`
+request. Configure its M2M grant and signing identity before enabling user
+delivery. The active owner needs `webhook`. The service intersects current
+owner grants with the target's selected grants. Owner checks are cached for
+at most 30 minutes and expire on snapshot replacement. Administrator targets
+use their own explicit grants. The tenant switch covers every target and the
+app switch covers user targets. Use a null app ID for tenant-only events.
+
+Managed publishers require a confirmed snapshot or a valid sync heartbeat
+within the last 60 seconds. Check `service.WebhooksReady` separately from
+general readiness. Queued work waits for a new snapshot when sync expires.
+
+Start `await hooks.RunAsync(stoppingToken)` in a hosted worker or schedule
+`DrainAsync`. Each replica must share the same directory on a volume supporting
+exclusive file locks and atomic rename. Provide a stable event key for retries.
+Receivers should deduplicate on `Idempotency-Key` because a crash after a
+successful POST can result in a repeated delivery. A recipient or revision
+change cancels earlier queued jobs. The service retries after 1, 5, 10, 15, 30,
+60, 360, 720 and 1,440 minutes. The attempt limit is the smaller of the target's
+`maxAttempts` and 10, including the first POST. Authorization outages use their own
+bounded retry schedule. If a queue becomes unreadable, restore it from a
+known-good copy to preserve delivery and deduplication history. Other targets
+continue processing. `await hooks.StatusAsync(targetId)` returns
+the pending count, next retry and up to 100 recent attempts without payloads.
+This method is for trusted service code.
+
+For HTTP access, pass the same runtime to `app.MapBetterPortal(service, webhooks: hooks)`.
+This mounts `/.well-known/bp/webhooks/events`, `/targets`, and the target
+`status`, `deliveries` and `test` endpoints. Include the app ID as `?appId=...`
+and a user bearer token. Owner registration changes go to the installed Config
+Manager, which enforces the owner's permissions. Diagnostics stay local and
+require a matching owner or a Config Manager ticket bound to the exact target
+and action. Local hosts must configure `ConfigApi` with that issuer and JWKS URI.
 
 ## Local dependencies and frozen builds
 

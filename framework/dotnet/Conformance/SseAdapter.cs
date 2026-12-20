@@ -42,7 +42,7 @@ internal static class SseAdapter
             foreach (var (subscription, expected) in new[] { (first, "own-one"), (second, "own-two"), (app, "app"), (tenant, "tenant"), (view, "view") })
             {
                 await using var iterator = subscription.Read().GetAsyncEnumerator();
-                if (!await iterator.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(1)) || iterator.Current != expected) throw new Exception("Scope leaked");
+                if (!await iterator.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(1)) || !Equals(iterator.Current, expected)) throw new Exception("Scope leaked");
             }
             result["scope-route-fanout"] = true;
             for (var value = 0; value < 5; value++) await route.Publish(scopes[0], value.ToString());
@@ -52,14 +52,14 @@ internal static class SseAdapter
             result["overflow"] = true;
             await route.Publish(scopes[1], "still-active");
             await using var active = app.Read().GetAsyncEnumerator();
-            if (!await active.MoveNextAsync() || active.Current != "still-active") throw new Exception("Overflow crossed scope");
+            if (!await active.MoveNextAsync() || active.Current is not "still-active") throw new Exception("Overflow crossed scope");
             result["overflow-isolated"] = true;
         }
         await using (var fresh = await route.Subscribe(scopes[0], ""))
         {
             await route.Publish(scopes[0], "fresh");
             await using var iterator = fresh.Read().GetAsyncEnumerator();
-            if (!await iterator.MoveNextAsync() || iterator.Current != "fresh") throw new Exception("Old history leaked");
+            if (!await iterator.MoveNextAsync() || iterator.Current is not "fresh") throw new Exception("Old history leaked");
         }
         result["no-history"] = true;
         await using (var idle = await route.Subscribe(scopes[0], ""))
@@ -116,7 +116,7 @@ internal static class SseAdapter
             foreach (var subscription in new[] { first, second })
             {
                 await using var iterator = subscription.Read().GetAsyncEnumerator();
-                if (!await iterator.MoveNextAsync() || iterator.Current != "before") throw new Exception("Mutable publication leaked");
+                if (!await iterator.MoveNextAsync() || iterator.Current is not "before") throw new Exception("Mutable publication leaked");
             }
         }
         result["publication-snapshot"] = true;
@@ -183,8 +183,9 @@ internal static class SseAdapter
         var route = new SseRoute<string, string, object?>("wire", V.String(), V.String(), (value, _, _) => ValueTask.FromResult(value), transport);
         var scope = new EventScope("tenant", "app");
         var rendering = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        async ValueTask<string> Render(string value, CancellationToken signal)
+        async ValueTask<string> Render(object? data, CancellationToken signal)
         {
+            var value = (string)data!;
             if (value == "bad") throw new Exception("private renderer detail");
             if (value == "oversize") return new string('x', 1024 * 1024 + 1);
             if (value == "pending") { rendering.SetResult(); await Task.Delay(Timeout.Infinite, signal); }

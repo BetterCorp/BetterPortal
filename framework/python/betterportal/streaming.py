@@ -7,6 +7,7 @@ import json
 from typing import Any, AsyncGenerator, AsyncIterator, Callable, Generic, TypeVar
 
 import anyvali as av
+from .permissions import filtered
 from .contracts import export, object_document, parse
 from .sse import encode_event
 
@@ -45,7 +46,10 @@ class StreamHandler(Generic[Item, SummaryValue, Context]):
             properties["summary"] = summary
         self.response_schema = av.import_schema(object_document(properties))
 
-    async def frames(self, context: Context) -> AsyncGenerator[dict[str, Any], None]:
+    def frames(self, context: Context) -> AsyncGenerator[dict[str, Any], None]:
+        return self._frames(context, protect=True)
+
+    async def _frames(self, context: Context, *, protect: bool) -> AsyncGenerator[dict[str, Any], None]:
         count, summarized = 0, False
         producer = None
         failure = None
@@ -63,6 +67,11 @@ class StreamHandler(Generic[Item, SummaryValue, Context]):
                     else:
                         frame = {"kind": "item", "data": self.item_schema.parse(value)}
                         count += 1
+                    if protect:
+                        schema = self.summary_schema if isinstance(value, Summary) else self.item_schema
+                        assert schema is not None
+                        permissions: frozenset[str] = getattr(getattr(context, "request_context", None), "permissions", frozenset())
+                        frame["data"] = filtered(export(schema), frame["data"], permissions)
                     if len(_json(frame)) > self.max_frame_bytes:
                         raise StreamError("Stream frame exceeds its byte limit")
                     yield frame
@@ -81,11 +90,14 @@ class StreamHandler(Generic[Item, SummaryValue, Context]):
         yield parse("StreamErrorFrameSchema", failure) if failure else parse("StreamEndFrameSchema", {"kind": "end", "count": count})
 
     async def buffered(self, context: Context, *, max_items: int = 10000, max_bytes: int = 8 * 1024 * 1024) -> dict[str, Any]:
+        return await self._buffered(context, max_items=max_items, max_bytes=max_bytes, protect=True)
+
+    async def _buffered(self, context: Context, *, max_items: int, max_bytes: int, protect: bool) -> dict[str, Any]:
         if max_items < 0 or max_bytes < 2:
             raise ValueError("Invalid buffer limits")
         result: dict[str, Any] = {"items": []}
         size = len(_json(result))
-        async with aclosing(self.frames(context)) as frames:
+        async with aclosing(self._frames(context, protect=protect)) as frames:
             async for frame in frames:
                 if frame["kind"] == "error":
                     raise StreamError(frame["message"])

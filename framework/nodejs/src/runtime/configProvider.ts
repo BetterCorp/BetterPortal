@@ -57,7 +57,7 @@ function hostFromHostHeader(host?: string): string | null {
   return hostFromHeaderValue(host);
 }
 
-function findAppByHost(config: BetterPortalConfig, requestHost: string | null) {
+export function findAppByHost<T extends { readonly hostnames: readonly string[] }>(config: { readonly apps: readonly T[] }, requestHost: string | null) {
   if (!requestHost) {
     return null;
   }
@@ -101,7 +101,7 @@ export function resolveAppShell(config: BetterPortalConfig, app: BetterPortalApp
   if (!serviceId) return undefined;
 
   const keys = new Set([serviceId]);
-  const direct = config.tenants.flatMap((tenant) => tenant.services).find((service) => service.id === serviceId)
+  const direct = config.tenants.find(tenant => tenant.id === app.tenantId)?.services.find(service => service.id === serviceId)
     ?? config.platformServices.find((service) => service.id === serviceId);
   if (direct?.serviceId) keys.add(direct.serviceId);
 

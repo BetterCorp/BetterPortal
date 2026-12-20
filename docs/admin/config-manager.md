@@ -71,11 +71,13 @@ The text API guide and JSON catalog are two representations of the same app-scop
 
 ## Webhooks
 
-Webhook events are declared by service developers in the service manifest. Users/admins cannot edit payload schemas; they only configure delivery targets for declared events.
+Open the Webhooks panel in Services as a global administrator. Choose a tenant or app, select a declared event and supply an explicit list of permitted fields through the service grants. An empty grant list permits only unguarded data and cannot subscribe to an event with required grants. You can disable or delete user targets. Only the owner can change a user target's destination.
 
-Config-manager receives service events at `POST /.well-known/bp/webhooks/events` using the service API key and an `Idempotency-Key` header (or `idempotencyKey` body field), queues matching targets, signs each POST, and retries failed delivery up to the target's `maxAttempts`. Reusing the key is safe after an uncertain response. Disabled tenants are skipped.
+The administrator API under `/.well-known/bp/admin/webhooks` supports `GET /events`, `GET|POST /targets`, `PATCH|DELETE /targets/{id}` and `GET|PATCH /settings`. Supply `tenantId` and `enabled` for the tenant switch. Include `appId` to change the user switch in an app. Both default to enabled. Disabling a switch retains the affected targets and changes their revisions. Re-enabling a switch never resumes them automatically.
 
-The test endpoint sends a config-manager generated `{ "test": true }` payload directly to the target. It is useful for local callback URLs, but it does not ask the service to generate a real domain event.
+The admin browser asks for a short-lived target ticket and fetches status and history directly from the service. Test requests follow the same path with a separate action. The service sends a signed test payload. Config Manager stores registration details, including the signing secret. It receives no event bodies or delivery logs.
+
+See [user subscriptions and field grants](../automation-integrations.md#webhooks) and [upgrade guidance](../operations/deployment.md#webhook-storage-and-upgrades).
 
 ## Services
 

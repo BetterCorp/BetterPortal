@@ -3,8 +3,10 @@ using Node = System.Collections.Generic.Dictionary<string, object?>;
 
 namespace BetterPortal;
 
-public sealed record RenderContext(Generated.ViewRenderData Data, Urls Urls, CancellationToken Cancellation = default)
+public sealed record RenderContext(Generated.ViewRenderData Data, Urls Urls, CancellationToken Cancellation = default) : IPermissionContext
 {
+    private IPermissionContext? Access { get; init; }
+    public bool Can(string permission) => Access?.Can(permission) == true;
     public Generated.ViewTenantContext Tenant => Data.Tenant;
     public Generated.ViewAppContext App => Data.App;
     public Generated.ViewRenderDataRequest Request => Data.Request;
@@ -18,7 +20,7 @@ public sealed record RenderContext(Generated.ViewRenderData Data, Urls Urls, Can
         var route = new Node { ["viewId"] = viewId, ["path"] = matchedPath, ["renderer"] = renderer, ["mode"] = mode, ["kind"] = kind, ["status"] = status };
         if (key is not null) route["key"] = key;
         return new(Contracts.Parse<Generated.ViewRenderData>("ViewRenderDataSchema", new Node { ["tenant"] = request.Scope.Tenant, ["app"] = request.Scope.App,
-            ["request"] = new Node { ["method"] = request.Method, ["path"] = request.Path, ["params"] = @params, ["query"] = query }, ["route"] = route }), request.Urls, cancellation);
+            ["request"] = new Node { ["method"] = request.Method, ["path"] = request.Path, ["params"] = @params, ["query"] = query }, ["route"] = route }), request.Urls, cancellation) { Access = request };
     }
 }
 
@@ -103,5 +105,6 @@ public sealed class Renderer<TResult> : Renderer
         var html = await render(data, context).AsTask().WaitAsync(context.Cancellation) ?? throw new InvalidOperationException("Renderers must return HTML strings");
         return html;
     }
-    internal override ValueTask<string> RenderBoxed(object? data, RenderContext context) => Render((TResult)data!, context);
+    internal override ValueTask<string> RenderBoxed(object? data, RenderContext context) => Render(data is TResult typed ? typed :
+        System.Text.Json.JsonSerializer.Deserialize<TResult>(Json.Write(data), Json.Options)!, context);
 }

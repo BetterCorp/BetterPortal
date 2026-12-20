@@ -19,7 +19,7 @@ export function effectiveUserAuth(app: BetterPortalApp, tenant?: BetterPortalTen
   const roles = app.auth.roles.filter(role => role.id !== STORED_DEFAULT_ROLE_ID);
   if (resolveDefaultUserRoleEnabled(app, tenant)) {
     const stored = app.auth.roles.find(role => role.id === STORED_DEFAULT_ROLE_ID);
-    roles.unshift(defaultUserRole(stored?.permissions));
+    roles.unshift({ ...defaultUserRole(stored?.permissions), ...(stored?.servicePermissions ? { servicePermissions: stored.servicePermissions } : {}) });
   }
   return { ...app.auth, roles };
 }

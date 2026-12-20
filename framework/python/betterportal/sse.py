@@ -9,6 +9,7 @@ import json
 from typing import AsyncGenerator, AsyncIterator, Awaitable, Callable, Generic, Protocol, TypeVar, cast
 
 import anyvali as av
+from .permissions import filtered
 from .jsoncodec import loads
 
 
@@ -180,8 +181,10 @@ class SseRoute(Generic[Input, Event, Context]):
                     if inspect.isawaitable(mapped):
                         mapped = await mapped
                     event = self.event_schema.parse(cast(Event, mapped))
-                    self._encode(event)
-                    yield event
+                    permissions: frozenset[str] = getattr(getattr(context, "request_context", None), "permissions", frozenset())
+                    visible = filtered(av.export_schema(self.event_schema), event, permissions)
+                    self._encode(visible)
+                    yield visible
             iterator = events()
             try:
                 yield iterator

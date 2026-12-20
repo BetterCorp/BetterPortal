@@ -140,11 +140,13 @@ function requestsForManifest(manifest: ConnectionManifest): M2MRequestDescriptor
 
 function candidatesForRequest(
   config: M2MContext,
+  app: BetterPortalApp,
   manifests: ReadonlyMap<string, ConnectionManifest>,
   request: M2MRequestDescriptor
 ): M2MConnectionCandidate[] {
   const candidates: M2MConnectionCandidate[] = [];
   for (const [targetServiceId, manifest] of manifests) {
+    if (request.contractId.startsWith("auth.users.") && (targetServiceId !== app.auth?.serviceId || request.mode !== "service")) continue;
     for (const rawContract of manifest.apiContracts ?? []) {
       const parsed = ApiContractDescriptorSchema.safeParse(rawContract);
       if (!parsed.success) continue;
@@ -185,7 +187,7 @@ export function buildM2MConnectionModel(
   for (const [sourceServiceId, sourceManifest] of manifests) {
     const source = serviceDetails(config, sourceServiceId);
     for (const request of requestsForManifest(sourceManifest)) {
-      const candidates = candidatesForRequest(config, manifests, request);
+      const candidates = candidatesForRequest(config, app, manifests, request);
       const matching = config.m2m.bindings.filter((binding) =>
         binding.tenantId === app.tenantId
         && binding.appId === app.id

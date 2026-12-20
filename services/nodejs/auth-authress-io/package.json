@@ -1,6 +1,6 @@
 {
   "name": "@betterportal/auth-authress-io",
-  "version": "11.0.24",
+  "version": "11.1.0",
   "description": "BetterPortal Authress.io auth service for Node.js",
   "main": "lib/index.js",
   "types": "src/index.ts",
@@ -36,8 +36,8 @@
   },
   "dependencies": {
     "@authress/sdk": "^3.2.292",
-    "@betterportal/framework": "11.0.24",
-    "@betterportal/plugin-bsb": "11.0.24",
+    "@betterportal/framework": "11.1.0",
+    "@betterportal/plugin-bsb": "11.1.0",
     "@bsb/base": "^9.7.9",
     "anyvali": "^1.1.7",
     "jsonwebtoken": "^9.0.2",
@@ -54,9 +54,11 @@
     "schemaPackages": [
       {
         "package": "@betterportal/plugin-bsb",
-        "version": "11.0.24",
-        "sha256": "fc18c88dc22ba0b07f40b0be23a7fb4a103da07b46bbc2772eefc9e0bd4f4443",
-        "schemas": ["BetterPortalConfigSchema"]
+        "version": "11.1.0",
+        "sha256": "269b9506a498937c0ad2ccd041e835be29001d84647ca29affa49f91191d9fbc",
+        "schemas": [
+          "BetterPortalConfigSchema"
+        ]
       }
     ],
     "hooks": {

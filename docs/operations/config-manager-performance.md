@@ -6,7 +6,7 @@ The working budget is 500 ms on the server and one second total. Measurements be
 
 Raw management authorization now reads app settings and registrations with only the selected app's roles and grants in a repeatable-read transaction. It resolves the current auth provider keys before token verification. Routes, menus, unrelated grants, manifests and preview configuration bodies are excluded from this read.
 
-Read handlers use read-only storage snapshots when a complete export or compatibility model is required. Discovery, service lists, installation preflights, bootstrap detection, webhook catalogs and connection catalogs use collection or selected-app readers. Preview GET reads the group and selected deployment directly and retains authenticated expiry cleanup when required.
+Read handlers use read-only storage snapshots when a complete export or compatibility model is required. Discovery, service lists, installation preflights, bootstrap detection and connection catalogs use collection or selected-app readers. Preview GET reads the group and selected deployment directly and retains authenticated expiry cleanup when required.
 
 Fragment settings and theme self-mutations use app transactions. Dependency locks and reference inserts in compatibility writes are batched while retaining their lock order, revision checks, validation, atomic commit and outbox notification.
 
@@ -99,17 +99,19 @@ The table covers explicit registrations in the Config Manager modules. Framework
 | GET | SYNC_PATH | syncApi.ts | Scoped projection / metadata transaction |
 | GET | `${SYNC_PATH}/poll` | syncApi.ts | Scoped projection / metadata transaction |
 | POST | `${SYNC_PATH}/poll` | syncApi.ts | Compatibility snapshot, shared write batching applies |
-| GET | `${API_BASE}/admin/webhooks/events` | webhooks.ts | Delegated handler or no platform snapshot |
-| GET | `${API_BASE}/admin/webhooks/targets` | webhooks.ts | Collection read |
-| GET | `${API_BASE}/manage/webhooks/events` | webhooks.ts | Collection read |
-| GET | `${API_BASE}/manage/webhooks/targets` | webhooks.ts | Collection read |
-| POST | `${API_BASE}/manage/webhooks/targets` | webhooks.ts | Compatibility snapshot, shared write batching applies |
-| DELETE | `${API_BASE}/manage/webhooks/targets/:targetId` | webhooks.ts | Compatibility snapshot, shared write batching applies |
-| POST | `${API_BASE}/manage/webhooks/targets/:targetId/test` | webhooks.ts | Compatibility snapshot, shared write batching applies |
+| GET | `${API_BASE}/admin/webhooks/events` | webhooks.ts | Read-only snapshot |
+| GET | `${API_BASE}/admin/webhooks/targets` | webhooks.ts | Read-only snapshot |
 | POST | `${API_BASE}/admin/webhooks/targets` | webhooks.ts | Compatibility snapshot, shared write batching applies |
+| PATCH | `${API_BASE}/admin/webhooks/targets/:targetId` | webhooks.ts | Compatibility snapshot, shared write batching applies |
 | DELETE | `${API_BASE}/admin/webhooks/targets/:targetId` | webhooks.ts | Compatibility snapshot, shared write batching applies |
-| POST | `${API_BASE}/admin/webhooks/targets/:targetId/test` | webhooks.ts | Compatibility snapshot, shared write batching applies |
-| POST | `${API_BASE}/webhooks/events` | webhooks.ts | Compatibility snapshot, shared write batching applies |
+| GET | `${API_BASE}/admin/webhooks/settings` | webhooks.ts | Read-only snapshot |
+| PATCH | `${API_BASE}/admin/webhooks/settings` | webhooks.ts | Compatibility snapshot, shared write batching applies |
+| POST | `${API_BASE}/admin/webhooks/targets/:targetId/ticket` | webhooks.ts | Read-only snapshot |
+| GET | `${API_BASE}/manage/webhooks/events` | webhooks.ts | Read-only snapshot |
+| GET | `${API_BASE}/manage/webhooks/targets` | webhooks.ts | Read-only snapshot |
+| POST | `${API_BASE}/manage/webhooks/targets` | webhooks.ts | Compatibility snapshot, shared write batching applies |
+| PATCH | `${API_BASE}/manage/webhooks/targets/:targetId` | webhooks.ts | Compatibility snapshot, shared write batching applies |
+| DELETE | `${API_BASE}/manage/webhooks/targets/:targetId` | webhooks.ts | Compatibility snapshot, shared write batching applies |
 
 
 ## Framework and delegated handlers
@@ -120,7 +122,7 @@ The table covers explicit registrations in the Config Manager modules. Framework
 - The preview page and its schema/debug controls hydrate source and preview app collections, excluding unrelated ordinary app collections. Preview provisioning, refresh, expiry and deletion retain the cross-entity write transaction and credential replay behavior.
 - Setup redemption, hostname confirmation and bootstrap commit retain the durable action lease and compatibility transaction. Token-mint preflights use registration collections.
 - Config tickets and service configuration proxy requests retain their credential checks and existing service access behavior.
-- Webhook event ingestion and delivery use their existing persisted delivery and outbox paths. A webhook test includes the remote receiver's response time.
+- Webhook delivery, diagnostics and tests run on the publisher. Config Manager stores registrations and issues short-lived diagnostic tickets.
 - Health, manifest, schemas, resources, JWKS and framework authentication discovery retain their direct handlers. SSE connection lifetime is measured separately from the time needed to deliver the first configuration.
 
 ## Remaining scale-sensitive operations

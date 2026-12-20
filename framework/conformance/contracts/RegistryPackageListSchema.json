@@ -1246,6 +1246,16 @@
                           "kind": "string"
                         }
                       },
+                      "permissions": {
+                        "kind": "optional",
+                        "inner": {
+                          "kind": "array",
+                          "items": {
+                            "kind": "string",
+                            "minLength": 1
+                          }
+                        }
+                      },
                       "payloadSchema": {
                         "kind": "record",
                         "valueSchema": {

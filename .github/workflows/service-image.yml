@@ -1,0 +1,152 @@
+name: Test and publish one service image
+
+on:
+  workflow_call:
+    inputs:
+      service:
+        type: string
+        required: true
+      source:
+        type: string
+        required: true
+      version:
+        type: string
+        required: true
+      publish:
+        type: boolean
+        default: false
+    secrets:
+      BC_CODE_USER:
+        required: false
+      BC_CODE_PACKAGE_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  image:
+    outputs:
+      artifact: ${{ steps.retain.outputs.artifact-id }}
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 30
+    environment: ${{ inputs.publish && 'production' || 'manager-image-test' }}
+    concurrency:
+      group: forgejo-${{ inputs.service }}-${{ inputs.version }}-${{ inputs.publish }}
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: bash
+        working-directory: deploy/service-images
+    env:
+      SERVICE: ${{ inputs.service }}
+      SOURCE: ${{ inputs.source }}
+      VERSION: ${{ inputs.version }}
+      PUBLISH: ${{ inputs.publish && github.ref == 'refs/heads/master' && github.repository == 'BetterCorp/BetterPortal' && (github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_run') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+
+      - name: Prepare isolated npm lock and verify public tarball provenance
+        run: node prepare.mjs "$RUNNER_TEMP/context"
+
+      - uses: useblacksmith/setup-docker-builder@9657a6e02ca6445e6d6ce5ffaf370f4828dea50d
+        with:
+          cache-key: service-${{ inputs.service }}
+
+      - name: Ensure local PostgreSQL tools are available
+        if: inputs.service == 'config-manager'
+        run: |
+          if ! command -v pg_config >/dev/null || [[ ! -x "$(pg_config --bindir)/initdb" ]]; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends postgresql-16 postgresql-client-16
+          fi
+          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+
+      - name: Build once and test the installed runtime
+        run: |
+          docker buildx build --platform linux/amd64 --provenance=false --sbom=false --load \
+            --build-arg SOURCE --build-arg VERSION -t service-test:local "$RUNNER_TEMP/context"
+          tested=$(docker image inspect service-test:local --format '{{.Id}}')
+          bash smoke.sh "$tested"
+          echo "TESTED=$tested" >> "$GITHUB_ENV"
+          cp "$RUNNER_TEMP/context/package-lock.json" resolved-lock.json
+
+      - name: Prepare anonymous registry verification
+        if: env.PUBLISH == 'true'
+        run: |
+          if ! command -v skopeo >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends skopeo
+          fi
+
+      - name: Login to BetterCorp Forgejo
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
+        with:
+          registry: code.bettercorp.dev
+          username: ${{ secrets.BC_CODE_USER }}
+          password: ${{ secrets.BC_CODE_PACKAGE_TOKEN }}
+
+      - name: Publish the tested bytes and verify anonymous pull
+        if: env.PUBLISH == 'true'
+        run: bash publish.sh
+
+      - name: Keep the resolved lock and publication receipt
+        id: retain
+        if: always() && hashFiles('deploy/service-images/resolved-lock.json') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ inputs.service }}-${{ inputs.version }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            deploy/service-images/resolved-lock.json
+            deploy/service-images/receipt.json
+          if-no-files-found: error
+          retention-days: 90
+
+  association:
+    needs: image
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SERVICE: ${{ inputs.service }}
+      SOURCE: ${{ inputs.source }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify the original receipt and current package association
+        working-directory: deploy/service-images
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ needs.image.outputs.artifact }}
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT" =~ ^[0-9]+$ ]]
+          endpoint="repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT"
+          gh api "$endpoint" | jq -e --arg run "$GITHUB_RUN_ID" '(.workflow_run.id | tostring) == $run and .expired == false'
+          gh api "$endpoint/zip" > "$RUNNER_TEMP/receipt.zip"
+          for file in receipt.json resolved-lock.json; do
+            unzip -p "$RUNNER_TEMP/receipt.zip" "$file" > "$file"
+          done
+          if ! command -v skopeo >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends skopeo
+          fi
+          bash verify-link.sh
+      - name: Keep verified handoff
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-${{ inputs.service }}-${{ inputs.version }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: deploy/service-images/verified-receipt.json
+          if-no-files-found: error
+          retention-days: 90

@@ -242,6 +242,33 @@
                 "kind": "string"
               }
             },
+            "servicePermissions": {
+              "kind": "optional",
+              "inner": {
+                "kind": "array",
+                "items": {
+                  "kind": "object",
+                  "properties": {
+                    "serviceId": {
+                      "kind": "string",
+                      "minLength": 1
+                    },
+                    "permissions": {
+                      "kind": "array",
+                      "items": {
+                        "kind": "string",
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  "required": [
+                    "serviceId",
+                    "permissions"
+                  ],
+                  "unknownKeys": "strip"
+                }
+              }
+            },
             "permissions": {
               "kind": "array",
               "items": {

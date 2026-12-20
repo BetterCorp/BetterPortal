@@ -1,3 +1,5 @@
+import { filterFields } from "../runtime/permissions.js";
+import { servicePermissions } from "../runtime/userChecks.js";
 import * as av from "anyvali";
 import { matchesAppAudience } from "../runtime/auth/appAudience.js";
 import { effectiveRouteAuth, hasRoutePermissions, resolvePermissionServiceId } from "../runtime/auth/routePolicy.js";
@@ -138,7 +140,7 @@ export interface H3RouterObservabilityOptions {
 type RequiredHandlerContext =
   Omit<Partial<RuntimeRouteHandlerContext>, "response" | "file">
   & Pick<RuntimeRouteHandlerContext, "tenant" | "app">;
-type ViewRenderContextSource = Pick<RouteHandlerContext, "tenant" | "app" | "method" | "path" | "params" | "query" | "route">;
+type ViewRenderContextSource = Pick<RouteHandlerContext, "tenant" | "app" | "method" | "path" | "params" | "query" | "route" | "can">;
 
 export interface H3AuthContext {
   /** Concrete owning binding, resolved by the host from trusted scoped configuration. */
@@ -329,6 +331,7 @@ async function resolveRequiredHandlerContext(
 }
 
 export function isBpManagementAuthRoute(route: RegisteredRoute): boolean {
+  if (route.path.startsWith("/.well-known/bp/auth/users/")) return false;
   return Object.values(route.methodRoutes ?? {}).some((operation) => operation?.auth.required) && (
     route.path === "/.well-known/bp"
     || route.path.startsWith("/.well-known/bp/")
@@ -457,6 +460,7 @@ async function prepareSseContext(
     serviceCaller: authResult.serviceCaller,
     callerMode: authResult.callerMode,
     ...extraContext,
+    ...permissionContext(authResolved, owner, authResult.user?.roles),
     serviceId: routerOptions.serviceId,
     route: createRouteResolver(event, registryRoutes, extraContext, dependencyAliases, routerOptions.resolveRouteServiceId?.() ?? routerOptions.serviceId, { path: url.pathname.replace(/\/__sse\/?$/, ""), template: route.path, method: "GET", params, query: queryResult.value as Record<string, unknown> }),
     diagnostic: (diagnostic) => annotateHttpOutcome(event, diagnostic),
@@ -533,6 +537,7 @@ export function createH3Router(
           tenant: context.tenant,
           app: context.app,
           user: context.user,
+          can: context.can,
           serviceCaller: context.serviceCaller,
           callerMode: context.callerMode,
           serviceId: context.serviceId,
@@ -574,7 +579,7 @@ export function createH3Router(
         (async () => {
           try {
             for await (const raw of result) {
-              const data = eventSchema.parse(raw);
+              const data = filterFields(eventSchema, eventSchema.parse(raw), context.can);
               const payload = sseRender && sseRenderContext
                 ? String(sseRender(data, sseRenderContext))
                 : typeof data === "string" ? data : JSON.stringify(data);
@@ -868,6 +873,7 @@ function createViewRenderContext(
 ): ViewRenderContext {
   const routeResolver = viewRouteResolver(input => ctx.route?.(input) ?? null);
   return {
+    ...(ctx.can ? { can: ctx.can } : {}),
     tenant: {
       id: ctx.tenant.id,
       slug: ctx.tenant.slug,
@@ -1375,6 +1381,7 @@ async function handleRouteRequest(
     serviceCaller: authResult.serviceCaller,
     callerMode: authResult.callerMode,
     ...extraContext,
+    ...permissionContext(authResolved, owner, authResult.user?.roles),
     bpHeaders,
     requireElevation: (requirement) => {
       requireElevation(authResult.user, requirement);
@@ -1407,7 +1414,7 @@ async function handleRouteRequest(
       "bp.route.path": route.path,
       "http.request.method": method,
       "bp.route.stream_buffered": true
-    }, () => driveStreamBuffered(handler, ctx)));
+    }, () => driveStreamBuffered(handler, ctx, true)));
   } else {
     rawData = await withCoreFailure(event, "handler.exception", () => withSpan(obs, "bp.route.handler", {
       "bp.route.view_id": route.viewId,
@@ -1418,6 +1425,7 @@ async function handleRouteRequest(
   }
 
   } catch (error) {
+    if (error instanceof PermissionDenied) return jsonResponse({ error: "Permission required" }, 403);
     if (error instanceof ElevationRequired) {
       if (!authResult.user || !authResolved || authResult.callerMode === "service") return jsonResponse({ error: "Authentication required" }, authResult.callerMode === "service" ? 403 : 401);
       return elevationResponse(error.requirement, { tenantId: authResolved.tenantId, appId: authResolved.appId, serviceId: routerOptions.serviceId, operationId: methodRoute.operationId, method });
@@ -1477,7 +1485,7 @@ async function handleRouteRequest(
   }
   let data: unknown;
   try {
-    data = schemas.response.parse(rawData);
+    data = filterFields(schemas.response, schemas.response.parse(rawData), ctx.can);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     return coreJsonResponse(
@@ -1782,6 +1790,17 @@ interface AuthResult {
   code?: string;
   status: number;
   requiredPermissions?: ReadonlyArray<RequiredPermissionDescriptor>;
+}
+
+class PermissionDenied extends Error {}
+
+function permissionContext(auth: H3AuthContext | undefined, owner: string, roles?: string[]) {
+  const granted = new Set(auth && owner && roles
+    ? servicePermissions({ auth: auth.appAuthConfig }, roles, [owner]) : []);
+  return {
+    can: (key: string) => granted.has(key),
+    requirePermission(key: string) { if (!granted.has(key)) throw new PermissionDenied("Permission required"); }
+  };
 }
 
 function requestPermissionOwner(auth: H3AuthContext | undefined, options: H3RouterObservabilityOptions): string {

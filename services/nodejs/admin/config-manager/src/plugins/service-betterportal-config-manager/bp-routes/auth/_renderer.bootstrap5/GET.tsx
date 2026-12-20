@@ -124,6 +124,10 @@ function permsScript(apiBase: string, selectedAppId: string | undefined): HtmlRe
         title.disabled = role.automatic;
         description.value = role.description || "";
         description.disabled = role.automatic;
+        form.querySelectorAll("[data-bp-named-permission]").forEach((box) => {
+          box.checked = (role.servicePermissions ?? []).some((grant) =>
+            grant.serviceId === box.dataset.bpServiceId && grant.permissions.includes(box.dataset.bpNamedPermission));
+        });
         form.querySelectorAll("[data-bp-permission-select]").forEach((select) => {
           const sid = select.dataset.bpServiceId;
           const vid = select.dataset.bpViewId;
@@ -255,7 +259,7 @@ export function render(data: ResponseData): HtmlRenderable {
                               {r.description ? <div class="small text-secondary">{r.description}</div> : null}
                             </td>
                             <td>
-                              <span class="badge text-bg-secondary">{r.permissions.length} explicit</span>
+                              <span class="badge text-bg-secondary">{r.permissions.length + (r.servicePermissions?.length ?? 0)} explicit</span>
                               {derived.length > 0 ? <span class="badge text-bg-info ms-1">{derived.length} derived</span> : null}
                               {derived.map((grant) => (
                                 <div class="small text-secondary mt-1">
@@ -395,6 +399,22 @@ export function render(data: ResponseData): HtmlRenderable {
                 <textarea class="form-control" name="description" rows={2}></textarea>
               </div>
 
+              <h6 class="mt-4 mb-2">Service permissions</h6>
+              <p class="small text-secondary">Webhook access allows subscriptions to events across this app. Additional grants control protected events and fields.</p>
+              <input type="hidden" name="namedGrant" value="" />
+              {data.servicePermissions.map(s => (s.named ?? []).length ? (
+                <fieldset class="mb-3">
+                  <legend class="small fw-semibold">{s.title}</legend>
+                  {s.named.map(permission => (
+                    <label class="form-check">
+                      <input type="checkbox" class="form-check-input" name="namedGrant"
+                        value={JSON.stringify([s.serviceId, permission.id])} data-bp-service-id={s.serviceId}
+                        data-bp-named-permission={permission.id} />
+                      <span class="form-check-label">{permission.title} <code>{permission.id}</code></span>
+                    </label>
+                  ))}
+                </fieldset>
+              ) : null)}
               <h6 class="mt-4 mb-2">Permission grants</h6>
               <p class="small text-secondary">Choose the actions this role grants for each service view.</p>
 

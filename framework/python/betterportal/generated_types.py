@@ -1,4 +1,4 @@
-# Generated from AnyVali documents; do not edit. SHA256: 0cf4dfd69a3eebc0f30fb84aec99e5b7c214e712d99813eaf7fcb5622363e3c1
+# Generated from AnyVali documents; do not edit. SHA256: 19925000ca568dc30713e7f46a601ff9b866b5423eb12c58bbf3ae799519eb77
 from __future__ import annotations
 from typing import Any, Literal, NoReturn, TypeAlias, Union
 from typing_extensions import NotRequired, Required, TypedDict
@@ -150,6 +150,7 @@ AppAuthRole = TypedDict('AppAuthRole', {
     'id': Required['str'],
     'title': Required['str'],
     'description': NotRequired['str'],
+    'servicePermissions': NotRequired['list[AppAuthRoleServicepermissionsItem]'],
     'permissions': Required['list[AppAuthPermissionGrant]'],
 })
 
@@ -157,7 +158,18 @@ AppAuthRoleInput = TypedDict('AppAuthRoleInput', {
     'id': Required['str'],
     'title': Required['str'],
     'description': NotRequired['str'],
+    'servicePermissions': NotRequired['list[AppAuthRoleInputServicepermissionsItem]'],
     'permissions': NotRequired['list[AppAuthPermissionGrantInput]'],
+})
+
+AppAuthRoleInputServicepermissionsItem = TypedDict('AppAuthRoleInputServicepermissionsItem', {
+    'serviceId': Required['str'],
+    'permissions': Required['list[str]'],
+})
+
+AppAuthRoleServicepermissionsItem = TypedDict('AppAuthRoleServicepermissionsItem', {
+    'serviceId': Required['str'],
+    'permissions': Required['list[str]'],
 })
 
 AppAuthViewReference = TypedDict('AppAuthViewReference', {
@@ -278,6 +290,7 @@ BPRouteReferenceInputArgs = TypedDict('BPRouteReferenceInputArgs', {
 })
 
 BetterPortalApp = TypedDict('BetterPortalApp', {
+    'userWebhooksEnabled': NotRequired['bool'],
     'id': Required['str'],
     'tenantId': Required['str'],
     'slug': Required['str'],
@@ -301,6 +314,7 @@ BetterPortalApp = TypedDict('BetterPortalApp', {
 })
 
 BetterPortalAppInput = TypedDict('BetterPortalAppInput', {
+    'userWebhooksEnabled': NotRequired['bool'],
     'id': Required['str'],
     'tenantId': Required['str'],
     'slug': Required['str'],
@@ -1640,6 +1654,7 @@ BetterPortalSlotAssignmentInput = TypedDict('BetterPortalSlotAssignmentInput', {
 })
 
 BetterPortalTenant = TypedDict('BetterPortalTenant', {
+    'webhooksEnabled': NotRequired['bool'],
     'id': Required['str'],
     'slug': Required['str'],
     'title': Required['str'],
@@ -1651,6 +1666,7 @@ BetterPortalTenant = TypedDict('BetterPortalTenant', {
 })
 
 BetterPortalTenantInput = TypedDict('BetterPortalTenantInput', {
+    'webhooksEnabled': NotRequired['bool'],
     'id': Required['str'],
     'slug': Required['str'],
     'title': Required['str'],
@@ -2008,6 +2024,7 @@ ControlPlaneSubmission = TypedDict('ControlPlaneSubmission', {
     'apiContracts': Required['list[ApiContractDescriptor]'],
     'developerResources': Required['list[DeveloperResource]'],
     'configSchemas': Required['list[ConfigSchemaDescriptor]'],
+    'permissions': NotRequired['list[ViewPermissionDefinition]'],
     'webhooks': Required['list[WebhookEventDescriptor]'],
     'shell': NotRequired['ShellManifest'],
     'viewIndex': Required['dict[str, ControlPlaneSubmissionViewindexItem]'],
@@ -2024,6 +2041,7 @@ ControlPlaneSubmissionInput = TypedDict('ControlPlaneSubmissionInput', {
     'apiContracts': NotRequired['list[ApiContractDescriptorInput]'],
     'developerResources': NotRequired['list[DeveloperResourceInput]'],
     'configSchemas': NotRequired['list[ConfigSchemaDescriptorInput]'],
+    'permissions': NotRequired['list[ViewPermissionDefinitionInput]'],
     'webhooks': NotRequired['list[WebhookEventDescriptorInput]'],
     'shell': NotRequired['ShellManifestInput'],
     'viewIndex': NotRequired['dict[str, ControlPlaneSubmissionInputViewindexItem]'],
@@ -3040,6 +3058,7 @@ RsaPublicJwkInput = TypedDict('RsaPublicJwkInput', {
 })
 
 ScopedApp = TypedDict('ScopedApp', {
+    'userWebhooksEnabled': NotRequired['bool'],
     'id': Required['str'],
     'tenantId': Required['str'],
     'slug': Required['str'],
@@ -3096,6 +3115,7 @@ ScopedAppAuthRolesItem = TypedDict('ScopedAppAuthRolesItem', {
     'id': Required['str'],
     'title': Required['str'],
     'description': NotRequired['str'],
+    'servicePermissions': NotRequired['list[AppAuthRoleServicepermissionsItem]'],
     'permissions': Required['list[AppAuthPermissionGrant]'],
 })
 
@@ -3114,6 +3134,7 @@ ScopedAppFragmentsItemItemResolvedpolicy = TypedDict('ScopedAppFragmentsItemItem
 })
 
 ScopedAppInput = TypedDict('ScopedAppInput', {
+    'userWebhooksEnabled': NotRequired['bool'],
     'id': Required['str'],
     'tenantId': Required['str'],
     'slug': Required['str'],
@@ -3170,6 +3191,7 @@ ScopedAppInputAuthRolesItem = TypedDict('ScopedAppInputAuthRolesItem', {
     'id': Required['str'],
     'title': Required['str'],
     'description': NotRequired['str'],
+    'servicePermissions': NotRequired['list[AppAuthRoleInputServicepermissionsItem]'],
     'permissions': NotRequired['list[AppAuthPermissionGrantInput]'],
 })
 
@@ -4370,6 +4392,7 @@ ScopedAppThemeconfigLight = TypedDict('ScopedAppThemeconfigLight', {
 })
 
 ScopedServiceConfig = TypedDict('ScopedServiceConfig', {
+    'webhookTargets': NotRequired['list[WebhookTarget]'],
     'serviceIdentity': NotRequired['ScopedServiceConfigServiceidentity'],
     'm2m': NotRequired['ScopedServiceConfigM2m'],
     'previewConfig': NotRequired['ScopedServiceConfigPreviewconfig'],
@@ -4398,6 +4421,7 @@ ScopedServiceConfigConfigmanagementContext = TypedDict('ScopedServiceConfigConfi
 })
 
 ScopedServiceConfigConfigmanagementContextTenant = TypedDict('ScopedServiceConfigConfigmanagementContextTenant', {
+    'webhooksEnabled': NotRequired['bool'],
     'id': Required['str'],
     'slug': Required['str'],
     'title': Required['str'],
@@ -4446,6 +4470,7 @@ ScopedServiceConfigConfigmanagementContextTenantServicesItemAuthprovider = Typed
 })
 
 ScopedServiceConfigInput = TypedDict('ScopedServiceConfigInput', {
+    'webhookTargets': NotRequired['list[WebhookTargetInput]'],
     'serviceIdentity': NotRequired['ScopedServiceConfigInputServiceidentity'],
     'm2m': NotRequired['ScopedServiceConfigInputM2m'],
     'previewConfig': NotRequired['ScopedServiceConfigInputPreviewconfig'],
@@ -4474,6 +4499,7 @@ ScopedServiceConfigInputConfigmanagementContext = TypedDict('ScopedServiceConfig
 })
 
 ScopedServiceConfigInputConfigmanagementContextTenant = TypedDict('ScopedServiceConfigInputConfigmanagementContextTenant', {
+    'webhooksEnabled': NotRequired['bool'],
     'id': Required['str'],
     'slug': Required['str'],
     'title': Required['str'],
@@ -4576,6 +4602,7 @@ ScopedServiceConfigServiceidentity = TypedDict('ScopedServiceConfigServiceidenti
 })
 
 ScopedTenant = TypedDict('ScopedTenant', {
+    'webhooksEnabled': NotRequired['bool'],
     'id': Required['str'],
     'slug': Required['str'],
     'title': Required['str'],
@@ -4587,6 +4614,7 @@ ScopedTenant = TypedDict('ScopedTenant', {
 })
 
 ScopedTenantInput = TypedDict('ScopedTenantInput', {
+    'webhooksEnabled': NotRequired['bool'],
     'id': Required['str'],
     'slug': Required['str'],
     'title': Required['str'],
@@ -4673,9 +4701,9 @@ ServiceCatalogEntryInput = TypedDict('ServiceCatalogEntryInput', {
     'hostedByBetterPortal': NotRequired['bool'],
 })
 
-ServiceConfigAction: TypeAlias = "Literal['schema.read', 'config.read', 'config.write']"
+ServiceConfigAction: TypeAlias = "Literal['schema.read', 'config.read', 'config.write', 'webhook.read', 'webhook.test']"
 
-ServiceConfigActionInput: TypeAlias = "Literal['schema.read', 'config.read', 'config.write']"
+ServiceConfigActionInput: TypeAlias = "Literal['schema.read', 'config.read', 'config.write', 'webhook.read', 'webhook.test']"
 
 ServiceConfigManagementMode: TypeAlias = "Literal['static', 'bp-managed', 'hybrid']"
 
@@ -4864,6 +4892,7 @@ ServiceManifestCacheEntry = TypedDict('ServiceManifestCacheEntry', {
     'apiContracts': Required['list[ApiContractDescriptor]'],
     'developerResources': Required['list[DeveloperResource]'],
     'configSchemas': Required['list[ConfigSchemaDescriptor]'],
+    'permissions': NotRequired['list[ViewPermissionDefinition]'],
     'webhooks': Required['list[WebhookEventDescriptor]'],
     'shell': NotRequired['ShellManifest'],
     'viewIndex': Required['dict[str, ServiceManifestCacheEntryViewindexItem]'],
@@ -4880,6 +4909,7 @@ ServiceManifestCacheEntryInput = TypedDict('ServiceManifestCacheEntryInput', {
     'apiContracts': NotRequired['list[ApiContractDescriptorInput]'],
     'developerResources': NotRequired['list[DeveloperResourceInput]'],
     'configSchemas': NotRequired['list[ConfigSchemaDescriptorInput]'],
+    'permissions': NotRequired['list[ViewPermissionDefinitionInput]'],
     'webhooks': NotRequired['list[WebhookEventDescriptorInput]'],
     'shell': NotRequired['ShellManifestInput'],
     'viewIndex': NotRequired['dict[str, ServiceManifestCacheEntryInputViewindexItem]'],
@@ -5549,6 +5579,7 @@ WebhookEventDescriptor = TypedDict('WebhookEventDescriptor', {
     'id': Required['str'],
     'title': Required['str'],
     'description': NotRequired['str'],
+    'permissions': NotRequired['list[str]'],
     'payloadSchema': Required['JsonObject'],
 })
 
@@ -5556,10 +5587,16 @@ WebhookEventDescriptorInput = TypedDict('WebhookEventDescriptorInput', {
     'id': Required['str'],
     'title': Required['str'],
     'description': NotRequired['str'],
+    'permissions': NotRequired['list[str]'],
     'payloadSchema': Required['JsonObjectInput'],
 })
 
 WebhookTarget = TypedDict('WebhookTarget', {
+    'ownerId': NotRequired['str'],
+    'ownerAuthServiceId': NotRequired['str'],
+    'permissions': NotRequired['list[str]'],
+    'revision': NotRequired['str'],
+    'disabledReason': NotRequired['str'],
     'id': Required['str'],
     'tenantId': Required['str'],
     'appId': NotRequired['str'],
@@ -5573,6 +5610,11 @@ WebhookTarget = TypedDict('WebhookTarget', {
 })
 
 WebhookTargetInput = TypedDict('WebhookTargetInput', {
+    'ownerId': NotRequired['str'],
+    'ownerAuthServiceId': NotRequired['str'],
+    'permissions': NotRequired['list[str]'],
+    'revision': NotRequired['str'],
+    'disabledReason': NotRequired['str'],
     'id': Required['str'],
     'tenantId': Required['str'],
     'appId': NotRequired['str'],

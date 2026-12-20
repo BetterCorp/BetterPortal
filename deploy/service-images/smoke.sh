@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Exercise the shipped entrypoint without credentials, deployment data or external network access.
+set -euo pipefail
+image=${1:?expected tested image ID}
+identity=$(node --input-type=module -e 'import {image} from "./catalog.mjs";console.log(JSON.stringify(image(process.env.SERVICE)))')
+docker image inspect "$image" --format '{{json .Config.Labels}}' |
+  jq -e --arg sha "$SOURCE" --arg version "$VERSION" '
+    .["org.opencontainers.image.source"] == "https://code.bettercorp.dev/BetterCorp/BetterPortal" and
+    .["org.opencontainers.image.revision"] == $sha and .["org.opencontainers.image.version"] == $version'
+network="bp-image-test-$(openssl rand -hex 8)"
+db_mount=()
+app="$network-service"
+work=$(mktemp -d)
+docker network create --internal "$network" >/dev/null
+cleanup() {
+  docker rm -fv "$app" >/dev/null 2>&1 || true
+  docker network rm "$network" >/dev/null
+  if [[ -f "$work/db/postmaster.pid" ]]; then pg_ctl -D "$work/db" -m fast -w stop; fi
+  rm -rf "$work"
+}
+trap cleanup EXIT
+if [[ "$SERVICE" == config-manager ]]; then
+  # Use an isolated Unix socket on the runner. No public database port or additional image.
+  if ! command -v pg_ctl >/dev/null; then
+    pg_bin=$(pg_config --bindir)
+    export PATH="$pg_bin:$PATH"
+  fi
+  mkdir -m 755 "$work/socket"
+  initdb -D "$work/db" -U postgres --auth-local=trust --auth-host=reject >/dev/null
+  pg_ctl -D "$work/db" -l "$work/pg.log" -o "-c listen_addresses='' -k $work/socket" -w start
+  db_mount=(--mount "type=bind,src=$work/socket,dst=/dbsock,readonly")
+fi
+node - "$identity" > "$work/sec-config.yaml" <<'JS'
+const {name, plugin, pkg} = JSON.parse(process.argv[2]);
+const serviceConfig = {
+  'config-manager': {cpIssuer:'http://127.0.0.1:80', cpKeyStorePath:'/data/keys.json',
+    storage:{backend:'postgres', connectionString:'postgresql://postgres@localhost:5432/postgres?host=%2Fdbsock'}},
+  'auth-default': {userStorePath:'/data/users.json'},
+  'auth-authress-io': {groupCachePath:'/data/groups.json'},
+  'auth-workos': {workosStatePath:'/data/workos.json'}
+};
+const config = {host:'127.0.0.1', port:80, betterportal:{bootstrapStatePath:'/data/bootstrap/state.enc'}, ...serviceConfig[name]};
+if (name.startsWith('auth-')) Object.assign(config, {issuer:'http://127.0.0.1', keyStorePath:'/data/keys.json'});
+console.log(JSON.stringify({default:{
+  observable:{'observable-default':{plugin:'observable-default',enabled:true,config:{}}},
+  events:{'events-default':{plugin:'events-default',enabled:true}},
+  services:{[plugin]:{plugin,package:pkg,enabled:true,config}}
+}}));
+JS
+chmod 644 "$work/sec-config.yaml"
+docker create "${db_mount[@]}" --name "$app" --network "$network" --log-driver none \
+  --tmpfs /data:rw,noexec,nosuid,uid=1000,gid=1000,mode=0700 "$image" >/dev/null
+docker cp "$work/sec-config.yaml" "$app:/home/bsb/sec-config.yaml"
+docker start "$app" >/dev/null
+docker exec -i "$app" node --input-type=module - "$identity" "$VERSION" <<'JS'
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { setTimeout as sleep } from 'node:timers/promises';
+const {name, pkg, id, plugin} = JSON.parse(process.argv[2]);
+const version = process.argv[3];
+const expected = JSON.parse(readFileSync('package.json')).dependencies;
+for (const dep of ['@betterportal/framework', '@betterportal/plugin-bsb', pkg]) expected[dep] = version;
+if (name === 'bootstrap1' || name === 'embedded') expected['@betterportal/theme-runtime'] = version;
+for (const [dep, wanted] of Object.entries(expected)) {
+  assert.equal(JSON.parse(readFileSync('node_modules/' + dep + '/package.json')).version, wanted, dep);
+}
+assert(JSON.parse(readFileSync('node_modules/' + pkg + '/bsb-plugin.json')).nodejs.some(p => p.id === plugin));
+if (name === 'docs-site') assert(readdirSync('docs/getting-started').some(f => f.endsWith('.md')));
+const get = async key => {
+  const res = await fetch('http://127.0.0.1/.well-known/bp/' + key, {signal: AbortSignal.timeout(3000), redirect:'error'});
+  assert.equal(res.status, 200);
+  return res.json();
+};
+let consecutive = 0;
+for (let i = 0; i < 45 && consecutive < 3; i++) {
+  await sleep(1000);
+  const ok = await get('health').then(data => data.ok === true, () => false);
+  consecutive = ok ? consecutive + 1 : 0;
+}
+assert.equal(consecutive, 3);
+const manifest = await get('manifest');
+assert.equal(manifest.pluginId, id);
+assert.equal(manifest.version, version);
+console.log(id, version, 'healthy');
+JS
+if [[ "$SERVICE" == config-manager ]]; then
+  psql -h "$work/socket" -U postgres -Atc 'SELECT count(*) FROM bp_platform_config_migrations' | grep -Ex '[1-9][0-9]*'
+fi
+docker exec "$app" npm ls --all >/dev/null
