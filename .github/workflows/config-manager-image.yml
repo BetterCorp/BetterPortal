@@ -11,7 +11,7 @@ on:
       publish:
         type: boolean
         default: false
-        description: Publish the tested image to the approved private Forgejo package
+        description: Publish publicly to code.bettercorp.dev/bettercorp/betterportal-config-manager
 
 permissions:
   contents: read
@@ -55,17 +55,13 @@ jobs:
           bash smoke.sh "$tested" "$RUNNER_TEMP/services.json"
           echo "TESTED=$tested" >> "$GITHUB_ENV"
 
-      - name: Require an existing private package before publication
+      - name: Prepare anonymous registry verification
         if: env.PUBLISH == 'true'
-        env:
-          PROBE: ${{ vars.CONFIG_MANAGER_PRIVATE_PROBE }}
         run: |
           if ! command -v skopeo >/dev/null; then
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends skopeo
           fi
-          bash private.sh "$PROBE"
-          echo "PROBE=$PROBE" >> "$GITHUB_ENV"
 
       - name: Login to BetterCorp Forgejo
         if: env.PUBLISH == 'true'
@@ -80,7 +76,7 @@ jobs:
         run: bash publish.sh
 
       - name: Retain the verified digest handoff
-        if: env.PUBLISH == 'true'
+        if: always() && env.PUBLISH == 'true' && hashFiles('deploy/config-manager-image/receipt.json') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: manager-11.0.25-${{ github.run_id }}-${{ github.run_attempt }}

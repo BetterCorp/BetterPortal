@@ -1,5 +1,5 @@
 FROM code.bettercorp.dev/bettercorp/service-base@sha256:eeb2f5d15c389557fc71554a8ea8400999a43e4575e0e4ce2b5db29cf333211a
-LABEL org.opencontainers.image.source="https://github.com/BetterCorp/BetterPortal" \
+LABEL org.opencontainers.image.source="https://code.bettercorp.dev/BetterCorp/BetterPortal" \
       org.opencontainers.image.revision="8cf001cb4dd1a77489b0de067574df460fc4c682" \
       org.opencontainers.image.version="11.0.25"
 WORKDIR /home/bsb

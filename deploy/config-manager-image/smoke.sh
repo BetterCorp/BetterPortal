@@ -3,6 +3,10 @@
 set -euo pipefail
 image=${1:?expected tested image ID}
 inventory=${2:?expected signed service inventory}
+docker image inspect "$image" --format '{{json .Config.Labels}}' |
+  jq -e --arg sha "${SOURCE:?missing verified release SHA}" '
+    .["org.opencontainers.image.source"] == "https://code.bettercorp.dev/BetterCorp/BetterPortal" and
+    .["org.opencontainers.image.revision"] == $sha and .["org.opencontainers.image.version"] == "11.0.25"'
 network="bp-manager-test-$(openssl rand -hex 8)"
 db="$network-pg"
 app="$network-service"

@@ -6,9 +6,9 @@ PRs and manual runs with **Publish** off test the shipped entrypoint on an isola
 
 ## Publication
 
-1. Have the registry owner confirm a private, retained Forgejo package at `code.bettercorp.dev/bettercorp/betterportal-config-manager` and grant its publisher write access. Set the production variable `CONFIG_MANAGER_PRIVATE_PROBE` to an existing non-sensitive probe image in that package by full `@sha256` reference. This bootstrapping step must be completed separately. A probe does not establish rollback availability.
-2. Run **Config Manager 11.0.25 image** on master with **Publish** enabled through production review. The workflow checks anonymous denial and authenticated visibility, then pushes the tested image under a unique retention tag and verifies the registry manifest and pull by digest.
-3. Retain the tag in Forgejo. Download `receipt.json` from the run within 90 days. The artifact records the digest and test evidence. Registry retention and worker access must be verified separately.
+1. After approval, run **Config Manager 11.0.25 image** on master with **Publish** enabled. This publishes publicly to `code.bettercorp.dev/bettercorp/betterportal-config-manager` using the existing Forgejo publisher. No deployment credentials are required. The workflow retains a unique tag, verifies the digest and downloads all image layers anonymously into an empty directory.
+2. On first creation, [Forgejo 15](https://forgejo.org/docs/v15.0/user/packages/container/) uses the OCI source label to link [BetterCorp/BetterPortal](https://code.bettercorp.dev/BetterCorp/BetterPortal). CI checks the published package version’s repository association. If the check fails after upload, inspect the existing package and use **Settings → Link Repository → BetterCorp/BetterPortal** if needed. Confirm the same tag appears under the mirror’s Packages tab and verify the version API’s repository field before handoff. Publishing another tag does not retry automatic linking.
+3. Keep the tag in Forgejo and confirm retention with the package owner. Download `receipt.json` within 90 days. A receipt with `repositoryLinked: false` records the verified image while the link still needs confirmation. Registry retention and worker access must be verified separately.
 
 ## Handoff
 
