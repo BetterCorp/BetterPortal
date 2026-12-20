@@ -27,4 +27,11 @@ The source gate verifies the annotated tag, tested master commit, npm release an
 
 The publisher refuses existing version tags. It downloads the manifest and all layers anonymously by digest and verifies the config against the tested bytes. Keep each version in Forgejo. GitHub retains the resolved lock and publication receipt for 90 days. The receipt contains the release and workflow commits, full digest reference, platform and config digests, lock hash and association status.
 
-If a push succeeds but the job fails, inspect the existing version before retrying. Never replace a published tag. [Forgejo 15](https://forgejo.org/docs/v15.0/user/packages/container/) tries repository linking only on first creation. The separate read-only association job checks the original receipt, run, lock, tag and digests before emitting `verified-receipt.json`. If linking fails, use package **Settings → Link Repository → BetterCorp/BetterPortal** and confirm the same version under the mirror’s Packages tab. Choose **Re-run failed jobs** on the original run. The successful push stays complete while the association check runs again against the retained artifact. A new dispatch will refuse the existing version. Verify worker pull access and continuity separately before any approved rollout.
+### Recovery after a push
+
+Never replace a published tag. Check the original run before taking action.
+
+- **Image job failed or the receipt is missing.** Stop and inspect the existing version, digest and run logs. For example, anonymous readback can fail after upload but before `receipt.json` is written. Without a retained receipt, the association job cannot verify the image. Escalate for independent verification. Do not retry publication or deploy this version.
+- **Image job succeeded, its receipt and lock are retained, and only the association job failed.** Check the association error. [Forgejo 15](https://forgejo.org/docs/v15.0/user/packages/container/) tries repository linking only on first creation. For a missed link, use package **Settings → Link Repository → BetterCorp/BetterPortal** and confirm the same version under the mirror’s Packages tab. Choose **Re-run failed jobs** on the original run. The read-only job verifies the original run, receipt, lock, tag, digests and association before writing `verified-receipt.json`. If any digest or provenance differs, stop for investigation.
+
+Verify worker pull access and continuity separately before any approved rollout.
