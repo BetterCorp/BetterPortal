@@ -131,7 +131,8 @@ export interface H3RouterObservabilityOptions {
   resolveAuth?: (event: BetterPortalEvent, route: RegisteredRoute) => Promise<H3AuthContext | undefined> | H3AuthContext | undefined;
   /**
    * Validate that the resolved (tenantId, appId) is allowed to use this service.
-   * Returning `{ allowed: false }` emits 426 Upgrade Required with optional upgradeUrl.
+   * Returning `{ allowed: false }` emits 426 Upgrade Required with optional public upgradeUrl.
+   * The validation reason is private and must never reach callers or views.
    * Called for every request after tenant/app context is resolved.
    */
   validateTenantApp?: (tenantId: string, appId: string) => Promise<import("../contracts/auth.js").TenantAppValidation> | import("../contracts/auth.js").TenantAppValidation;
@@ -385,6 +386,8 @@ function rendererFromEvent(event: BetterPortalEvent): string | undefined {
   return (event as unknown as { __bpApp?: { shell?: { renderer?: string } } }).__bpApp?.shell?.renderer;
 }
 
+const tenantUnavailable = "Service unavailable for this app";
+
 async function prepareSseContext(
   registryRoutes: ReadonlyArray<RegisteredRoute>,
   dependencyAliases: Readonly<Record<string, string>>,
@@ -443,10 +446,10 @@ async function prepareSseContext(
     try {
       validation = await routerOptions.validateTenantApp(tenantApp.tenantId, tenantApp.appId);
     } catch {
-      validation = { allowed: false, reason: "Tenant-app validation error" };
+      validation = { allowed: false };
     }
     if (!validation.allowed) {
-      return coreJsonResponse({ error: validation.reason ?? "Service unavailable for this app" }, 426, "tenant_app.not_allowed", validation.reason ?? "Service unavailable for this app");
+      return coreJsonResponse({ error: tenantUnavailable }, 426, "tenant_app.not_allowed", tenantUnavailable);
     }
   }
 
@@ -1350,20 +1353,12 @@ async function handleRouteRequest(
     try {
       const validation = await routerOptions.validateTenantApp(tenantApp.tenantId, tenantApp.appId);
       if (!validation.allowed) {
-        obs?.logger.warn("Tenant-app validation rejected: tenant={tenantId} app={appId} reason={reason}", {
-          tenantId: tenantApp.tenantId,
-          appId: tenantApp.appId,
-          reason: validation.reason ?? "(unspecified)"
-        });
+        obs?.logger.warn("Tenant-app validation rejected");
         return renderUpgradeRequired(route, event, method, validation, earlyRenderContext(426));
       }
-    } catch (err) {
-      obs?.logger.warn("validateTenantApp threw: {msg}", { msg: (err as Error).message });
-      // Fail-open: validation error treated as block.
-      return renderUpgradeRequired(route, event, method, {
-        allowed: false,
-        reason: "Tenant-app validation error"
-      }, earlyRenderContext(426));
+    } catch {
+      obs?.logger.warn("Tenant-app validation failed");
+      return renderUpgradeRequired(route, event, method, { allowed: false }, earlyRenderContext(426));
     }
   }
 
@@ -2214,13 +2209,13 @@ function renderUpgradeRequired(
       try {
         const html = statusRenderer.render({
           status,
-          reason: validation.reason,
+          reason: tenantUnavailable,
           upgradeUrl: validation.upgradeUrl
         }, context);
         return coreResponse(
           htmlResponse(toHtmlString(html), status, htmlContentType("status", chrome)),
           "route.tenant_app_unavailable",
-          validation.reason ?? "Tenant/app is not available for this service"
+          tenantUnavailable
         );
       } catch {
         // fall through to JSON
@@ -2231,9 +2226,9 @@ function renderUpgradeRequired(
   return coreJsonResponse({
     status,
     error: "Upgrade Required",
-    reason: validation.reason,
+    reason: tenantUnavailable,
     upgradeUrl: validation.upgradeUrl
-  } as unknown as JsonValue, status, "route.tenant_app_unavailable", validation.reason ?? "Upgrade required", undefined, extraHeaders);
+  } as unknown as JsonValue, status, "route.tenant_app_unavailable", tenantUnavailable, undefined, extraHeaders);
 }
 
 function applyBpHeadersToEvent(
