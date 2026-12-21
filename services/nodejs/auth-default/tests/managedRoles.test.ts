@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { uuidv7 } from "@betterportal/framework";
 import { IdentityService, SecretCipher, type IdentityPolicy } from "../src/identity.js";
-import { JsonAuthStorage } from "../src/storage.js";
+import { Pool } from "pg";
+import { JsonAuthStorage, PostgresAuthStorage, type AuthStorage } from "../src/storage.js";
 import { listManaged, managedScope, replaceManaged } from "../src/managedRoles.js";
 import { ManagedRoleGrant } from "../src/managedRoleConfig.js";
 import * as read from "../src/plugins/service-betterportal-auth-default/bp-routes/managed-roles/GET.js";
@@ -81,35 +82,66 @@ for (const isolation of ["app", "tenant"] as const) test("scoped direct roles, s
   });
 });
 
-test("sparse scans advance privately and only across committed assignments in the granted app", async t => {
-  const dir = mkdtempSync(join(tmpdir(), "bp-role-page-"));
-  const storage = new JsonAuthStorage(join(dir, "users.json"));
-  t.after(async () => { await storage.close(); rmSync(dir, { recursive: true }); });
+async function checkSparsePages(storage: AuthStorage) {
   const identity = new IdentityService(storage, new SecretCipher(Buffer.alloc(32, 7)));
   const other = { ...scope, appId: uuidv7() };
-  const match = { id: "z", roles: ["regional-clerk", "reader"], initialized: true };
+  const ids = Array.from({ length: 105 }, (_, index) => String(index).padStart(3, "0"));
+  const managed = ["regional-clerk", "reader"];
   await storage.transaction(scope, async tx => {
-    await tx.put("roles", other, { ...match, id: "a" });
-    await tx.put("roles", scope, match);
-    for (let i = 99; i >= 0; i--) {
-      await tx.put("roles", scope, { id: String(i).padStart(3, "0"), initialized: i !== 0,
-        roles: i === 0 ? match.roles : i === 1 ? ["*", ...match.roles] : ["reader"] });
+    await tx.put("roles", other, { id: "000-other", roles: managed, initialized: true });
+    for (let i = ids.length - 1; i >= 0; i--) {
+      const roles = i === 0 || i >= 100 ? managed : i === 1 ? ["*", ...managed] : ["reader"];
+      await tx.put("roles", scope, { id: ids[i], initialized: i !== 0, roles });
     }
   });
   await assert.rejects(storage.transaction(scope, async tx => {
-    await tx.remove("roles", match.id, scope);
+    await tx.remove("roles", ids[100], scope);
     throw new Error("rollback");
   }), /rollback/);
+  // Both stores return 100 candidates plus one lookahead, in keyset order.
+  assert.deepEqual((await storage.assignmentPage(scope)).map(row => row.id), ids.slice(0, 101));
+  assert.deepEqual((await storage.assignmentPage(scope, ids[99])).map(row => row.id), ids.slice(100));
   const first = await listManaged(identity, access);
   assert.deepEqual(first.rows, []);
-  assert(first.next && first.next !== "099");
-  const otherGrant = { ...grant, ...other };
-  const otherAccess = managedScope({ ...ctx, app: { ...ctx.app, id: other.appId }, serviceCaller: { ...ctx.serviceCaller, ...other } },
-    [otherGrant], false, grant.prefix);
-  await assert.rejects(listManaged(identity, otherAccess, first.next), /Invalid assignment cursor/);
+  assert(first.next && first.next !== ids[99]);
+  for (const target of [other, { ...scope, tenantId: uuidv7() }]) {
+    const otherAccess = managedScope({ ...ctx, tenant: { ...ctx.tenant, id: target.tenantId },
+      app: { ...ctx.app, id: target.appId, tenantId: target.tenantId }, serviceCaller: { ...ctx.serviceCaller, ...target } },
+      [{ ...grant, ...target }], false, grant.prefix);
+    await assert.rejects(listManaged(identity, otherAccess, first.next), /Invalid assignment cursor/);
+  }
   assert.deepEqual(await listManaged(identity, access, first.next), {
-    rows: [{ subject: "z", roles: ["regional-clerk"] }], next: null
+    rows: ids.slice(100).map(subject => ({ subject, roles: ["regional-clerk"] })), next: null
   });
-  await storage.transaction(scope, tx => tx.remove("roles", match.id, scope));
+  await storage.transaction(scope, async tx => {
+    for (const id of ids.slice(100)) await tx.remove("roles", id, scope);
+  });
   assert.deepEqual(await listManaged(identity, access), { rows: [], next: null });
+}
+
+test("JSON sparse scans advance privately and only across committed assignments in the granted app", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "bp-role-page-"));
+  const storage = new JsonAuthStorage(join(dir, "users.json"));
+  t.after(async () => { await storage.close(); rmSync(dir, { recursive: true }); });
+  await checkSparsePages(storage);
+});
+
+const connectionString = process.env.BP_AUTH_TEST_POSTGRES;
+test("PostgreSQL sparse scans preserve order and isolate app, tenant and installation", { skip: !connectionString }, async t => {
+  const storage = new PostgresAuthStorage(connectionString!, uuidv7());
+  const other = new PostgresAuthStorage(connectionString!, uuidv7());
+  t.after(async () => {
+    await Promise.all([storage.close(), other.close()]);
+    const pool = new Pool({ connectionString });
+    try {
+      await pool.query("DELETE FROM bp_auth_records WHERE installation IN ($1, $2)", [storage.installationId, other.installationId]);
+    } finally { await pool.end(); }
+  });
+  await storage.initialize();
+  await other.initialize();
+  const anotherTenant = { ...scope, tenantId: uuidv7() };
+  const unrelated = { id: "000-unrelated", roles: ["regional-clerk"], initialized: true };
+  await storage.transaction(anotherTenant, tx => tx.put("roles", anotherTenant, unrelated));
+  await other.transaction(scope, tx => tx.put("roles", scope, unrelated));
+  await checkSparsePages(storage);
 });
