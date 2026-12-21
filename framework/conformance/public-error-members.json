@@ -1,0 +1,37 @@
+[
+  {
+    "name": "root",
+    "raw": "{\"error\":\"Choose another name.\",\"error\":\"Choose another name.\",\"publicError\":{\"code\":\"profile.name_taken\",\"message\":\"Choose another name.\"}}",
+    "approved": false
+  },
+  {
+    "name": "escaped-root",
+    "raw": "{\"err\\u006fr\":\"Choose another name.\",\"error\":\"Choose another name.\",\"publicError\":{\"code\":\"profile.name_taken\",\"message\":\"Choose another name.\"}}",
+    "approved": false
+  },
+  {
+    "name": "nested-message",
+    "raw": "{\"error\":\"Choose another name.\",\"publicError\":{\"code\":\"profile.name_taken\",\"message\":\"Choose another name.\",\"\\u006dessage\":\"Choose another name.\"}}",
+    "approved": false
+  },
+  {
+    "name": "nested",
+    "raw": "{\"details\":{\"v\":1,\"v\":2},\"error\":\"Choose another name.\",\"publicError\":{\"code\":\"profile.name_taken\",\"message\":\"Choose another name.\"}}",
+    "approved": false
+  },
+  {
+    "name": "array",
+    "raw": "{\"details\":[{\"a/b\":0,\"a\\/b\":1}],\"error\":\"Choose another name.\",\"publicError\":{\"code\":\"profile.name_taken\",\"message\":\"Choose another name.\"}}",
+    "approved": false
+  },
+  {
+    "name": "escaped-unicode",
+    "raw": "{\"details\":{\"🌍\":1,\"\\ud83c\\udf0d\":2},\"error\":\"Choose another name.\",\"publicError\":{\"code\":\"profile.name_taken\",\"message\":\"Choose another name.\"}}",
+    "approved": false
+  },
+  {
+    "name": "separate-objects",
+    "raw": "{\"details\":[{\"error\":\"{ \\\"error\\\": 0 }\"},{\"error\":true}],\"Error\":0,\"error\":\"Choose another name.\",\"publicError\":{\"code\":\"profile.name_taken\",\"message\":\"Choose another name.\"}}",
+    "approved": true
+  }
+]

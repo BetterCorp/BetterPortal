@@ -467,6 +467,10 @@ test("generated ordinary clients preserve only bounded explicit public errors", 
   };
   const json = (value: unknown) => Response.json(value, { status: 409 });
   await check(json(body), true);
+  const fixtures = new URL("../../conformance/public-error-members.json", import.meta.url);
+  for (const { raw, approved } of JSON.parse(readFileSync(fixtures, "utf8"))) {
+    await check(new Response(raw, { status: 409, headers: { "content-type": "application/json" } }), approved);
+  }
   // A complete-looking prefix is not an approved response until EOF.
   let cancelled = false;
   const stalled = new ReadableStream<Uint8Array>({

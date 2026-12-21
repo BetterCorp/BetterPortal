@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from copy import deepcopy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+from pathlib import Path
 import gzip
 import threading
 from urllib.parse import urlsplit
@@ -119,6 +120,14 @@ def run_clients(urls, labels, *, public_errors_only=False):
                  reply={"status": 409, "body": approved}, expected=409, count=1,
                  validate=lambda values: expect(values[0], {"status": 409, "error": approved["error"],
                      "code": "profile.name_taken", "publicMessage": approved["error"]}))
+            member_cases = Path(__file__).with_name("public-error-members.json")
+            for fixture in json.loads(member_cases.read_text(encoding="utf-8")):
+                expected_error = (approved["error"], "profile.name_taken", approved["error"]) if fixture["approved"] else (
+                    "Dependency returned an unsuccessful status", None, None)
+                case("public-members-" + fixture["name"], expected=409, count=1,
+                     reply={"status": 409, "raw": fixture["raw"].encode("utf-8")},
+                     validate=lambda values, expected=expected_error: expect(
+                         (values[0]["error"], values[0].get("code"), values[0].get("publicMessage")), expected))
             def public_body(message):
                 return {"error": message, "publicError": {"code": "profile.invalid", "message": message}}
             visible = "\ufeff Keep this text. \ufeff"
