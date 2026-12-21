@@ -1,3 +1,4 @@
+import { ManagedRoleGrant } from "../../managedRoleConfig.js";
 import type { AuthUserLookup, UserScope } from "@betterportal/framework";
 import {
   type BSBServiceConstructor,
@@ -40,6 +41,7 @@ import { AuthConfigSchemas } from "../../config.js";
 import { parseSocialConnections } from "../../social.js";
 
 const PluginConfigSchema = av.object({
+  managedRoleGrants: av.array(ManagedRoleGrant).default([]),
   host: av.string().minLength(1).default("0.0.0.0"),
   port: av.int().min(1).default(80),
   issuer: av.string().minLength(1),
@@ -189,6 +191,8 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
       kid: this.keyPair.kid
     });
   }
+
+  get managedRoleGrants() { return this.config.managedRoleGrants; }
 
   get runtime(): AuthRuntime {
     return {
@@ -362,6 +366,6 @@ export interface AuthRuntime {
   readonly refreshTokenSeconds: number;
 }
 
-export type PluginFeature = Pick<Plugin, "runtime" | "lookupUsers" | "searchUsers">;
+export type PluginFeature = Pick<Plugin, "runtime" | "managedRoleGrants" | "lookupUsers" | "searchUsers">;
 
 export { Config, EventSchemas };
