@@ -281,6 +281,87 @@ test("HTML renderers receive limited tenant and app presentation context", async
   });
 });
 
+test("tenant denial keeps diagnostics out of JSON, status views and SSE", async () => {
+  const app = {
+    id: uuidv7(), tenantId: tenant.id, slug: "app", title: "Test", hostnames: ["app.test"],
+    originOverrides: [], refererOverrides: [], defaultRoute: "/page",
+    shell: { serviceId: uuidv7(), service: "test", renderer: "bootstrap5" },
+    themeConfig: { mode: "system", bootstrap: {}, light: {}, dark: {} },
+    routes: [{ id: uuidv7(), kind: "page", path: "/page", serviceId: uuidv7(), viewId: "page.index", enabled: true, operations: ["page.index"] }],
+    menu: [], slots: [], fragments: {}, shellFragments: {}
+  } satisfies BetterPortalResolvedApp;
+  const outcomes: unknown[][] = [];
+  const warnings: unknown[][] = [];
+  const h3 = createBetterPortalApp({
+    createRequestObservability: () => {
+      const obs = createNoopObservability();
+      obs.logger.warn = (...args: unknown[]) => { warnings.push(args); };
+      // Route warnings use a child span. Outcomes are recorded on the request.
+      const startSpan = obs.startSpan.bind(obs);
+      obs.startSpan = (...args) => {
+        const child = startSpan(...args);
+        child.logger.warn = obs.logger.warn;
+        return child;
+      };
+      obs.end = (attrs = {}) => {
+        outcomes.push([attrs["bp.http.outcome_code"], attrs["bp.http.outcome_reason"]]);
+      };
+      return obs;
+    }
+  });
+  h3.use("/**", event => {
+    Object.assign(event, { __bpApp: app, __bpTenantId: tenant.id, __bpAppId: app.id });
+  });
+  let calls = 0;
+  const page = route("/page", "page.index", () => { calls++; return { ok: true }; });
+  const denial = { allowed: false, reason: "Private synthetic diagnostic", upgradeUrl: "/upgrade", retryAfterSeconds: 30 };
+  let mode = "deny";
+  createH3Router({ routes: [{
+    ...page,
+    sse: createSse({ input: av.any(), event: av.any() }, input => input),
+    statusRenderers: { bootstrap5: { 426: { pages: [{
+      rendererId: "default", type: "page", method: "GET", render: data => JSON.stringify(data)
+    }] } } }
+  }] }, h3, {
+    resolveContext: () => ({ tenant, app }),
+    validateTenantApp: () => {
+      if (mode === "throw") throw new Error(denial.reason);
+      return mode === "allow" ? { allowed: true } : denial;
+    }
+  });
+  const request = (accept: string, path = "/page") =>
+    h3.fetch(new Request(`https://app.test${path}`, { headers: { accept } }));
+  const reason = "Service unavailable for this app";
+  const json = await request("application/json");
+  assert.equal(json.status, 426);
+  assert.equal(json.headers.get("retry-after"), "30");
+  assert.deepEqual(await json.json(), { status: 426, error: "Upgrade Required", reason, upgradeUrl: "/upgrade" });
+  const html = await request("text/html");
+  assert.equal(html.status, 426);
+  assert.match(html.headers.get("content-type") ?? "", /^text\/html/);
+  assert.deepEqual(JSON.parse(await html.text()), { status: 426, reason, upgradeUrl: "/upgrade" });
+  const stream = await request("text/event-stream", "/page/__sse");
+  assert.equal(stream.status, 426);
+  assert.deepEqual(await stream.json(), { error: reason });
+  mode = "throw";
+  const failed = await request("application/json");
+  assert.equal(failed.status, 426);
+  assert.deepEqual(await failed.json(), { status: 426, error: "Upgrade Required", reason });
+  const failedStream = await request("text/event-stream", "/page/__sse");
+  assert.equal(failedStream.status, 426);
+  assert.deepEqual(await failedStream.json(), { error: reason });
+  const deniedRoute = ["route.tenant_app_unavailable", reason];
+  const deniedStream = ["tenant_app.not_allowed", reason];
+  assert.deepEqual(outcomes, [deniedRoute, deniedRoute, deniedStream, deniedRoute, deniedStream]);
+  assert(warnings.some(([message]) => message === "Tenant-app validation rejected"));
+  assert(warnings.some(([message]) => message === "Tenant-app validation failed"));
+  assert(!JSON.stringify(warnings).includes(denial.reason));
+  assert.equal(calls, 0);
+  mode = "allow";
+  assert.deepEqual(await (await request("application/json")).json(), { ok: true });
+  assert.equal(calls, 1);
+});
+
 test("authenticated BP well-known routes use route-aware auth and skip app activation", async () => {
   const app: BetterPortalApp = {
     id: uuidv7(),
