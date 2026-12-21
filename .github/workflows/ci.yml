@@ -44,6 +44,7 @@ jobs:
       - run: npm ci --workspaces --include-workspace-root
       - run: npm audit --audit-level=low
       - run: npm run build
+      - run: node scripts/release/check-bsb-schemas.mjs
       - run: npm run lint
       - run: npx playwright install --with-deps chromium
       - run: npm test

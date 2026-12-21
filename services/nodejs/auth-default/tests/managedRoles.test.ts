@@ -22,6 +22,15 @@ const ctx = {
 };
 const access = managedScope(ctx, [grant], false, grant.prefix);
 
+test("managed role prefixes keep lowercase segments, a final hyphen and the 100-character limit", () => {
+  for (const prefix of ["a-", "a1-", "west-2-zone3-", "a".repeat(99) + "-"]) {
+    assert(ManagedRoleGrant.safeParse({ ...grant, prefix }).success, prefix);
+  }
+  for (const prefix of ["1a-", "West-", "west--2-", "a--", "west_2-", "a".repeat(100) + "-"]) {
+    assert(!ManagedRoleGrant.safeParse({ ...grant, prefix }).success, prefix);
+  }
+});
+
 test("only explicit non-overlapping service bindings can manage their own app namespace", () => {
   for (const route of [read, write]) assert.deepEqual(route.auth.callers, ["service"]);
   for (const prefix of ["", "*", "regional", "-"]) assert(!ManagedRoleGrant.safeParse({ ...grant, prefix }).success);
