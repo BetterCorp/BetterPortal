@@ -92,6 +92,15 @@ export interface ViewRenderContext {
 /** Type of view renderer within a _renderer.* directory. */
 export type ViewRendererType = "page" | "component" | "fragment";
 
+/** Explicit caller-facing fields for a status view, independent of the method response schema. */
+export interface PublicErrorView {
+  readonly status: number;
+  readonly code: string;
+  readonly message: string;
+}
+
+export type PublicErrorRenderer = (data: PublicErrorView, context: ViewRenderContext) => HtmlRenderable;
+
 /** A single HTML renderer - page, component, or fragment. */
 export interface RegisteredViewRenderer {
   readonly rendererId: string;
@@ -104,6 +113,7 @@ export interface RegisteredViewRenderer {
   readonly fragmentId?: string;
   /** The render function exported by the theme file. */
   readonly render: (data: any, context: ViewRenderContext) => HtmlRenderable;
+  readonly renderPublicError?: PublicErrorRenderer;
   /** SSE event renderer sourced from `_<location>.<fragmentId>.sse.tsx`. */
   readonly sseRender?: (data: any, context: ViewRenderContext) => HtmlRenderable;
 }

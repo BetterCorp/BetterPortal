@@ -447,3 +447,45 @@ test("frozen legacy locks enforce the configured pin even when cache and lock ag
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("generated ordinary clients preserve only bounded explicit public errors", { timeout: 5000 }, async () => {
+  const source = stripTypeScriptTypes(emitTypeScriptClient("config", contract()));
+  const client = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+  const message = "Choose another name.";
+  const code = "profile.name_taken";
+  const body = { status: 500, error: message, publicError: { code, message } };
+  const check = async (response: Response, approved = false) => {
+    await assert.rejects(client.configRead({ baseUrl: "https://service.example", fetch: async () => response }),
+      (error: unknown) => {
+        assert.ok(error instanceof Error && error instanceof client.BPClientError);
+        assert.equal(Reflect.get(error, "status"), 409);
+        assert.equal(Reflect.get(error, "code"), approved ? code : undefined);
+        assert.equal(Reflect.get(error, "publicMessage"), approved ? message : undefined);
+        assert.equal(error.message, approved ? message : "BetterPortal request failed: 409");
+        return true;
+      });
+  };
+  const json = (value: unknown) => Response.json(value, { status: 409 });
+  await check(json(body), true);
+  const fixtures = new URL("../../conformance/public-error-members.json", import.meta.url);
+  for (const { raw, approved } of JSON.parse(readFileSync(fixtures, "utf8"))) {
+    await check(new Response(raw, { status: 409, headers: { "content-type": "application/json" } }), approved);
+  }
+  // A complete-looking prefix is not an approved response until EOF.
+  let cancelled = false;
+  const stalled = new ReadableStream<Uint8Array>({
+    start(controller) { controller.enqueue(new TextEncoder().encode(JSON.stringify(body))); },
+    cancel() { cancelled = true; }
+  });
+  await check(new Response(stalled, { status: 409, headers: { "content-type": "application/json" } }));
+  assert.equal(cancelled, true);
+  assert.equal(stalled.locked, false);
+  await check(json({ error: message, code, message, issues: [] }));
+  await check(json({ ...body, publicError: { code: "invalid", message } }));
+  const long = "x".repeat(257);
+  await check(json({ error: long, publicError: { code, message: long } }));
+  await check(json({ ...body, error: "Different" }));
+  await check(json({ ...body, padding: " ".repeat(4096) }));
+  await check(new Response("{", { status: 409, headers: { "content-type": "application/json" } }));
+  await check(new Response(JSON.stringify(body), { status: 409, headers: { "content-type": "text/html" } }));
+});

@@ -1,6 +1,7 @@
 """Launch disposable loopback adapters, run the HTTP gate, and always stop them.
 
-Build the Node framework and .NET Conformance project before running this file.
+Build the Node framework, BSB plugin and .NET Conformance project first.
+See README.md for additional peers used by the full suite.
 Only Python's standard library is used by the orchestrator.
 """
 from __future__ import annotations
@@ -18,7 +19,7 @@ from run import SUITES
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--python", default=sys.executable, help="Python with the pinned AnyVali package installed")
+    parser.add_argument("--python", default=sys.executable, help="Python with conformance requirements installed")
     parser.add_argument("--report", type=Path)
     parser.add_argument("--roundtrip-all", action="store_true")
     parser.add_argument("--suite", choices=SUITES, default="all")

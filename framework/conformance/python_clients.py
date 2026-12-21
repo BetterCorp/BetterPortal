@@ -55,7 +55,9 @@ async def clients_request(body):
                             (await http.get(control["url"] + "/control/release")).raise_for_status()
                     results.append({"status": 200, "output": await pending})
                 except asyncio.CancelledError: results.append({"status": 499})
-                except (ClientError, RequestError) as error: results.append({"status": error.status, "error": str(error)})
+                except ClientError as error:
+                    results.append({"status": error.status, "error": str(error), "code": error.code, "publicMessage": error.public_message})
+                except RequestError as error: results.append({"status": error.status, "error": str(error)})
                 except (av.ValidationError, ValueError, TypeError): results.append({"status": 400})
             return {"results": results}
         finally: await service.aclose()

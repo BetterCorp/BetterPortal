@@ -40,6 +40,7 @@ export * from "./runtime/permissions.js";
 export * from "./runtime/userChecks.js";
 export * from "./runtime/webhookDelivery.js";
 export * from "./runtime/serviceWebhooks.js";
+export { publicError } from "./runtime/publicError.js";
 export * from "./runtime/streamHandler.js";
 export * from "./runtime/sse.js";
 export * from "./runtime/configStore.js";

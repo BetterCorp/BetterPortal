@@ -1,3 +1,4 @@
+import { HTTPError } from "h3";
 import * as av from "anyvali";
 import type { Infer } from "anyvali";
 import {
@@ -246,10 +247,10 @@ function assertNoSourcePreviewGroups(config: BetterPortalConfig, entity: "tenant
   const groups = config.previewEnvironmentGroups.filter(group =>
     entity === "tenant" ? group.sourceTenantId === id : group.sourceAppId === id);
   if (groups.length === 0) return;
-  throw Object.assign(new Error(`Cannot delete this ${entity}: it is the source of preview groups ${groups.map(group => group.name).join(", ")}. Delete those preview groups first.`), {
-    status: 409,
-    statusCode: 409
-  });
+  throw new HTTPError(
+    `Cannot delete this ${entity}: it is the source of preview groups ${groups.map(group => group.name).join(", ")}. Delete those preview groups first.`,
+    { status: 409 }
+  );
 }
 
 export async function deleteTenant(id: string): Promise<void> {
