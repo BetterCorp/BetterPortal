@@ -78,9 +78,11 @@ export async function createWebsite(base: string, initial: Response, version: st
     m.status.replaceChildren();
   }
 
-  function invalidate(except?: HTMLElement) {
+  async function invalidate(except?: HTMLElement, discovery?: Promise<void>) {
     for (const m of mounts.values()) if (m.el !== except) clear(m);
-    // Let an auth response's HX-Location take precedence over a simple reload.
+    // Replacing the pending controller before discovery settles would discard
+    // the logout response. A real navigation or unmount still supersedes it.
+    if (discovery) await discovery.catch(() => {});
     setTimeout(() => {
       for (const m of mounts.values()) if (m.el !== except && (!m.pending || m.pending.signal.aborted)) void load(m);
     }, 0);

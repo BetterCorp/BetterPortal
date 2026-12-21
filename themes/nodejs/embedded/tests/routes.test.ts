@@ -71,3 +71,57 @@ test("reverse navigation only ranks pages while requests can also match API and 
     assert.equal(pageUrl(snapshot, new URL(serviceBaseUrl + "/items" + suffix)), undefined);
   }
 });
+
+test("repeated service query constraints match the entire group for pages and assigned fragments", () => {
+  const report = route("/reports", "/items?tag=a%20b&%74ag=c");
+  const assignment = route("fragment:card", "/items?tag=a%20b&tag=c&_f=embedded.card");
+  for (const mount of [report, assignment]) {
+    const snapshot = scope(mount);
+    const el = mount === report ? page : { dataset: { bpFragment: "card" } } as HTMLElement;
+    const { target } = destination(snapshot, el, new URL(website + "/reports?tag=c&tag=wrong&sort=date"));
+    assert.deepEqual(target.searchParams.getAll("tag"), ["a b", "c"]);
+    assert.equal(serviceRoute(snapshot, target, "GET"), mount);
+    if (mount === report) assert.equal(pageUrl(snapshot, target)?.href, website + "/reports" + target.search);
+    target.searchParams.delete("tag");
+    target.searchParams.append("tag", "c");
+    assert.equal(serviceRoute(snapshot, target, "GET"), undefined);
+    target.searchParams.append("tag", "a b");
+    assert.equal(serviceRoute(snapshot, target, "GET"), mount);
+    target.searchParams.append("tag", "wrong");
+    assert.equal(serviceRoute(snapshot, target, "GET"), undefined);
+  }
+});
+
+test("repeated keys bind dynamic values independently of literals and fixed parameters", () => {
+  const configured = route("/reports/:type", "/items?tag=public&tag=:type&tag=:fixed", { fixed: "sales" });
+  const snapshot = scope(configured);
+  const target = destination(snapshot, page, new URL(website + "/reports/green%20tea?tag=public")).target;
+  assert.equal(pageUrl(snapshot, target)?.pathname, "/reports/green%20tea");
+  target.searchParams.delete("tag", "sales");
+  assert.equal(serviceRoute(snapshot, target, "GET"), undefined);
+});
+
+test("identical configured query pairs survive a partial website query and a reload", () => {
+  const snapshot = scope(route("/reports", "/items?tag=a&tag=a"));
+  const target = destination(snapshot, page, new URL(website + "/reports?tag=a")).target;
+  assert.equal(target.search, "?tag=a&tag=a");
+  assert.equal(destination(snapshot, page, pageUrl(snapshot, target)!).target.href, target.href);
+});
+
+test("repeated keys reserve path and query bindings before assigning the remaining value", () => {
+  for (const template of ["/items/:b?tag=:a&tag=:b", "/items/x?tag=:a&tag=:b&id=:b"]) {
+    const snapshot = scope(route("/reports/:a/:b", template));
+    for (const tags of ["tag=x&tag=y", "tag=y&tag=x"]) {
+      const target = new URL(serviceBaseUrl + "/items/x?" + tags + "&id=x");
+      assert.equal(pageUrl(snapshot, target)?.pathname, "/reports/y/x");
+    }
+  }
+});
+
+test("repeated groups agree on shared parameters across keys", () => {
+  const snapshot = scope(route("/reports/:a/:b/:c", "/items?tag=:a&tag=:b&other=:b&other=:c"));
+  const target = new URL(serviceBaseUrl + "/items?tag=y&tag=x&other=z&other=y");
+  assert.equal(pageUrl(snapshot, target)?.pathname, "/reports/x/y/z");
+  target.search = "?tag=y&tag=x&other=z&other=w";
+  assert.equal(serviceRoute(snapshot, target, "GET"), undefined);
+});

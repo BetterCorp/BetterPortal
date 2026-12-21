@@ -19,7 +19,7 @@ async function snapshot(response: Response): Promise<Snapshot> {
   return config;
 }
 
-export async function connect(endpoint: string, initial: Response, invalidate: (except?: HTMLElement) => void) {
+export async function connect(endpoint: string, initial: Response, invalidate: (except?: HTMLElement, discovery?: Promise<void>) => void) {
   let config = await snapshot(initial);
   const key = "bp.headers:" + config.tenantId + ":" + config.appId;
   let memory: Store = {};
@@ -181,9 +181,9 @@ export async function connect(endpoint: string, initial: Response, invalidate: (
     const waiting = discover();
     const epoch = generation;
     schedule();
-    // Clear private views immediately on logout. On sign-in, let HX-Location
-    // use the updated routes before the website runs its fallback GET.
-    if (!afterSignIn) invalidate();
+    // Clear private views immediately on logout, but defer the fallback GET
+    // until the requesting view can process its redirect with the new routes.
+    if (!afterSignIn) invalidate(undefined, waiting);
     await waiting.catch(() => {});
     if (afterSignIn && epoch === generation) invalidate();
   }

@@ -106,9 +106,14 @@ export function destination(snapshot: Snapshot, el: HTMLElement, current: URL) {
       const entry = new URLSearchParams(pair).entries().next().value;
       return !entry || !mapped.has(entry[0]) || mapped.has(entry[0],entry[1]);
     });
+    const remaining = Array.from(url.searchParams);
     const extra = target.search.slice(1).split("&").filter(pair => {
       const entry = new URLSearchParams(pair).entries().next().value;
-      return entry && !url.searchParams.has(entry[0],entry[1]);
+      if (!entry) return false;
+      const i = remaining.findIndex(([key, value]) => key === entry[0] && value === entry[1]);
+      if (i < 0) return true;
+      remaining.splice(i, 1);
+      return false;
     });
     target.search = [...extra, ...pairs].join("&");
   }
@@ -128,6 +133,57 @@ export function serviceUrl(input: string, route: Route, current: URL) {
     ? new URL(base(route) + input) : new URL(input, current);
 }
 
+interface QueryGroup { required: string[]; bindings: string[]; values: string[] }
+
+function bindQuery(groups: QueryGroup[], args: Record<string, string>) {
+  // A name shared across keys must take a value present under every key.
+  // Limit exploration of ambiguous assignments on the browser main thread.
+  const uses = new Map<string, QueryGroup[]>();
+  for (const group of groups) {
+    for (const param of group.bindings) {
+      if (Object.hasOwn(args, param)) group.required.push(args[param]);
+      else {
+        const list = uses.get(param) ?? [];
+        list.push(group);
+        uses.set(param, list);
+      }
+    }
+    for (const value of group.required) {
+      const i = group.values.indexOf(value);
+      if (i < 0) return false;
+      group.values.splice(i, 1);
+    }
+  }
+  const names = [...uses].sort((a,b) => b[1].length - a[1].length);
+  let alternatives = 128;
+  function assign(index: number): boolean {
+    if (index === names.length) return groups.every(group => group.values.every(value =>
+      group.required.includes(value) || group.bindings.some(name => args[name] === value)));
+    const [name, list] = names[index];
+    const choices = new Set(list[0].values);
+    for (const value of choices) {
+      // Unconstrained names take remaining values in template order.
+      if (list.length > 1 && --alternatives < 0) return false;
+      const taken: number[] = [];
+      for (const group of list) {
+        const i = group.values.indexOf(value);
+        if (i < 0) break;
+        group.values.splice(i, 1);
+        taken.push(i);
+      }
+      if (taken.length === list.length) {
+        args[name] = value;
+        if (assign(index + 1)) return true;
+        delete args[name];
+      }
+      for (let i = taken.length - 1; i >= 0; i--) list[i].values.splice(taken[i], 0, value);
+      if (list.length === 1) break;
+    }
+    return false;
+  }
+  return assign(0);
+}
+
 function serviceMatch(routes: Route[], target: URL, method: string) {
   if (target.username || target.password) return;
   const candidates = routes.flatMap(route => {
@@ -136,18 +192,23 @@ function serviceMatch(routes: Route[], target: URL, method: string) {
     const relative = target.pathname.slice(new URL(base(route) + "/").pathname.length);
     const args = match(route.servicePath, relative.replace(/\/__sse$/, ""));
     if (!args) return [];
+    // Reserve literals and fixed values before binding the remaining query
+    // values. A key can have several required values in any order.
+    const groups = new Map<string, QueryGroup>();
     let constrained = 0, keys = 0;
     for (const { raw, param } of queryFields(route.servicePath)) {
       if (!raw) continue;
       const [key, template] = new URLSearchParams("?" + raw).entries().next().value!;
-      const values = target.searchParams.getAll(key);
-      if (!values.length) return [];
+      let group = groups.get(key);
+      if (!group) groups.set(key, group = { required: [], bindings: [], values: target.searchParams.getAll(key) });
       keys++;
-      if (param && !Object.hasOwn(args, param)) args[param] = values[0];
-      const expected = param ? args[param] : template;
-      if (values.some(value => value !== expected)) return [];
-      if (!param || Object.hasOwn(route.fixedParams ?? {}, param)) constrained++;
+      if (param && !Object.hasOwn(route.fixedParams ?? {}, param)) group.bindings.push(param);
+      else {
+        group.required.push(param ? route.fixedParams![param] : template);
+        constrained++;
+      }
     }
+    if (groups.size && !bindQuery([...groups.values()], args)) return [];
     if (Object.entries(route.fixedParams ?? {}).some(([k,v]) => k in args && args[k] !== v)) return [];
     return [{route, args, constrained, keys, path: specificity(route.servicePath)}];
   });

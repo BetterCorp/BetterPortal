@@ -46,7 +46,7 @@ async function fixture(page: Page, markup: string, themeMode?: string) {
       return r.fulfill({headers:cors,json:{
         version:1,themeMode,tenantId:"tenant",appId:"app",authenticated:signed, authServiceId:"signin",authBaseUrl:service + "/base", loginPath:"/login",
         routes:[route("/invoices/:id","/orders/:id"),route("/hello"),route("/action"),route("/login","/login","signin"),
-          ...(signed ? [route("/private")] : [])]
+          ...(signed ? [route("/private"),route("/logout","/logout","signin")] : [])]
       }});
     }
     assert.equal(url.origin,service);
@@ -470,6 +470,57 @@ test("signed-in login visits follow the default renderer destination without run
   await page.goto(website + "/login?next=" + encodeURIComponent("/x%zz"));
   await expect(page.getByRole("link",{name:"Continue"})).toHaveAttribute("href","/x%zz");
   assert.deepEqual(errors,[]);
+});
+
+test("slow logout clears private views immediately and redirects only the current requester", async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  for (const action of ["redirect","navigate","unmount"]) {
+    await t.test(action, async t => {
+      const page = await browser.newPage();
+      t.after(() => page.close());
+      const {calls,errors} = await fixture(page,main + '<div id="widget" data-bp-embed data-bp-route="/private"></div>');
+      await page.addInitScript(() => localStorage.setItem("bp.headers:tenant:app",JSON.stringify({
+        authorization:{owner:"signin",value:"Bearer sample",locked:true}
+      })));
+      const cors = {"access-control-allow-origin":website};
+      await page.route(service+"/base/private", r => r.fulfill({headers:cors,contentType:"text/html",
+        body:'<h2>Private</h2><form hx-post="/logout"><button>Log out</button></form>'}));
+      let writes = 0;
+      await page.route(service+"/base/logout", r => {
+        if (r.request().method() === "OPTIONS") return r.fallback();
+        assert.equal(r.request().method(),"POST");
+        writes++;
+        return r.fulfill({headers:{...cors,"access-control-expose-headers":"BP-RemoveHeader, HX-Location",
+          "bp-removeheader":"Authorization, X-BP-Refresh","hx-location":"/login?action=logout"},json:{status:"ok"}});
+      });
+      await page.goto(website + "/private");
+      await expect(page.locator("h2")).toHaveCount(2);
+      const {promise,resolve} = Promise.withResolvers<void>();
+      await page.route(theme+endpoint, async r => { await promise; await r.fallback(); });
+      try {
+        const discovery = page.waitForRequest(theme+endpoint);
+        await page.locator("#primary button").click();
+        assert.equal((await discovery).headers().authorization,undefined);
+        await expect(page.locator("h2")).toHaveCount(0);
+        // Give the fallback timer a turn while anonymous discovery is blocked.
+        await page.evaluate(() => new Promise(resolve => setTimeout(resolve,0)));
+        if (action === "navigate") await page.evaluate(() => {
+          history.pushState({},"","/hello");
+          void (window as any).BetterPortalEmbed.sync();
+        });
+        if (action === "unmount") await page.evaluate(() =>
+          (window as any).BetterPortalEmbed.unmount(document.getElementById("primary")));
+      } finally { resolve(); }
+      await expect(page.locator("#widget .bp-status button")).toBeVisible();
+      if (action === "redirect") await expect(page.locator("#primary input[name=username]")).toBeVisible();
+      if (action === "navigate") await expect(page.locator("#primary h1")).toHaveText("Hello Sam");
+      assert.equal(page.url(),website + (action === "redirect" ? "/login?action=logout" : action === "navigate" ? "/hello" : "/private"));
+      assert.equal(calls.filter(s => s === "GET /base/login?action=logout").length,action === "redirect" ? 1 : 0);
+      assert.equal(writes,1);
+      assert.deepEqual(errors,[]);
+    });
+  }
 });
 
 test("rejected refresh clears all private mounts before anonymous discovery finishes", async t => {
