@@ -1,7 +1,7 @@
 import { reconcilePreviewConnectionRoutes } from "./previewConnectionRoutes.js";
 import { effectiveRouteAuth, ApiAuthRequirementSchema } from "@betterportal/framework";
 import type { ServiceRegistryContext } from "./storage/core.js";
-import { createEventStream } from "h3";
+import { createEventStream } from "@betterportal/framework/lib/runtime/serviceH3.js";
 import type {
   ConfigRequestBudget,
   ConfigSchemaDescriptor,

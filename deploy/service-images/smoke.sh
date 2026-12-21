@@ -48,21 +48,35 @@ console.log(JSON.stringify({default:{
 }}));
 JS
 chmod 644 "$work/sec-config.yaml"
-docker create "${db_mount[@]}" --name "$app" --network "$network" --log-driver none \
+docker create "${db_mount[@]}" --name "$app" --network "$network" --log-driver local --log-opt max-size=1m --log-opt max-file=1 --log-opt compress=false \
   --tmpfs /data:rw,noexec,nosuid,uid=1000,gid=1000,mode=0700 "$image" >/dev/null
 docker cp "$work/sec-config.yaml" "$app:/home/bsb/sec-config.yaml"
 docker start "$app" >/dev/null
-docker exec -i "$app" node --input-type=module - "$identity" "$VERSION" <<'JS'
+docker exec -i "$app" node --experimental-import-meta-resolve --input-type=module - "$identity" "$VERSION" <<'JS'
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
 const {name, pkg, id, plugin} = JSON.parse(process.argv[2]);
 const version = process.argv[3];
 const expected = JSON.parse(readFileSync('package.json')).dependencies;
-for (const dep of ['@betterportal/framework', '@betterportal/plugin-bsb', pkg]) expected[dep] = version;
-if (name === 'bootstrap1' || name === 'embedded') expected['@betterportal/theme-runtime'] = version;
+assert.equal(expected[pkg], version);
 for (const [dep, wanted] of Object.entries(expected)) {
   assert.equal(JSON.parse(readFileSync('node_modules/' + dep + '/package.json')).version, wanted, dep);
+}
+// npm may install the framework and adapter under the service instead of hoisting them.
+const service = pathToFileURL('node_modules/' + pkg + '/package.json').href;
+const dependencies = ['@betterportal/framework', '@betterportal/plugin-bsb'];
+if (name === 'bootstrap1' || name === 'embedded') dependencies.push('@betterportal/theme-runtime');
+const parents = [service, pathToFileURL('node_modules/@bsb/base/package.json').href];
+for (const dep of dependencies) {
+  const parent = import.meta.resolve(dep + '/package.json', service);
+  assert.equal(JSON.parse(readFileSync(new URL(parent))).version, version, dep);
+  if (dep !== '@betterportal/theme-runtime') parents.push(parent);
+}
+// The adapter and service compose schemas. Both must import the same validator as BSB.
+for (const parent of parents) {
+  assert.equal(import.meta.resolve('anyvali', parent), import.meta.resolve('anyvali'), parent + ' uses a different AnyVali');
 }
 assert(JSON.parse(readFileSync('node_modules/' + pkg + '/bsb-plugin.json')).nodejs.some(p => p.id === plugin));
 if (name === 'docs-site') assert(readdirSync('docs/getting-started').some(f => f.endsWith('.md')));
@@ -83,6 +97,10 @@ assert.equal(manifest.pluginId, id);
 assert.equal(manifest.version, version);
 console.log(id, version, 'healthy');
 JS
+# Read only the entrypoint marker. Never print service logs.
+expected_bsb=$(node -p "require('./package.json').dependencies['@bsb/base']")
+marker=$(docker logs "$app" 2>&1 | grep '^BSB runtime version: ')
+test "$marker" = "BSB runtime version: $expected_bsb"
 if [[ "$SERVICE" == config-manager ]]; then
   psql -h "$work/socket" -U postgres -Atc 'SELECT count(*) FROM bp_platform_config_migrations' | grep -Ex '[1-9][0-9]*'
 fi

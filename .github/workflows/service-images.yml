@@ -57,7 +57,8 @@ jobs:
         working-directory: deploy/service-images
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version || '11.0.25' }}
+          # Use the signed release that includes the manager in non-publishing PR rehearsals.
+          VERSION: ${{ github.event_name == 'pull_request' && '11.1.0' || inputs.version || '11.0.25' }}
           TRIGGER_SHA: ${{ github.event.workflow_run.head_sha }}
           TRIGGER_TAG: ${{ github.event.workflow_run.head_branch }}
           PUBLISH: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'workflow_run' && vars.FORGEJO_SIGNED_IMAGES == 'true') }}
