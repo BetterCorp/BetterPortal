@@ -42,7 +42,7 @@ async function fixture(page: Page, markup: string, themeMode?: string) {
     }
     assert.equal(headers.origin, website);
     if (path === endpoint) {
-      const signed = headers.authorization === "Bearer sample";
+      const signed = ["Bearer sample","Bearer renewed"].includes(headers.authorization);
       return r.fulfill({headers:cors,json:{
         version:1,themeMode,tenantId:"tenant",appId:"app",authenticated:signed, authServiceId:"signin",authBaseUrl:service + "/base", loginPath:"/login",
         routes:[route("/invoices/:id","/orders/:id"),route("/hello"),route("/action"),route("/login","/login","signin"),
@@ -195,7 +195,7 @@ test("scoped bearer refresh retries one read, never replays a write, and logout 
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
-  const {errors} = await fixture(page,main);
+  const {errors,calls} = await fixture(page,main);
   const scope = "bp.headers:tenant:app";
   await page.addInitScript(key => localStorage.setItem(key,JSON.stringify({
     authorization:{owner:"signin",value:"Bearer sample",refresh:"/refresh",locked:true},
@@ -227,6 +227,7 @@ test("scoped bearer refresh retries one read, never replays a write, and logout 
   const primary = page.locator("#primary");
   await expect(primary.locator("form")).toBeVisible();
   assert.equal(reads,2);
+  assert.equal(calls.filter(s => s === "GET " + endpoint).length,3);
   assert.equal(refreshes,1);
   await primary.locator("form button").click();
   await expect(primary.locator(".bp-status")).toContainText("Retry");
@@ -530,4 +531,131 @@ test("a rejected scheduled refresh runs anonymous discovery only once", async t 
   await page.clock.fastForward(45000);
   await page.waitForTimeout(100);
   assert.equal(count(),3);
+});
+
+test("hash links scroll inside the owning view without reloading or stealing another history", async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const {calls} = await fixture(page,main+'<div id="widget" data-bp-embed data-bp-component="card"></div>');
+  await page.route(service+"/base/action**", r => r.fulfill({headers:{"access-control-allow-origin":website},
+    contentType:"text/html",body:'<a href="#">Empty</a><a href="#missing">Missing</a><a href="#%">Malformed</a><a href="#section%201">Jump</a><div style="height:1100px"></div><h2 id="section 1">Target</h2>'}));
+  await page.goto(website + "/action");
+  const primary = page.locator("#primary"), widget = page.locator("#widget");
+  await expect(widget.getByText("Jump")).toBeVisible();
+  const before = calls.length;
+  const entries = await page.evaluate(() => history.length);
+  for (const label of ["Empty","Missing","Malformed"]) {
+    await widget.getByText(label).click();
+    assert.equal(page.url(),website+"/action");
+    assert.equal(await page.evaluate(() => history.length),entries);
+  }
+  await widget.getByText("Jump").click();
+  await expect(widget.locator("h2")).toBeInViewport();
+  assert.equal(page.url(),website+"/action");
+  await primary.getByText("Jump").click();
+  await expect(primary.locator("h2")).toBeInViewport();
+  assert.equal(page.url(),website+"/action#section%201");
+  await page.evaluate(() => { location.hash = ""; window.scrollTo(0,0); });
+  await expect(primary.locator("h2")).not.toBeInViewport();
+  await page.evaluate(() => { location.hash = "section%201"; });
+  await expect(primary.locator("h2")).toBeInViewport();
+  assert.equal(calls.length,before);
+});
+
+test("downloads honor the explicit name, disposition, and controller lifetime", async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await fixture(page,main);
+  await page.route(service+"/base/action", r => r.fulfill({headers:{"access-control-allow-origin":website},
+    contentType:"text/html",body:'<a hx-download="/hello" download="custom.csv">Custom</a>' +
+      '<a hx-download="/hello">Report</a><a href="/orders/43">Next</a>'}));
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  let count = 0;
+  await page.route(service+"/base/hello", async r => {
+    if (r.request().method()==="OPTIONS") return r.fallback();
+    count++;
+    if (count === 4) await wait;
+    await r.fulfill({headers:{"access-control-allow-origin":website,"access-control-expose-headers":"Content-Disposition",
+      "content-disposition":count===3 ? "attachment; filename*=UTF-8''new%20report.csv" : 'attachment; filename="report.csv"'},
+      contentType:"text/csv", body:"ok"});
+  });
+  await page.goto(website + "/action");
+  const panel = page.locator("#primary");
+  for (const [label,name] of [["Custom","custom.csv"],["Report","report.csv"],["Report","new report.csv"]]) {
+    const [download] = await Promise.all([page.waitForEvent("download",{timeout:5000}),panel.getByText(label).click()]);
+    assert.equal(download.suggestedFilename(),name);
+  }
+  await panel.getByText("Report").click();
+  await expect.poll(() => count).toBe(4);
+  await panel.getByText("Next").click();
+  await expect(panel.locator("h1")).toHaveText("Order 43");
+  release();
+  await page.waitForTimeout(100);
+  await expect(panel.locator(".bp-status")).toBeEmpty();
+});
+
+test("BPRoute status selection prefers exact, then tens, hundreds and fallback", async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await fixture(page,main);
+  const statuses = [404,409,422,503];
+  await page.route(service+"/base/action", r => r.fulfill({headers:{"access-control-allow-origin":website},
+    contentType:"text/html",body:statuses.map(s =>
+      '<bp-route data-bp-route data-bp-mode="embed" hx-get="/orders/'+s+'" hx-trigger="load" hx-swap="none" hx-target="this">' +
+      ["error","status:4xx","status:40x","status:404"].map(key =>
+        '<template data-bp-route-state="'+key+'"><b>'+key+'</b></template>').join("") + '</bp-route>').join("")}));
+  await page.route(service+"/base/orders/**", r => r.request().method()==="OPTIONS" ? r.fallback() :
+    r.fulfill({status:Number(r.request().url().split("/").pop()),headers:{"access-control-allow-origin":website},contentType:"text/html",body:"Error"}));
+  await page.goto(website + "/action");
+  await expect(page.locator("bp-route b")).toHaveText(["status:404","status:40x","status:4xx","error"]);
+});
+
+test("a stalled stylesheet times out and a fresh link can recover", async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await fixture(page,main);
+  await page.clock.install();
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/website.css*",async r => { await wait; await r.abort(); });
+  await page.goto(website + "/action",{waitUntil:"domcontentloaded"});
+  const panel = page.locator("#primary");
+  await expect(panel.locator("link")).toHaveCount(1);
+  await page.clock.fastForward(21000);
+  await expect(panel.locator("link")).toHaveCount(0);
+  await expect(panel.locator(".bp-status")).toContainText("Retry");
+  release();
+  await page.unroute("**/website.css*");
+  await panel.getByRole("button",{name:"Retry",exact:true}).click();
+  await expect(panel.locator("b")).toHaveText("Saved once");
+});
+
+test("a late primary GET cannot replace a newer in-flight navigation", async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await fixture(page,main);
+  await page.route(service+"/base/action", r => r.fulfill({headers:{"access-control-allow-origin":website},
+    contentType:"text/html",body:'<button hx-get="/hello" hx-target="#bp-main">Old</button><a href="/orders/43">New</a>'}));
+  let finishOld!: () => void, finishNew!: () => void;
+  const old = new Promise<void>(resolve => { finishOld = resolve; });
+  const newer = new Promise<void>(resolve => { finishNew = resolve; });
+  await page.route(service+"/base/hello", async r => { await old; await r.fallback(); });
+  await page.route(service+"/base/orders/43", async r => { await newer; await r.fallback(); });
+  await page.goto(website + "/action");
+  const panel = page.locator("#primary");
+  await Promise.all([page.waitForRequest(service+"/base/hello"),panel.getByText("Old").click()]);
+  await Promise.all([page.waitForRequest(service+"/base/orders/43"),panel.getByText("New").click()]);
+  const replied = page.waitForResponse(service+"/base/hello");
+  finishOld();
+  await replied;
+  await page.waitForTimeout(100);
+  finishNew();
+  await expect(panel.locator("h1")).toHaveText("Order 43");
+  assert.equal(page.url(),website+"/invoices/43");
 });

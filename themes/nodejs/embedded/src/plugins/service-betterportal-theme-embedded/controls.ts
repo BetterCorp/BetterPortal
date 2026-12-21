@@ -8,6 +8,7 @@ declare function createEngine(root: ShadowRoot, outlet: HTMLElement,
 
 type Controls = {
   primary: boolean;
+  current: () => boolean;
   root: ShadowRoot;
   outlet: HTMLElement;
   config: Snapshot;
@@ -32,6 +33,16 @@ function clean(content: string) {
   });
   if (!safe) throw Error("markup");
   return safe;
+}
+
+function dispositionName(header: string | null) {
+  if (!header) return;
+  const encoded = /(?:^|;)\s*filename\*\s*=\s*UTF-8'[^']*'([^;]+)/i.exec(header);
+  if (encoded) {
+    try { return decodeURIComponent(encoded[1].trim()); } catch { /* use the plain filename */ }
+  }
+  const plain = /(?:^|;)\s*filename\s*=\s*(?:"([^"]+)"|([^;]+))/i.exec(header);
+  return plain?.[1] || plain?.[2]?.trim();
 }
 
 export function controls(options: Controls) {
@@ -142,12 +153,15 @@ export function controls(options: Controls) {
       e.preventDefault();
       void options.request(new URL(download), {signal:lifetime.signal}).then(async response => {
         if (!response.ok) throw Error();
+        const blob = await response.blob();
+        if (lifetime.signal.aborted || !options.current()) return;
         const a = document.createElement("a");
-        a.href = URL.createObjectURL(await response.blob());
-        a.download = control.getAttribute("download") || new URL(download).pathname.split("/").pop() || "download";
+        a.href = URL.createObjectURL(blob);
+        a.download = control.getAttribute("download") || dispositionName(response.headers.get("content-disposition"))
+          || new URL(download).pathname.split("/").pop() || "download";
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-      }).catch(() => error("download"));
+      }).catch(() => { if (!lifetime.signal.aborted && options.current()) error("download"); });
       return;
     }
     if (control.id === "bp-login-continue" && control.hasAttribute("data-next")) {
@@ -156,6 +170,19 @@ export function controls(options: Controls) {
       return;
     }
     if (!(control instanceof HTMLAnchorElement) || control.target && control.target !== "_self" || control.hasAttribute("download")) return;
+    const hash = control.getAttribute("href");
+    if (hash?.startsWith("#") && !control.closest("[bp-no-override],[data-bp-no-override]") &&
+        !verbs.some(key => control.hasAttribute(key))) {
+      e.preventDefault();
+      let id: string;
+      try { id = decodeURIComponent(hash.slice(1)); } catch { return; }
+      const section = root.getElementById(id);
+      if (section) {
+        if (options.primary) navigate(new URL(hash, location.href));
+        else section.scrollIntoView();
+      }
+      return;
+    }
     const page = links.get(control);
     if (page && !verbs.some(key => control.hasAttribute(key))) {
       e.preventDefault();
@@ -164,6 +191,10 @@ export function controls(options: Controls) {
   });
 
   listen("htmx:after:request", event => {
+    if (!options.current()) {
+      event.preventDefault();
+      return;
+    }
     const ctx = (event as CustomEvent).detail.ctx;
     const source = ctx.sourceElement as Element;
     const status = ctx.response.status;
@@ -173,7 +204,9 @@ export function controls(options: Controls) {
       const state = status === 401 ? "noauth" : status === 403 ? "noperm" : status >= 400 ? "error" : status === 204 ? "empty" : "ok";
       const templates = Array.from(bp.querySelectorAll<HTMLTemplateElement>(":scope > template[data-bp-route-state]"));
       const lookup = (name: string) => templates.find(t => t.dataset.bpRouteState === name);
-      const template = lookup("status:" + status) ?? lookup(state) ?? (state !== "empty" && state !== "ok" ? lookup("error") : null);
+      const template = lookup("status:" + status) ?? lookup("status:" + String(status).slice(0,2) + "x")
+        ?? lookup("status:" + String(status)[0] + "xx") ?? lookup(state)
+        ?? (state !== "empty" && state !== "ok" ? lookup("error") : null);
       const content = template?.content.cloneNode(true) as DocumentFragment ?? document.createDocumentFragment();
       if (state === "ok") {
         const placeholder = content.querySelector("template[data-bp-route-insertion]");

@@ -11,7 +11,7 @@ const setupScript = js(() => {
     const links = panel.querySelectorAll<HTMLAnchorElement>("[data-verify]");
     const kind = field("kind");
     const catalog = panel.querySelector<HTMLSelectElement>("[name=view]")!;
-    const params = panel.querySelector<HTMLElement>("[data-params]")!;
+    const params = panel.querySelector<HTMLElement>("[data-route-params]")!;
     const item = field("item");
     const suggestions = panel.querySelector<HTMLDataListElement>("datalist")!;
     const output = panel.querySelector<HTMLTextAreaElement>("textarea")!;
@@ -40,7 +40,7 @@ const setupScript = js(() => {
         }
         container.setAttribute("data-bp-" + kind.value, item.value.trim());
         if (catalog.value) container.dataset.bpView = catalog.value;
-        const values = Array.from(params.querySelectorAll("input")).map(input => [input.name, input.value.trim()]);
+        const values = Array.from(params.querySelectorAll("input")).map(input => [input.dataset.routeParam!, input.value.trim()]);
         if (values.some(([, value]) => !value || value === "." || value === "..")) {
           feedback.textContent = "Enter a valid value for each parameter.";
           return "";
@@ -76,7 +76,7 @@ const setupScript = js(() => {
           label.textContent = name;
           const input = document.createElement("input");
           input.className = "form-control";
-          input.name = name;
+          input.dataset.routeParam = name;
           input.required = true;
           label.append(input);
           params.append(label);
@@ -114,14 +114,15 @@ export function render(data: ResponseData, ctx: ViewRenderContext): HtmlRenderab
     const target = ctx.route({ path, method: "GET", query: { appId: setup.appId } })?.absoluteUiPath;
     return target ? <a href={target} target="_blank" rel="noopener noreferrer">{label}</a> : null;
   };
-  return <section data-shell-setup={setup.base}>
+  const ready = Boolean(setup.hosts.length && setup.base);
+  return <section data-shell-setup={ready ? setup.base : undefined}>
     <h4 class="h6">1. Website</h4>
     <p class="small">The website hostname selects the app. Keep your website’s DNS unchanged.</p>
     <nav class="d-flex flex-wrap gap-3 small mb-3" aria-label="App settings">
       {link("/routes", "Route Designer")}{link("/services", "Services")}{link("/auth", "Permissions")}
     </nav>
     {setup.issues.map(issue => <div class="alert alert-warning small" role="alert">{issue}</div>)}
-    {setup.hosts.length && setup.base ? <>
+    {ready ? <>
       <label class="form-label w-100">Registered website
         <select class="form-select" name="website">{setup.hosts.map(host => <option value={host}>{host}</option>)}</select>
       </label>
@@ -151,7 +152,7 @@ export function render(data: ResponseData, ctx: ViewRenderContext): HtmlRenderab
         </label>
         <datalist id={`bp-setup-names-${setup.appId}`}></datalist>
         <div class="form-text">Choose a synced name or enter the published name from your service. Only use public parameter values.</div>
-        <div data-params=""></div>
+        <div data-route-params=""></div>
       </div>
       <label class="form-label w-100 mt-2">Appearance
         <select class="form-select" name="appearance">

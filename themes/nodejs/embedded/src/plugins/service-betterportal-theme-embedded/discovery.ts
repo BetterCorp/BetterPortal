@@ -107,12 +107,15 @@ function snapshot(config: BetterPortalConfig, context: BetterPortalResolvedReque
     if (!access.canAccessFragment(fragment)) continue;
     const serviceBaseUrl = serviceBase(fragment.serviceId);
     if (!serviceBaseUrl) continue;
-    const [path, query] = fragment.targetPath.split("?", 2);
-    const params = new URLSearchParams(query);
-    params.set("_f", "embedded." + fragment.fragmentId);
+    // Keep literal encoding and raw :placeholders intact for the browser matcher.
+    const start = fragment.targetPath.indexOf("?");
+    const path = start < 0 ? fragment.targetPath : fragment.targetPath.slice(0, start);
+    const pairs = start < 0 ? [] : fragment.targetPath.slice(start + 1).split("&")
+      .filter(pair => !new URLSearchParams("?" + pair).has("_f"));
+    pairs.push("_f=" + encodeURIComponent("embedded." + fragment.fragmentId));
     routes.push({
       id: "fragment:" + fragment.fragmentId, kind: "fragment", viewId: fragment.resolvedPolicy?.viewId,
-      serviceId: fragment.serviceId, servicePath: path + "?" + params, href: fragment.targetPath,
+      serviceId: fragment.serviceId, servicePath: path + "?" + pairs.join("&"), href: fragment.targetPath,
       methods: ["GET"], serviceBaseUrl, active: false
     });
   }

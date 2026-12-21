@@ -110,6 +110,56 @@ test("shared activation must match the app and remain enabled when the sidebar i
   assert.equal((await details(app.id)).setup, undefined);
 });
 
+test("connection guidance includes only enabled, available Embedded fragment assignments", async () => {
+  const { tenant, app } = fixture();
+  const service = { ...tenant.services[1], id: uuidv7(), hostname: "https://fragments.test/widgets" };
+  tenant.services.push(service);
+  const assignment = { serviceId: service.id, fragmentId: "offer", targetPath: "/offer", enabled: true };
+  const origins = async () => (await details(app.id)).setup!.connections;
+  const initial = await origins();
+  app.fragments.other = [assignment];
+  assert.deepEqual(await origins(), initial);
+  app.fragments.embedded = [assignment, { ...assignment, fragmentId: "banner" }];
+  assert.deepEqual(await origins(), [...initial, "https://fragments.test"]);
+  app.fragments.embedded = [{ ...assignment, enabled: false }];
+  assert.deepEqual(await origins(), initial);
+  app.fragments.embedded = [assignment];
+  service.enabled = false;
+  assert.deepEqual(await origins(), initial);
+});
+
+test("incomplete panels cannot interrupt another wizard or mask its appearance with a route parameter", async t => {
+  const { tenant, app } = fixture();
+  const panel = async () => toHtmlString(renderSetup(await details(app.id), ctx));
+  const base = tenant.services[0].hostname;
+  tenant.services[0].hostname = "http://theme.test";
+  const badBase = await panel();
+  tenant.services[0].hostname = base;
+  app.hostnames = ["site.test/invalid"];
+  const badHost = await panel();
+  app.hostnames = ["site.test"];
+  app.routes[0].path = "/hello/:appearance";
+  const valid = await panel();
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const errors: string[] = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await page.setContent(`<script>var __name = value => value;</script>${badBase}${badHost}${valid}`);
+  assert.deepEqual(errors, []);
+  assert.equal(await page.locator("[data-shell-setup]").count(), 1);
+  assert.equal(await page.getByRole("alert").count(), 2);
+  await page.getByLabel("Show").selectOption("component");
+  await page.locator("[name=view]").selectOption("hello");
+  await page.getByLabel("Published name").fill("summary");
+  await page.getByRole("textbox", { name: "appearance", exact: true }).fill("custom");
+  await page.getByRole("combobox", { name: "Appearance", exact: true }).selectOption("dark");
+  const snippet = await page.getByLabel("Installation code").inputValue();
+  assert.match(snippet, /data-bp-params="{&quot;appearance&quot;:&quot;custom&quot;}"/);
+  assert.match(snippet, /data-bp-theme="dark"/);
+  assert.deepEqual(errors, []);
+});
+
 test("wizard loads on demand and generates usable page and secondary snippets", async t => {
   const { app, manifest } = fixture();
   const browser = await chromium.launch({ headless: true });

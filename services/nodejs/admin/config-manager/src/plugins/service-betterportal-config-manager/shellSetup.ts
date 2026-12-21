@@ -64,11 +64,16 @@ export async function loadShellSetup(appId: string): Promise<av.Infer<typeof She
     return url?.pathname === "/" ? [url.origin] : [];
   });
   const issues: string[] = [];
-  if (hosts.length !== app.hostnames.length) issues.push("Register an HTTPS website hostname without a path. HTTP is available on localhost.");
+  if (!hosts.length || hosts.length !== app.hostnames.length) issues.push("Register an HTTPS website hostname without a path. HTTP is available on localhost.");
   if (!setup.base) issues.push("The shell needs a public HTTPS address without credentials, a query or a hash.");
   const available = getAvailableServiceInstanceIdsForApp(config, app);
   const connections = new Set<string>();
-  for (const id of new Set([...app.routes.filter(r => r.enabled).map(r => r.serviceId), app.auth?.serviceId, app.shell?.serviceId])) {
+  const serviceIds = new Set([
+    ...app.routes.filter(r => r.enabled).map(r => r.serviceId),
+    app.auth?.serviceId, app.shell?.serviceId,
+    ...(app.fragments.embedded ?? []).filter(f => f.enabled).map(f => f.serviceId)
+  ]);
+  for (const id of serviceIds) {
     if (!id || !available.has(id)) continue;
     const url = serviceUrl(config, app, id);
     if (url) connections.add(url.origin);

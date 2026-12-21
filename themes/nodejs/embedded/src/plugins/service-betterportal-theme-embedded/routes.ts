@@ -43,15 +43,29 @@ function match(template: string, path: string) {
   return values;
 }
 
+// Keep the raw pairs until after detecting whole-value placeholders. Decoding
+// first would turn a literal %3Atype into a binding and lose nested URLs.
+function queryFields(template: string) {
+  const start = template.indexOf("?");
+  if (start < 0) return [];
+  return template.slice(start + 1).split("&").map(raw => {
+    const equals = raw.indexOf("=");
+    const param = equals < 0 ? undefined : dynamic.exec(raw.slice(equals + 1))?.[1];
+    return { raw, equals, param };
+  });
+}
+
 function fill(template: string, params: Record<string, unknown>) {
   const value = (name: string) => {
     const item = Object.hasOwn(params, name) ? params[name] : undefined;
     if ((typeof item !== "string" && typeof item !== "number") || ["", ".", ".."].includes(String(item))) throw Error("parameters");
     return encodeURIComponent(String(item));
   };
-  const [path, query] = template.split("?");
-  return "/" + parts(path).map(piece => dynamic.test(piece) ? value(piece.slice(1)) : piece).join("/") +
-    (query ? "?" + query.replace(/:([a-zA-Z_]\w*)/g, (_, key) => value(key)) : "");
+  const query = queryFields(template).map(({ raw, equals, param }) =>
+    param ? raw.slice(0, equals + 1) + value(param) : raw
+  ).join("&");
+  return "/" + parts(template).map(piece => dynamic.test(piece) ? value(piece.slice(1)) : piece).join("/") +
+    (query ? "?" + query : "");
 }
 
 export function websiteUrl(path: string) {
@@ -122,19 +136,20 @@ function serviceMatch(snapshot: Snapshot, target: URL, method: string) {
     const relative = target.pathname.slice(new URL(base(route) + "/").pathname.length);
     const args = match(route.servicePath, relative.replace(/\/__sse$/, ""));
     if (!args) return [];
-    const query = new URLSearchParams(route.servicePath.split("?")[1]);
-    let constrained = 0;
-    for (const [key, template] of query) {
+    let constrained = 0, keys = 0;
+    for (const { raw, param } of queryFields(route.servicePath)) {
+      if (!raw) continue;
+      const [key, template] = new URLSearchParams("?" + raw).entries().next().value!;
       const values = target.searchParams.getAll(key);
       if (!values.length) return [];
-      const param = dynamic.exec(template)?.[1];
+      keys++;
       if (param && !Object.hasOwn(args, param)) args[param] = values[0];
       const expected = param ? args[param] : template;
       if (values.some(value => value !== expected)) return [];
       if (!param || Object.hasOwn(route.fixedParams ?? {}, param)) constrained++;
     }
     if (Object.entries(route.fixedParams ?? {}).some(([k,v]) => k in args && args[k] !== v)) return [];
-    return [{route, args, constrained, keys: query.size, path: specificity(route.servicePath)}];
+    return [{route, args, constrained, keys, path: specificity(route.servicePath)}];
   });
   return candidates.sort((a,b) => a.path - b.path || b.constrained - a.constrained || b.keys - a.keys)[0];
 }

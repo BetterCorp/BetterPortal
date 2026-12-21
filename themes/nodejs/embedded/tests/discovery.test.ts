@@ -106,6 +106,14 @@ test("anonymous and authenticated discovery differ by authorized routes and meth
   assert.equal((await request()).status, 503);
 });
 
+test("assigned fragment URLs preserve nested queries and raw bindings while replacing the selector", async () => {
+  const { config, request } = fixture();
+  const target = "/items?next=/search?q=tea&sort=created:desc&kind=:type&literal=%3Atype&tag=a%20b&tag=c";
+  config.apps[0].fragments.embedded[0].targetPath = target + "&%5Ff=old&_f=wrong";
+  const { routes } = await (await request()).json() as { routes: Array<{ id: string; servicePath: string }> };
+  assert.equal(routes.find(route => route.id === "fragment:summary")?.servicePath, target + "&_f=embedded.summary");
+});
+
 test("discovery uses app theme, tenant setting and explicit app mode in order", async () => {
   const { config, plugin, request } = fixture();
   const ticket = {tenantId};

@@ -18,6 +18,7 @@ interface Mount {
   outlet: HTMLElement;
   status: HTMLElement;
   styles?: Promise<void>;
+  cancelStyles?: () => void;
   controller?: ReturnType<typeof controls>;
   pending?: AbortController;
   path?: URL;
@@ -77,11 +78,11 @@ export async function createWebsite(base: string, initial: Response, version: st
     m.status.replaceChildren();
   }
 
-  function invalidate() {
-    for (const m of mounts.values()) clear(m);
+  function invalidate(except?: HTMLElement) {
+    for (const m of mounts.values()) if (m.el !== except) clear(m);
     // Let an auth response's HX-Location take precedence over a simple reload.
     setTimeout(() => {
-      for (const m of mounts.values()) if (!m.pending || m.pending.signal.aborted) void load(m);
+      for (const m of mounts.values()) if (m.el !== except && (!m.pending || m.pending.signal.aborted)) void load(m);
     }, 0);
   }
 
@@ -181,12 +182,18 @@ export async function createWebsite(base: string, initial: Response, version: st
       const css = document.createElement("link");
       css.rel = "stylesheet";
       css.href = base + "_themes/embedded/assets/website.css" + version;
-      css.onload = () => resolve();
-      css.onerror = () => {
+      const finish = (loaded: boolean) => {
+        clearTimeout(timeout);
+        css.onload = css.onerror = null;
+        m.cancelStyles = undefined;
+        if (loaded) return resolve();
         m.styles = undefined;
         css.remove();
         reject(Error("styles"));
       };
+      const timeout = setTimeout(() => finish(false), 20000);
+      css.onload = () => finish(true);
+      css.onerror = m.cancelStyles = () => finish(false);
       m.root.prepend(css);
     });
   }
@@ -211,7 +218,8 @@ export async function createWebsite(base: string, initial: Response, version: st
       const selector = m.path ? document.createElement('div') : el;
       const {route, target} = destination(config, selector, url);
       const request = async (input: URL, init: RequestInit) => {
-        const response = await session.request(input, init);
+        const response = await session.request(input, init, el);
+        if (m.pending !== pending || mounts.get(el) !== m) return new Response(null, {status:204});
         if (redirect(m, response)) return new Response(null, {status:204});
         return response;
       };
@@ -226,7 +234,8 @@ export async function createWebsite(base: string, initial: Response, version: st
       signal.throwIfAborted();
       redirects.delete(m);
       m.controller?.destroy();
-      m.controller = controls({root, outlet, route, target, request, config, primary: m === primary,
+      m.controller = controls({root, outlet, route, target, request, config: session.config, primary: m === primary,
+        current: () => m.pending === pending && mounts.get(el) === m,
         navigate: (url, replace, response) => navigate(m, url, replace, response), error: code => error(m,code)});
       m.controller.render(html);
       signal.throwIfAborted();
@@ -281,6 +290,9 @@ export async function createWebsite(base: string, initial: Response, version: st
       session.listen(lifetime.signal);
       listenForAppearance(lifetime.signal);
       window.addEventListener("popstate", () => void sync(), {signal:lifetime.signal});
+      window.addEventListener("hashchange", () => {
+        if (primary) anchor(primary,currentUrl());
+      }, {signal:lifetime.signal});
     }
     return load(m);
   }
@@ -289,6 +301,7 @@ export async function createWebsite(base: string, initial: Response, version: st
     if (!m) return;
     if (m === primary) primary = undefined;
     clear(m);
+    m.cancelStyles?.();
     mounts.delete(el);
     m.root.replaceChildren(document.createElement("slot"));
     if (!mounts.size) {

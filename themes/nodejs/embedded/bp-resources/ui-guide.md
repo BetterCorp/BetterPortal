@@ -10,7 +10,7 @@ Use `_renderer.bootstrap5` for the Embedded shell. It supplies light and dark Bo
 - Use semantic HTML, visible labels, keyboard-operable controls and responsive wrapping.
 - Prefer one column. Avoid persistent navigation, wide tables, fixed positioning and viewport-sized panels.
 - Use the same `ctx.route(input?)` in API handlers and renderers. Omit the target for self. Select `apiPath`/`absoluteApiPath` for API requests, `viewPath`/`absoluteViewPath` for HTML requests, and `uiPath` only for explicit shell navigation/history and `absoluteUiPath` for public links; never prefer UI fields in service-renderer controls. Pass a declared dependency alias in `serviceId`; renderers resolve links from domain data and cursors. API handlers must not add internal URL fields to their response for views. Resolve POST/PUT/DELETE destinations with the corresponding method in the renderer, and use `sse: true` with `absoluteViewPath` for HTML streams.
-- Plain internal `<a href="/route">` links and GET/POST forms are automatically upgraded to HTMX and routed through the owning service. A bare `<form>` posts to the current service view. Use `data-bp-no-override` for intentional native links.
+- Plain internal `<a href="/route">` links and GET/POST forms are automatically upgraded to HTMX and routed through the owning service. A bare `<form>` uses GET on the current service view. Use `method="post"` or an explicit `hx-post` for a POST submission. Use `data-bp-no-override` for intentional native links.
 - Use normal forms and HTMX swaps. Provide loading, empty, validation and error states.
 - Use `hx-download` for authenticated files and `HX-Trigger` events for passive refresh.
 - Do not add a SPA framework, iframe, client router, state library or hardcoded service URL.
