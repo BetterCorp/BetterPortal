@@ -7,8 +7,8 @@ const setupScript = js(() => {
   document.querySelectorAll<HTMLElement>("[data-shell-setup]:not([data-bound])").forEach(panel => {
     panel.dataset.bound = "true";
     const field = (name: string) => panel.querySelector<HTMLInputElement>(`[name="${name}"]`)!;
-    const host = field("website");
-    const verify = panel.querySelector<HTMLAnchorElement>("[data-verify]")!;
+    const host = panel.querySelector<HTMLSelectElement>("[name=website]")!;
+    const links = panel.querySelectorAll<HTMLAnchorElement>("[data-verify]");
     const kind = field("kind");
     const catalog = panel.querySelector<HTMLSelectElement>("[name=view]")!;
     const params = panel.querySelector<HTMLElement>("[data-params]")!;
@@ -56,9 +56,7 @@ const setupScript = js(() => {
       const head = hint.checked && !hint.disabled ? preload.outerHTML + "\n" : "";
       output.value = markup ? head + loader.outerHTML.replace('defer=""', "defer") + "\n" + markup : "";
       buttons.forEach(button => { button.disabled = !markup; });
-      const url = new URL(verify.dataset.example || "/", host.value);
-      verify.href = url.origin === host.value ? url.href : host.value;
-      verify.textContent = "Open " + verify.href;
+      links.forEach((link, index) => { link.hidden = index !== host.selectedIndex; });
     };
     const select = () => {
       const secondary = kind.value !== "page";
@@ -183,7 +181,12 @@ export function render(data: ResponseData, ctx: ViewRenderContext): HtmlRenderab
       </details>
       <h4 class="h6 mt-4">4. Verify setup</h4>
       <p class="small">Use the real website. Check the view, reload a detail page and try Back and Forward. Verify sign-in where required.</p>
-      <a class="text-break" data-verify="" data-example={setup.example} target="_blank" rel="noopener noreferrer"></a>
+      {setup.hosts.map((host, index) => {
+        const url = new URL(setup.example || "/", host);
+        const href = url.origin === host && !url.username && !url.password ? url.href : host;
+        return <a class="text-break" data-verify="" href={href} hidden={index !== 0}
+          target="_blank" rel="noopener noreferrer">Open {href}</a>;
+      })}
       <script>{setupScript}</script>
     </> : null}
   </section>;

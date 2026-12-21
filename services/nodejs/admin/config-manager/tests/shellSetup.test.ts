@@ -151,7 +151,14 @@ test("wizard loads on demand and generates usable page and secondary snippets", 
   await wizard.getByRole("button", { name: "Copy header" }).click();
   await wizard.getByRole("status").filter({ hasText: /Copied|manually/ }).waitFor({ timeout: 1500 });
   await wizard.getByLabel("Registered website").selectOption("https://www.site.test");
-  assert.equal(await wizard.locator("[data-verify]").getAttribute("href"), "https://www.site.test/hello");
+  const verification = wizard.locator("[data-verify]:visible");
+  assert.equal(await verification.count(), 1);
+  assert.equal(await verification.getAttribute("href"), "https://www.site.test/hello");
+  await wizard.getByLabel("Registered website").evaluate((select: HTMLSelectElement) => {
+    select.selectedOptions[0].value = "https://other.example";
+    select.dispatchEvent(new Event("change"));
+  });
+  assert.equal(await verification.getAttribute("href"), "https://www.site.test/hello");
   await wizard.getByLabel("Show").selectOption("component");
   await wizard.locator("[name=view]").selectOption("hello");
   await wizard.getByLabel("Published name").fill("/unmounted");
