@@ -119,7 +119,15 @@ def run_clients(urls, labels, *, public_errors_only=False):
                  reply={"status": 409, "body": approved}, expected=409, count=1,
                  validate=lambda values: expect(values[0], {"status": 409, "error": approved["error"],
                      "code": "profile.name_taken", "publicMessage": approved["error"]}))
+            def public_body(message):
+                return {"error": message, "publicError": {"code": "profile.invalid", "message": message}}
+            visible = "\ufeff Keep this text. \ufeff"
+            case("public-message-verbatim", reply={"status": 422, "body": public_body(visible)}, expected=422, count=1,
+                 validate=lambda values: expect(values[0], {"status": 422, "error": visible,
+                     "code": "profile.invalid", "publicMessage": visible}))
             for name, reply in [
+                ("blank-bom", {"body": public_body("\ufeff")}),
+                ("blank-mixed", {"body": public_body(" \ufeff\u00a0\ufeff ")}),
                 ("legacy", {"body": {"error": "Invalid", "issues": []}}),
                 ("html", {"type": "text/html", "body": approved}),
                 ("invalid-code", {"body": {**approved, "publicError": {"code": "invalid", "message": approved["error"]}}}),

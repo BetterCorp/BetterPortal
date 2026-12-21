@@ -61,7 +61,9 @@ async def _http_failure(response: httpx.Response, limit: int) -> ClientError:
         if not isinstance(approved, dict): return fallback
         code, message = approved.get("code"), approved.get("message")
         if (isinstance(code, str) and len(code) <= 96 and re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*(?:[.][A-Za-z][A-Za-z0-9_-]*)+", code)
-                and isinstance(message, str) and message.strip() and data.get("error") == message
+                and isinstance(message, str) and data.get("error") == message
+                # JavaScript trim also treats U+FEFF as whitespace. Preserve the original text.
+                and any(c != "\ufeff" and not c.isspace() for c in message)
                 and len(message.encode("utf-16-le")) <= 512
                 and not any(unicodedata.category(char) in {"Cc", "Cs", "Zl", "Zp"} for char in message)):
             return ClientError(status, message, code=code)

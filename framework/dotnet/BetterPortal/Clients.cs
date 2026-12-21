@@ -127,7 +127,9 @@ public sealed class ServiceClients : IAsyncDisposable
                 approved.GetValueOrDefault("code") is string code && code.Length <= 96 &&
                 Regex.IsMatch(code, @"\A[A-Za-z][A-Za-z0-9_-]*(?:\.[A-Za-z][A-Za-z0-9_-]*)+\z") &&
                 approved.GetValueOrDefault("message") is string message && message.Length <= 256 &&
-                !string.IsNullOrWhiteSpace(message) && !message.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029') &&
+                // JavaScript trim also treats U+FEFF as whitespace. Preserve the original text.
+                message.Any(c => c != '\uFEFF' && !char.IsWhiteSpace(c)) &&
+                !message.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029') &&
                 body.GetValueOrDefault("error") as string == message)
                 return new ClientException(status, message, code);
         }
