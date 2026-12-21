@@ -20,6 +20,7 @@ import {
 } from "@betterportal/framework";
 import { generateApiKey, hashApiKey } from "./storage/core.js";
 import { apiRoutePath, pageRoutePath, appRoutePatternKey, mountSuppliesServiceParams, serviceRouteSlug } from "./routeMounts.js";
+import { reconcilePreviewConnections } from "./m2mConnections.js";
 
 export const PREVIEW_DEPLOYMENT_API_BASE = "/api/preview-groups";
 
@@ -297,6 +298,7 @@ export function provisionPreviewDeployment(
   if (discovered.length) group.updatedAt = timestamp;
   config.previewEnvironmentDeployments.push(deployment);
   reconcilePreviewDeploymentFromCache(config, deployment);
+  reconcilePreviewConnections(config, deployment.id);
   return { deployment, credentials, created: true };
 }
 
@@ -373,6 +375,7 @@ export function reconcilePreviewService(
     reconcileRoutesForService(app, serviceInstanceId, { ...manifest, serviceId: servicePluginId(config, serviceInstanceId) ?? manifest.serviceId });
     rebuildPreviewMenu(config, app);
     if (before !== JSON.stringify({ routes: app.routes, menu: app.menu })) changed = true;
+    if (reconcilePreviewConnections(config, deployment.id)) changed = true;
   }
   return changed;
 }
@@ -453,6 +456,7 @@ function updateDeployment(
   }
   const app = config.apps.find(candidate => candidate.id === deployment.appId);
   if (app) rebuildPreviewMenu(config, app);
+  reconcilePreviewConnections(config, deployment.id);
   return { deployment, credentials, created: false };
 }
 

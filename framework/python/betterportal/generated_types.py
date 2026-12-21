@@ -1,4 +1,4 @@
-# Generated from AnyVali documents; do not edit. SHA256: e8f0f5d51ec35c9d79c20a828736930513620de17b259dbd069fc2ce0bb70aed
+# Generated from AnyVali documents; do not edit. SHA256: 19925000ca568dc30713e7f46a601ff9b866b5423eb12c58bbf3ae799519eb77
 from __future__ import annotations
 from typing import Any, Literal, NoReturn, TypeAlias, Union
 from typing_extensions import NotRequired, Required, TypedDict
@@ -2772,6 +2772,7 @@ PluginManifestInput = TypedDict('PluginManifestInput', {
 })
 
 PreviewEnvironmentDeployment = TypedDict('PreviewEnvironmentDeployment', {
+    'connectionRevision': NotRequired['int'],
     'effectiveConfig': NotRequired['PreviewEnvironmentDeploymentEffectiveconfig'],
     'credentialReplay': NotRequired['PreviewEnvironmentDeploymentCredentialreplay'],
     'id': Required['str'],
@@ -2800,6 +2801,7 @@ PreviewEnvironmentDeploymentEffectiveconfig = TypedDict('PreviewEnvironmentDeplo
 })
 
 PreviewEnvironmentDeploymentInput = TypedDict('PreviewEnvironmentDeploymentInput', {
+    'connectionRevision': NotRequired['int'],
     'effectiveConfig': NotRequired['PreviewEnvironmentDeploymentInputEffectiveconfig'],
     'credentialReplay': NotRequired['PreviewEnvironmentDeploymentInputCredentialreplay'],
     'id': Required['str'],

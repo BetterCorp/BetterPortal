@@ -565,6 +565,9 @@ export const PreviewEnvironmentDeploymentServiceSchema = av.object({
 export type PreviewEnvironmentDeploymentService = Infer<typeof PreviewEnvironmentDeploymentServiceSchema>;
 
 export const PreviewEnvironmentDeploymentSchema = av.object({
+  // Connection decisions share a revision so concurrent manifest syncs retry
+  // against the accepted decision instead of creating competing bindings.
+  connectionRevision: av.optional(av.int().min(0)),
   // Optional only for reading pre-migration configurations. Storage materializes
   // this snapshot once; running deployments never inherit live template edits.
   effectiveConfig: av.optional(av.object({
