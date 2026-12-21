@@ -77,8 +77,20 @@ export interface M2MConnectionSelection {
 type M2MContext = ServiceRegistryContext & Pick<BetterPortalConfig, "apps" | "m2m">
   & Partial<Pick<BetterPortalConfig, "previewEnvironmentDeployments" | "manifestCache">>;
 
+/** Match the dedicated tenant and app created by provisionPreviewDeployment. */
+export function previewConnectionDeployment(config: M2MContext, app: BetterPortalApp) {
+  if (app.slug !== `preview-${app.id}` || app.hostnames.length !== 1) return undefined;
+  const tenant = config.tenants.find(row => row.id === app.tenantId);
+  if (!tenant || tenant.slug !== `preview-${tenant.id}`) return undefined;
+  const matches = config.previewEnvironmentDeployments?.filter(row => row.appId === app.id || row.tenantId === tenant.id);
+  if (matches?.length !== 1) return undefined;
+  const [deployment] = matches;
+  return deployment.appId === app.id && deployment.tenantId === tenant.id && deployment.hostname === app.hostnames[0]
+    ? deployment : undefined;
+}
+
 function recordPreviewConnectionChange(config: M2MContext, app: BetterPortalApp, timestamp: string): void {
-  const deployment = config.previewEnvironmentDeployments?.find(candidate => candidate.appId === app.id && candidate.tenantId === app.tenantId);
+  const deployment = previewConnectionDeployment(config, app);
   if (!deployment) return;
   deployment.connectionRevision = (deployment.connectionRevision ?? 0) + 1;
   deployment.updatedAt = timestamp;
@@ -111,7 +123,7 @@ type ConnectionManifest = Pick<CachedManifest, "apiContracts" | "m2mRequests">;
 
 function connectionManifests(config: M2MContext, app: BetterPortalApp, cache: ReadonlyMap<string, CachedManifest>) {
   const manifests = new Map<string, ConnectionManifest>();
-  const deployment = config.previewEnvironmentDeployments?.find(row => row.appId === app.id && row.tenantId === app.tenantId);
+  const deployment = previewConnectionDeployment(config, app);
   if (deployment) {
     // Count only concrete, persisted peers. Plugin fallbacks and the process cache
     // can describe a different deployment, even for an otherwise valid instance.
@@ -363,7 +375,9 @@ export function approveM2MConnections(
 /** Approve only unambiguous requests between this deployment's own instances. */
 export function reconcilePreviewConnections(config: BetterPortalConfig, deploymentId: string): boolean {
   const deployment = config.previewEnvironmentDeployments.find(candidate => candidate.id === deploymentId);
-  if (!deployment || !config.apps.some(app => app.id === deployment.appId && app.tenantId === deployment.tenantId)) return false;
+  if (!deployment) return false;
+  const app = config.apps.find(row => row.id === deployment.appId);
+  if (!app || previewConnectionDeployment(config, app) !== deployment) return false;
   const selections = buildM2MConnectionModel(config, deployment.appId)
     .filter(row => row.status === "pending" && row.candidates.length === 1)
     .map(row => ({ sourceServiceId: row.sourceServiceId, requestId: row.requestId,
@@ -375,7 +389,7 @@ export function revokeM2MConnection(config: M2MContext, appId: string, bindingId
   const app = config.apps.find((candidate) => candidate.id === appId);
   const binding = config.m2m.bindings.find((candidate) => candidate.id === bindingId);
   if (!app || !binding || binding.appId !== app.id || binding.tenantId !== app.tenantId) return false;
-  const preview = config.previewEnvironmentDeployments?.some(deployment => deployment.appId === app.id && deployment.tenantId === app.tenantId);
+  const preview = previewConnectionDeployment(config, app);
   if (preview && !binding.enabled) return false;
   config.m2m.grants = config.m2m.grants.filter((grant) => grant.bindingId !== bindingId);
   if (preview) {

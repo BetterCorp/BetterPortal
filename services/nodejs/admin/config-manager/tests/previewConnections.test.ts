@@ -145,6 +145,48 @@ test('duplicate preview requests leave a stored binding stale and revocable', ()
   assert.equal(buildPreviewConnections(config, selected.id)!.connections[0].status, 'revoked');
 });
 
+test('preview connections require the unique disposable app and tenant created for the deployment', () => {
+  for (const mismatch of ['app slug', 'tenant slug', 'hostname', 'extra hostname', 'duplicate deployment', 'missing tenant']) {
+    const { config, deployments: [deployment] } = fixture();
+    const app = config.apps.find(row => row.id === deployment.appId)!;
+    const tenant = config.tenants.find(row => row.id === deployment.tenantId)!;
+    if (mismatch === 'app slug') app.slug = 'preview-' + uuidv7();
+    if (mismatch === 'tenant slug') tenant.slug = 'preview-' + uuidv7();
+    if (mismatch === 'hostname') deployment.hostname = 'different.example';
+    if (mismatch === 'extra hostname') app.hostnames.push('alias.example');
+    if (mismatch === 'duplicate deployment') config.previewEnvironmentDeployments.push({ ...deployment, id: uuidv7() });
+    if (mismatch === 'missing tenant') config.tenants = config.tenants.filter(row => row !== tenant);
+    const before = structuredClone(config);
+    assert.equal(buildPreviewConnections(config, deployment.id), undefined, mismatch);
+    assert.equal(reconcilePreviewConnections(config, deployment.id), false, mismatch);
+    assert.deepEqual(config, before, mismatch);
+  }
+});
+
+test('a deployment reference alone does not change ordinary manual approval or revocation', () => {
+  const { config, deployments: [deployment], sourceAppId } = fixture();
+  const app = config.apps.find(row => row.id === sourceAppId)!;
+  const tenant = config.tenants.find(row => row.id === app.tenantId)!;
+  for (const member of deployment.services) {
+    const service = tenant.services.find(row => row.serviceId === member.serviceId)!;
+    const manifest = config.manifestCache.find(row => row.serviceId === member.instanceId)!;
+    config.manifestCache.push({ ...manifest, serviceId: service.id });
+    member.instanceId = service.id;
+  }
+  Object.assign(deployment, { appId: app.id, tenantId: tenant.id, hostname: app.hostnames[0] });
+  const revision = deployment.connectionRevision;
+  assert.equal(reconcilePreviewConnections(config, deployment.id), false);
+  assert.equal(buildPreviewConnections(config, deployment.id), undefined);
+  const [request] = buildM2MConnectionModel(config, app.id, new Map());
+  assert.equal(request.status, 'pending');
+  const [binding] = approveM2MConnections(config, app.id, [request], new Map()).created;
+  assert.equal(config.m2m.grants.length, 1);
+  assert.equal(revokeM2MConnection(config, app.id, binding), true);
+  assert.equal(config.m2m.bindings.length, 0);
+  assert.equal(config.m2m.grants.length, 0);
+  assert.equal(deployment.connectionRevision, revision);
+});
+
 test('automatic preview approval preserves explicit revocation across refresh and serialization', () => {
   const { config, deployments } = fixture();
   const selected = deployments[0];
