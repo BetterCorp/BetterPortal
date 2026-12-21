@@ -60,15 +60,23 @@ import { pathToFileURL } from 'node:url';
 const {name, pkg, id, plugin} = JSON.parse(process.argv[2]);
 const version = process.argv[3];
 const expected = JSON.parse(readFileSync('package.json')).dependencies;
-for (const dep of ['@betterportal/framework', '@betterportal/plugin-bsb', pkg]) expected[dep] = version;
-if (name === 'bootstrap1' || name === 'embedded') expected['@betterportal/theme-runtime'] = version;
+assert.equal(expected[pkg], version);
 for (const [dep, wanted] of Object.entries(expected)) {
   assert.equal(JSON.parse(readFileSync('node_modules/' + dep + '/package.json')).version, wanted, dep);
 }
+// npm may install the framework and adapter under the service instead of hoisting them.
+const service = pathToFileURL('node_modules/' + pkg + '/package.json').href;
+const dependencies = ['@betterportal/framework', '@betterportal/plugin-bsb'];
+if (name === 'bootstrap1' || name === 'embedded') dependencies.push('@betterportal/theme-runtime');
+const parents = [service, pathToFileURL('node_modules/@bsb/base/package.json').href];
+for (const dep of dependencies) {
+  const parent = import.meta.resolve(dep + '/package.json', service);
+  assert.equal(JSON.parse(readFileSync(new URL(parent))).version, version, dep);
+  if (dep !== '@betterportal/theme-runtime') parents.push(parent);
+}
 // The adapter and service compose schemas. Both must import the same validator as BSB.
-for (const dep of ['@bsb/base', '@betterportal/framework', '@betterportal/plugin-bsb', pkg]) {
-  const parent = pathToFileURL('node_modules/' + dep + '/package.json').href;
-  assert.equal(import.meta.resolve('anyvali', parent), import.meta.resolve('anyvali'), dep + ' uses a different AnyVali');
+for (const parent of parents) {
+  assert.equal(import.meta.resolve('anyvali', parent), import.meta.resolve('anyvali'), parent + ' uses a different AnyVali');
 }
 assert(JSON.parse(readFileSync('node_modules/' + pkg + '/bsb-plugin.json')).nodejs.some(p => p.id === plugin));
 if (name === 'docs-site') assert(readdirSync('docs/getting-started').some(f => f.endsWith('.md')));
