@@ -27,7 +27,7 @@ const parts = (path: string) => path.split("?")[0].split("/").filter(Boolean);
 const specificity = (path: string) => parts(path).filter(piece => piece.startsWith(":")).length;
 const base = (route: Route) => route.serviceBaseUrl.replace(/\/+$/, "");
 const dynamic = /^:([a-zA-Z0-9_-]+)$/;
-const isPage = (route: Route) => route.kind !== "api" && !route.id.startsWith("fragment:") &&
+const isPage = (route: Route) => route.kind !== "api" && route.kind !== "fragment" && !route.id.startsWith("fragment:") &&
   (!route.methods || route.methods.includes("GET"));
 
 function match(template: string, path: string) {
@@ -128,9 +128,9 @@ export function serviceUrl(input: string, route: Route, current: URL) {
     ? new URL(base(route) + input) : new URL(input, current);
 }
 
-function serviceMatch(snapshot: Snapshot, target: URL, method: string) {
+function serviceMatch(routes: Route[], target: URL, method: string) {
   if (target.username || target.password) return;
-  const candidates = snapshot.routes.flatMap(route => {
+  const candidates = routes.flatMap(route => {
     if (!target.href.startsWith(base(route) + "/") || !route.servicePath) return [];
     if (!(route.methods ?? ["GET"]).includes(method)) return [];
     const relative = target.pathname.slice(new URL(base(route) + "/").pathname.length);
@@ -155,12 +155,13 @@ function serviceMatch(snapshot: Snapshot, target: URL, method: string) {
 }
 
 export function serviceRoute(snapshot: Snapshot, target: URL, method: string) {
-  return serviceMatch(snapshot, target, method)?.route;
+  return serviceMatch(snapshot.routes, target, method)?.route;
 }
 
 export function pageUrl(snapshot: Snapshot, target: URL): URL | undefined {
-  const hit = serviceMatch(snapshot, target, "GET");
-  if (!hit || !isPage(hit.route) || target.pathname.endsWith("/__sse")) return;
+  if (target.pathname.endsWith("/__sse") || target.searchParams.has("_f") || target.searchParams.has("_c")) return;
+  const hit = serviceMatch(snapshot.routes.filter(isPage), target, "GET");
+  if (!hit) return;
   try { return websiteUrl(fill(hit.route.href, hit.args) + target.search + target.hash); }
   catch { return; }
 }

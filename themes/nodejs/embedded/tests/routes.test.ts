@@ -51,3 +51,23 @@ test("fragment query bindings keep their selector and reject a different nested 
   target.searchParams.set("next", "/search?q=coffee");
   assert.equal(serviceRoute(snapshot, target, "GET"), undefined);
 });
+
+test("reverse navigation only ranks pages while requests can also match API and fragment mounts", () => {
+  const api: Route = { ...route("/api", "/items"), kind: "api" };
+  const fragment: Route = { ...route("fragment:card", "/items?_f=card"), kind: "fragment" };
+  const catalog = route("/catalog", "/items");
+  const target = new URL(serviceBaseUrl + "/items?tag=green%20tea#results");
+  for (const snapshot of [scope(api, catalog), scope(catalog, api)]) {
+    assert.equal(pageUrl(snapshot, target)?.href, website + "/catalog?tag=green%20tea#results");
+  }
+  assert.equal(pageUrl(scope(api), target), undefined);
+  assert.equal(serviceRoute(scope(api), target, "GET"), api);
+  target.search = "?_f=card";
+  const snapshot = scope(fragment, api, catalog);
+  assert.equal(serviceRoute(snapshot, target, "GET"), fragment);
+  assert.equal(pageUrl(snapshot, target), undefined);
+  assert.equal(pageUrl(scope(fragment, api), target), undefined);
+  for (const suffix of ["?_c=card", "/__sse"]) {
+    assert.equal(pageUrl(snapshot, new URL(serviceBaseUrl + "/items" + suffix)), undefined);
+  }
+});
