@@ -358,3 +358,44 @@ test("host fallback respects configured system mode when storage is unavailable"
   await page.emulateMedia({colorScheme:"dark"});
   await expect(panel).toHaveCSS("color-scheme","dark");
 });
+
+test("service images and ordinary GET and POST forms keep their origin and method", async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await fixture(page,main);
+  const images: string[] = [], requests: string[] = [];
+  await page.route("**/*.svg", r => {
+    images.push(r.request().url());
+    return r.fulfill({contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>'});
+  });
+  await page.route(service + "/base/action**", r => {
+    const req = r.request();
+    const headers = {"access-control-allow-origin":website,"access-control-allow-methods":"GET, POST, OPTIONS",
+      "access-control-allow-headers":req.headers()["access-control-request-headers"] || "*"};
+    if (req.method() === "OPTIONS") return r.fulfill({status:204, headers});
+    requests.push(req.method() + new URL(req.url()).search);
+    const body = requests.length === 1
+      ? '<img id="map" src="/docs-assets/map.svg"><div bp-no-override><img id="raw" src="/raw.svg"></div>' +
+        '<div data-bp-service="signin"><img id="owned" src="mark.svg"></div><form id="other" hx-put="/action"></form>' +
+        '<form action="/action"><input name="q" value="open"><button>Filter</button></form>'
+      : req.method() === "GET"
+        ? '<img id="next" src="next.svg"><form action="/action" method="POST"><button>Save</button></form>'
+        : '<b>Saved</b>';
+    return r.fulfill({headers,contentType:"text/html",body});
+  });
+  await page.goto(website + "/action");
+  const primary = page.locator("#primary");
+  await expect(primary.locator("#map")).toHaveAttribute("src",service+"/base/docs-assets/map.svg");
+  await expect(primary.locator("#raw")).toHaveAttribute("src","/raw.svg");
+  await expect(primary.locator("#owned")).toHaveAttribute("src",service+"/base/mark.svg");
+  await expect(primary.locator("#other")).toHaveAttribute("hx-put",service+"/base/action");
+  await expect(primary.locator("#other")).not.toHaveAttribute("hx-get");
+  await primary.getByText("Filter").click();
+  await expect(primary.locator("#next")).toHaveAttribute("src",service+"/base/next.svg");
+  await primary.getByText("Save").click();
+  await expect(primary.locator("b")).toHaveText("Saved");
+  assert.deepEqual(requests,["GET","GET?q=open","POST"]);
+  assert.deepEqual(new Set(images), new Set([website+"/raw.svg",service+"/base/docs-assets/map.svg",
+    service+"/base/mark.svg",service+"/base/next.svg"]));
+});

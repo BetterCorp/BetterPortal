@@ -18,7 +18,7 @@ type Controls = {
 };
 
 const verbs = ["hx-get", "hx-post", "hx-put", "hx-patch", "hx-delete"];
-const allowed = [...verbs, "hx-headers", "hx-target", "hx-trigger", "hx-swap", "hx-select", "hx-disable",
+const allowed = [...verbs, "bp-no-override", "hx-headers", "hx-target", "hx-trigger", "hx-swap", "hx-select", "hx-disable",
   "hx-confirm", "hx-encoding", "hx-indicator", "hx-include", "hx-vals", "hx-download", "hx-sse:connect", "hx-sse:swap",
   "hx-ext", "hx-disabled-elt", "hx-swap-oob", "hx-push-url", "hx-replace-url"];
 
@@ -56,6 +56,13 @@ export function controls(options: Controls) {
         if (!raw) continue;
         el.setAttribute(attr, serviceUrl(raw, local, target).href);
       }
+      if (el instanceof HTMLImageElement && !el.closest("[bp-no-override],[data-bp-no-override]")) {
+        const src = el.getAttribute("src")?.trim();
+        if (src && !/^(?:[a-z][\w+.-]*:|\/\/|#)/i.test(src)) {
+          const base = local.serviceId === route.serviceId ? target : new URL(local.serviceBaseUrl.replace(/\/+$/, "") + "/");
+          el.src = serviceUrl(src, local, base).href;
+        }
+      }
       if (el instanceof HTMLAnchorElement && el.hasAttribute("href")) {
         const raw = el.getAttribute("href")!;
         if (raw.startsWith("#") || el.closest("[bp-no-override],[data-bp-no-override]")) continue;
@@ -69,7 +76,7 @@ export function controls(options: Controls) {
       if (el instanceof HTMLFormElement) {
         const raw = el.getAttribute("action");
         if (!verbs.some(attr => el.hasAttribute(attr))) {
-          el.setAttribute(el.getAttribute("method")?.toLowerCase() === "get" ? "hx-get" : "hx-post",
+          el.setAttribute(el.getAttribute("method")?.toLowerCase() === "post" ? "hx-post" : "hx-get",
             serviceUrl(raw || "", local, target).href);
           if (!el.hasAttribute("hx-target")) el.setAttribute("hx-target", "#bp-main");
         }
@@ -95,15 +102,16 @@ export function controls(options: Controls) {
     const type = response.headers.get("content-type") ?? "";
     if (!type.includes("text/html")) return new Response(null, {status: response.status, headers: response.headers});
     // Sanitize before HTMX parses response directives such as out-of-band swaps.
-    const host = document.createElement("div");
-    host.append(clean(await response.text()));
+    // Keep resources inert until prepare() has resolved service-relative URLs.
+    const host = document.createElement("template");
+    host.content.append(clean(await response.text()));
     const result = new Response(host.innerHTML, {status:response.status, headers:response.headers});
     Object.defineProperty(result, "url", {value:url.href});
     return result;
   }, (fragment, source) => {
     // Includes SSE, which does not pass through response.text().
-    const box = document.createElement("div");
-    box.append(...Array.from(fragment.childNodes));
+    const box = document.createElement("template");
+    box.content.append(...Array.from(fragment.childNodes));
     fragment.append(clean(box.innerHTML));
     prepare(fragment, source);
   });
