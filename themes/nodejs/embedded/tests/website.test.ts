@@ -399,3 +399,58 @@ test("service images and ordinary GET and POST forms keep their origin and metho
   assert.deepEqual(new Set(images), new Set([website+"/raw.svg",service+"/base/docs-assets/map.svg",
     service+"/base/mark.svg",service+"/base/next.svg"]));
 });
+
+test("component and fragment GET forms swap locally and preserve the primary page", async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const {calls} = await fixture(page,main +
+    '<div id="widget" data-bp-embed data-bp-component="filter"></div>' +
+    '<div id="part" data-bp-embed data-bp-fragment="filter"></div>');
+  await page.route(service+"/base/orders/42**", r => {
+    const url = new URL(r.request().url());
+    if (!url.searchParams.has("_c") && !url.searchParams.has("_f") || url.searchParams.has("_c","nested")) return r.fallback();
+    return r.fulfill({headers:{"access-control-allow-origin":website},contentType:"text/html",
+      body:'<form action="/action"><input name="filter" value="open"><button>Filter</button></form>'});
+  });
+  await page.goto(website + deep);
+  await page.locator("#primary input").fill("Unsaved");
+  for (const id of ["#widget","#part"]) {
+    await page.locator(id + " button").click();
+    await expect(page.locator(id + " b")).toHaveText("Saved once");
+    assert.equal(page.url(),website+deep);
+    await expect(page.locator("#primary input")).toHaveValue("Unsaved");
+  }
+  assert.equal(calls.filter(s => s === "GET /base/action?filter=open").length,2);
+});
+
+test("service query constraints select the right website mount and survive reload", async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await fixture(page,main);
+  const routes = [route("/fallback","/report"),route("/reports/:type","/report?type=:type"),
+    ...["sales","costs"].map(type => ({...route("/"+type,"/report?type=:type"),fixedParams:{type}})),
+    route("/year","/report?range=annual")];
+  await page.route(theme+endpoint,r => r.fulfill({headers:{"access-control-allow-origin":website},
+    json:{version:1,tenantId:"tenant",appId:"app",authenticated:false,routes}}));
+  const requests: string[] = [];
+  await page.route(service+"/base/report**", r => {
+    requests.push(new URL(r.request().url()).search);
+    return r.fulfill({headers:{"access-control-allow-origin":website},contentType:"text/html",body:
+      '<a href="/report?type=costs&amp;tag=a%20b&amp;tag=b#price">Costs</a>' +
+      '<a href="/report?type=general">General</a><a href="/report?range=annual">Year</a>' +
+      '<a href="/report?range=monthly">Other</a>'});
+  });
+  await page.goto(website+"/sales?type=costs&tag=one&tag=two");
+  const panel = page.locator("#primary");
+  await expect(panel.getByText("Costs")).toHaveAttribute("href",website+"/costs?type=costs&tag=a%20b&tag=b#price");
+  await expect(panel.getByText("General")).toHaveAttribute("href",website+"/reports/general?type=general");
+  await expect(panel.getByText("Year")).toHaveAttribute("href",website+"/year?range=annual");
+  await expect(panel.getByText("Other")).toHaveAttribute("href",website+"/fallback?range=monthly");
+  await panel.getByText("Costs").click();
+  await expect.poll(() => requests.length).toBe(2);
+  await page.reload();
+  await expect(panel.getByText("Year")).toBeVisible();
+  assert.deepEqual(requests,["?type=sales&tag=one&tag=two","?type=costs&tag=a%20b&tag=b","?type=costs&tag=a%20b&tag=b"]);
+});

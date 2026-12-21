@@ -226,7 +226,7 @@ export async function createWebsite(base: string, initial: Response, version: st
       signal.throwIfAborted();
       redirects.delete(m);
       m.controller?.destroy();
-      m.controller = controls({root, outlet, route, target, request, config,
+      m.controller = controls({root, outlet, route, target, request, config, primary: m === primary,
         navigate: (url, replace, response) => navigate(m, url, replace, response), error: code => error(m,code)});
       m.controller.render(html);
       status.textContent = !html.trim() && m === primary ? "No results." : "";

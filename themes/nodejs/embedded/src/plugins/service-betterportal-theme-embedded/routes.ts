@@ -84,7 +84,20 @@ export function destination(snapshot: Snapshot, el: HTMLElement, current: URL) {
   const values = view || assigned.length ? {} : match(route.href, url.pathname);
   const path = fill(route.servicePath, { ...(params ? JSON.parse(params) : {}), ...route.fixedParams, ...values });
   const target = new URL(base(route) + path);
-  if (!view && !assigned.length && url.search) target.search += (target.search ? "&" : "?") + url.search.slice(1);
+  if (!view && !assigned.length && url.search) {
+    // A reverse-mapped link already carries the service's query. Preserve its
+    // raw encoding, along with duplicate website keys, exactly once.
+    const mapped = target.searchParams;
+    const pairs = url.search.slice(1).split("&").filter(pair => {
+      const entry = new URLSearchParams(pair).entries().next().value;
+      return !entry || !mapped.has(entry[0]) || mapped.has(entry[0],entry[1]);
+    });
+    const extra = target.search.slice(1).split("&").filter(pair => {
+      const entry = new URLSearchParams(pair).entries().next().value;
+      return entry && !url.searchParams.has(entry[0],entry[1]);
+    });
+    target.search = [...extra, ...pairs].join("&");
+  }
   if (name && !assigned.length) {
     // Keep website encoding and ordering intact while replacing reserved BP selectors.
     const pairs = target.search ? target.search.slice(1).split("&").filter(pair =>
@@ -101,22 +114,38 @@ export function serviceUrl(input: string, route: Route, current: URL) {
     ? new URL(base(route) + input) : new URL(input, current);
 }
 
-export function serviceRoute(snapshot: Snapshot, target: URL, method: string) {
+function serviceMatch(snapshot: Snapshot, target: URL, method: string) {
   if (target.username || target.password) return;
-  return snapshot.routes.filter(r => {
-    if (!target.href.startsWith(base(r) + "/") || !r.servicePath) return false;
-    if (!(r.methods ?? ["GET"]).includes(method)) return false;
-    const relative = target.pathname.slice(new URL(base(r) + "/").pathname.length);
-    const args = match(r.servicePath, relative.replace(/\/__sse$/, ""));
-    return args && Object.entries(r.fixedParams ?? {}).every(([k,v]) => !(k in args) || args[k] === v);
-  }).sort((a,b) => specificity(a.servicePath) - specificity(b.servicePath))[0];
+  const candidates = snapshot.routes.flatMap(route => {
+    if (!target.href.startsWith(base(route) + "/") || !route.servicePath) return [];
+    if (!(route.methods ?? ["GET"]).includes(method)) return [];
+    const relative = target.pathname.slice(new URL(base(route) + "/").pathname.length);
+    const args = match(route.servicePath, relative.replace(/\/__sse$/, ""));
+    if (!args) return [];
+    const query = new URLSearchParams(route.servicePath.split("?")[1]);
+    let constrained = 0;
+    for (const [key, template] of query) {
+      const values = target.searchParams.getAll(key);
+      if (!values.length) return [];
+      const param = dynamic.exec(template)?.[1];
+      if (param && !Object.hasOwn(args, param)) args[param] = values[0];
+      const expected = param ? args[param] : template;
+      if (values.some(value => value !== expected)) return [];
+      if (!param || Object.hasOwn(route.fixedParams ?? {}, param)) constrained++;
+    }
+    if (Object.entries(route.fixedParams ?? {}).some(([k,v]) => k in args && args[k] !== v)) return [];
+    return [{route, args, constrained, keys: query.size, path: specificity(route.servicePath)}];
+  });
+  return candidates.sort((a,b) => a.path - b.path || b.constrained - a.constrained || b.keys - a.keys)[0];
+}
+
+export function serviceRoute(snapshot: Snapshot, target: URL, method: string) {
+  return serviceMatch(snapshot, target, method)?.route;
 }
 
 export function pageUrl(snapshot: Snapshot, target: URL): URL | undefined {
-  const route = serviceRoute(snapshot, target, "GET");
-  if (!route || !isPage(route)) return;
-  const args = match(route.servicePath, target.pathname.slice(new URL(base(route) + "/").pathname.length));
-  if (!args) return;
-  try { return websiteUrl(fill(route.href, args) + target.search + target.hash); }
+  const hit = serviceMatch(snapshot, target, "GET");
+  if (!hit || !isPage(hit.route) || target.pathname.endsWith("/__sse")) return;
+  try { return websiteUrl(fill(hit.route.href, hit.args) + target.search + target.hash); }
   catch { return; }
 }

@@ -7,6 +7,7 @@ declare function createEngine(root: ShadowRoot, outlet: HTMLElement,
   {process: (element: Element) => void; destroy: () => void};
 
 type Controls = {
+  primary: boolean;
   root: ShadowRoot;
   outlet: HTMLElement;
   config: Snapshot;
@@ -184,7 +185,7 @@ export function controls(options: Controls) {
         message.classList.remove("d-none");
       } else error("request");
     }
-    if (status >= 200 && status < 300 && status !== 204 && ctx.target === outlet && ctx.request.method === "GET") {
+    if (options.primary && status >= 200 && status < 300 && status !== 204 && ctx.target === outlet && ctx.request.method === "GET") {
       const page = pageUrl(config, new URL(ctx.request.action, target));
       if (page && page.href !== location.href && source.getAttribute("hx-push-url") !== "false") {
         event.preventDefault();

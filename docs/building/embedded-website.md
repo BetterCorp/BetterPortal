@@ -34,7 +34,7 @@ If the website uses `/apply/` but the service is mounted at `/service-name/apply
 
 Use a template or rewrite rule for the website addresses that belong to BetterPortal. A direct visit to a detail page must return the website template, even before JavaScript runs. Leave unrelated website pages alone. If the path has no matching app page, the embed shows that the page is unavailable. At the website root, mount a page at `/` if you want content there.
 
-The current page receives the **entire query string**. BetterPortal reserves `_c` and `_f` for component and fragment selection. Keep secrets and unrelated private data out of those URLs. The part after `#` stays in the browser.
+The current page receives the **entire query string**. BetterPortal reserves `_c` and `_f` for component and fragment selection. If a service mount fixes a query value, that mapping takes precedence over conflicting website values for the same key. Other keys keep their order and encoding. Keep secrets and unrelated private data out of those URLs. The part after `#` stays in the browser.
 
 For a CMS, put the script in the site header and the container in a custom HTML block or reusable template. Some editors strip scripts or preview content on another hostname. Test on a registered website hostname.
 
