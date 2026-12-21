@@ -1,4 +1,4 @@
-import { HTTPError } from "h3";
+import { HTTPError } from "@betterportal/framework/lib/runtime/serviceH3.js";
 import { isDeepStrictEqual } from "node:util";
 import type { PoolClient } from "pg";
 import type { BetterPortalApp, BetterPortalMenuItem, BetterPortalRouteMount } from "@betterportal/framework";

@@ -1,4 +1,4 @@
-import { HTTPError } from "h3";
+import { HTTPError } from "@betterportal/framework/lib/runtime/serviceH3.js";
 import { effectiveUserAuth } from "../defaultRole.js";
 import { randomBytes, createHash } from "node:crypto";
 import type {

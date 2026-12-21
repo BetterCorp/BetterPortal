@@ -1,4 +1,4 @@
-import { HTTPError } from "h3";
+import { HTTPError } from "@betterportal/framework/lib/runtime/serviceH3.js";
 import * as av from "anyvali";
 import type { Infer } from "anyvali";
 import {
