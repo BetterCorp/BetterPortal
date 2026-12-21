@@ -117,6 +117,8 @@ export async function connect(endpoint: string, initial: Response, invalidate: (
         headers:auth, signal:AbortSignal.timeout(5000), cache:"no-store"});
       if (epoch !== generation || entry.value !== read().authorization?.value) return false;
       const changed = directives(response, target, authServiceId);
+      // A refused refresh can remove the session even when there is no GET to retry.
+      if (changed && !authValue() && config.authenticated) await resync();
       return changed && response.ok && Boolean(authValue());
     } catch { return false; }
   }
@@ -130,7 +132,10 @@ export async function connect(endpoint: string, initial: Response, invalidate: (
     const before = entry.refresh ? entry.refreshBefore ?? 60 : 0;
     const delay = Math.min(2147483000, Math.max(1000, (entry.expires - now() - before) * 1000));
     timer = setTimeout(async () => {
-      if (entry.refresh && await refresh()) {
+      const epoch = generation;
+      const renewed = entry.refresh && await refresh();
+      if (epoch !== generation) return; // A rejected renewal already resynced.
+      if (renewed) {
         await resync();
       } else if (entry.expires! > now()) {
         timer = setTimeout(() => void resync(), (entry.expires! - now()) * 1000);
@@ -138,6 +143,7 @@ export async function connect(endpoint: string, initial: Response, invalidate: (
     }, delay);
   }
   function resync() {
+    if (!authValue() && config.authenticated) config = { ...config, authenticated:false, routes:[] };
     const request = reload();
     reloading = request.finally(() => {
       if (reloading === waiting) reloading = undefined;
@@ -164,9 +170,12 @@ export async function connect(endpoint: string, initial: Response, invalidate: (
       if (epoch !== generation || options.signal?.aborted) throw new DOMException("Stale response", "AbortError");
       const changed = directives(response, target, route.serviceId);
       if (changed && before !== authValue()) {
-        await reload();
-        schedule();
-        invalidate();
+        if (!authValue()) await resync();
+        else {
+          await reload();
+          schedule();
+          invalidate();
+        }
       }
       return response;
     };

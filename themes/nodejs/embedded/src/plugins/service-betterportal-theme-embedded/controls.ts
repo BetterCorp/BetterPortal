@@ -90,8 +90,17 @@ export function controls(options: Controls) {
   function render(html: string) {
     const fragment = clean(html);
     prepare(fragment);
+    const next = fragment.querySelector("[data-bp-login-redirect]")?.getAttribute("data-bp-login-redirect");
     outlet.replaceChildren(fragment);
     engine.process(outlet);
+    if (next && options.primary && route.serviceId === config.authServiceId && route.href === config.loginPath) {
+      let url: URL;
+      try { url = websiteUrl(next); }
+      catch { return; } // Keep the server-rendered Continue link as a fallback.
+      if (url.pathname !== location.pathname || url.search !== location.search) {
+        navigate(url, true);
+      }
+    }
   }
 
   const engine = createEngine(root, outlet, async (input, init) => {

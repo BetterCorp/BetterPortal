@@ -104,7 +104,7 @@ export function render(data: ResponseData, ctx: ViewRenderContext): HtmlRenderab
   if (data.alreadyLoggedIn && requestedNext) {
     return (
       <div class="d-flex justify-content-center py-5">
-        <div class="spinner-border" role="status"><span class="visually-hidden">Redirecting...</span></div>
+        <a href={next} data-bp-login-redirect={next} data-bp-no-override="" class="btn btn-link">Continue</a>
         <script>{js(`window.htmx.ajax("GET", ${inlineScriptJson(next)}, { target: "#bp-main", swap: "innerHTML", push: ${inlineScriptJson(next)} })`)}</script>
       </div>
     );

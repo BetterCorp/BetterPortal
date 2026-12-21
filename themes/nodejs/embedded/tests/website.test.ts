@@ -57,7 +57,7 @@ async function fixture(page: Page, markup: string, themeMode?: string) {
     }
     if (path === "/base/login") {
       if (req.method() === "POST") return r.fulfill({headers:{...cors,"bp-setheader":"Authorization=Bearer sample; locked=true","hx-location":"/private"},json:{status:"ok"}});
-      return html(String(login({} as any, {
+      return html(String(login({alreadyLoggedIn: !!headers.authorization} as any, {
         app:{defaultRoute:"/"},request:{query:{next:url.searchParams.get("next")}},
         route: () => ({absoluteApiPath:service + "/base/login"})
       } as any)));
@@ -453,4 +453,81 @@ test("service query constraints select the right website mount and survive reloa
   await page.reload();
   await expect(panel.getByText("Year")).toBeVisible();
   assert.deepEqual(requests,["?type=sales&tag=one&tag=two","?type=costs&tag=a%20b&tag=b","?type=costs&tag=a%20b&tag=b"]);
+});
+
+test("signed-in login visits follow the default renderer destination without running scripts", async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const {errors} = await fixture(page,main);
+  await page.addInitScript(() => localStorage.setItem("bp.headers:tenant:app",JSON.stringify({
+    authorization:{owner:"signin",value:"Bearer sample"}
+  })));
+  await page.goto(website + "/login?next=" + encodeURIComponent("/private?tab=a#details"));
+  await expect(page.locator("#primary h2")).toHaveText("Signed in");
+  assert.equal(page.url(),website+"/private?tab=a#details");
+  await page.goto(website + "/login?next=" + encodeURIComponent("/x%zz"));
+  await expect(page.getByRole("link",{name:"Continue"})).toHaveAttribute("href","/x%zz");
+  assert.deepEqual(errors,[]);
+});
+
+test("rejected refresh clears all private mounts before anonymous discovery finishes", async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await fixture(page,main + '<div id="widget" data-bp-embed data-bp-component="summary"></div>');
+  await page.addInitScript(() => localStorage.setItem("bp.headers:tenant:app",JSON.stringify({
+    authorization:{owner:"signin",value:"Bearer sample",refresh:"/refresh"},
+    "x-bp-refresh":{owner:"signin",value:"sample-refresh",scope:"signin"}
+  })));
+  await page.goto(website + "/private");
+  await expect(page.locator("h2")).toHaveCount(2);
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  let discoveries = 0;
+  await page.route(theme+endpoint, async r => {
+    discoveries++;
+    await wait;
+    await r.fallback();
+  });
+  await page.route(service+"/base/**", r => {
+    if (r.request().method() === "OPTIONS") return r.fallback();
+    return r.fulfill({status:401,headers:{"access-control-allow-origin":website,
+      "access-control-expose-headers":"BP-RemoveHeader",
+      ...(r.request().url().endsWith("/refresh") ? {"bp-removeheader":"Authorization, X-BP-Refresh"} : {})}});
+  });
+  try {
+    await page.evaluate(() => { void (window as any).BetterPortalEmbed.refresh(document.getElementById("primary")); });
+    await expect.poll(() => discoveries).toBe(1);
+    await expect(page.locator("h2")).toHaveCount(0);
+  } finally { release(); }
+  await expect(page.locator(".bp-status button")).toHaveText(["Sign in","Sign in"]);
+  assert.equal(discoveries,1);
+});
+
+test("a rejected scheduled refresh runs anonymous discovery only once", async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const {calls} = await fixture(page,main);
+  await page.clock.install({time:new Date("2026-01-01T10:00:00Z")});
+  await page.clock.pauseAt(new Date("2026-01-01T10:00:01Z"));
+  await page.addInitScript(() => localStorage.setItem("bp.headers:tenant:app",JSON.stringify({
+    authorization:{owner:"signin",value:"Bearer sample",refresh:"/refresh",expires:Math.floor(Date.now()/1000)+40,refreshBefore:30},
+    "x-bp-refresh":{owner:"signin",value:"sample-refresh",scope:"signin"}
+  })));
+  await page.route(service+"/base/refresh", r => r.request().method()==="OPTIONS" ? r.fallback() :
+    r.fulfill({status:401,headers:{"access-control-allow-origin":website,
+      "access-control-expose-headers":"BP-RemoveHeader","bp-removeheader":"Authorization, X-BP-Refresh"}}));
+  await page.goto(website + "/private");
+  await expect(page.locator("h2")).toHaveText("Signed in");
+  const count = () => calls.filter(path => path === "GET " + endpoint).length;
+  assert.equal(count(),2);
+  await page.clock.fastForward(11000);
+  await expect.poll(count).toBe(3);
+  await page.clock.runFor(100);
+  await expect(page.locator(".bp-status button")).toHaveText("Sign in");
+  await page.clock.fastForward(45000);
+  await page.waitForTimeout(100);
+  assert.equal(count(),3);
 });

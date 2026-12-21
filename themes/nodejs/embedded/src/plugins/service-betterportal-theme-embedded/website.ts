@@ -229,6 +229,7 @@ export async function createWebsite(base: string, initial: Response, version: st
       m.controller = controls({root, outlet, route, target, request, config, primary: m === primary,
         navigate: (url, replace, response) => navigate(m, url, replace, response), error: code => error(m,code)});
       m.controller.render(html);
+      signal.throwIfAborted();
       status.textContent = !html.trim() && m === primary ? "No results." : "";
       if (focus) {
         const heading = outlet.querySelector<HTMLElement>("h1,h2,[role=heading]") || outlet;
