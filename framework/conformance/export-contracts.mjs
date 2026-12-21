@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { BaseSchema, exportSchema, importSchema } from "anyvali";
 import * as av from "anyvali";
 import { JSON_VALUE_DEFINITION, JsonValueSchemaNode } from "../nodejs/lib/contracts/json.js";
-import { pick, recordValues, stableContractDocument, unwrap } from "./schema-projection.mjs";
+import { contractReference, pick, recordValues, stableContractDocument, unwrap } from "./schema-projection.mjs";
 
 // Development-only: consumers embed these documents and never execute Node.
 const source = new URL("../nodejs/lib/contracts/", import.meta.url);
@@ -52,21 +52,29 @@ declaration("OperationDeclarationSchema", "ViewOperationMetadataSchema",
 declaration("ManifestDeclarationSchema", "PluginManifestSchema",
   ["protocolVersion", "supportedRenderers", "supportedRenderModes", "views"], { category: "service", deploymentModes: ["self-hosted"] });
 
+// Both generation and --check must retain the same redundant optional layers.
+// Changing their depth changes the structural identities used for SDK names.
+async function checkedContract(name) {
+  try { return await readFile(new URL(`${name}.json`, output), "utf8"); }
+  catch (error) { if (error.code !== "ENOENT") throw error; }
+}
+
 // The renderer's serializable data follows ViewRenderContext in contracts/registry.ts.
 // Project presentation fields from platform contracts so auth/config never reaches it.
-async function presentation(name, source, fields) {
+async function presentation(name, source, fields, context) {
   const document = JSON.parse(names.get(source));
-  let reference;
-  try { reference = JSON.parse(await readFile(new URL(`${name}.json`, output), "utf8")); }
-  catch (error) { if (error.code !== "ENOENT") throw error; }
-  pick(document.root, fields, reference?.root);
+  // ViewRenderData embeds these same projections. Its valid copy can restore
+  // wrapper identity if generation was interrupted while writing a context.
+  const reference = contractReference(await checkedContract(name))?.root
+    ?? contractReference(await checkedContract("ViewRenderDataSchema"))?.root.properties?.[context];
+  pick(document.root, fields, reference);
   names.set(name, JSON.stringify(document, null, 2) + "\n");
   return { document, reference };
 }
-await presentation("ViewTenantContextSchema", "ScopedTenantSchema", ["id", "slug", "title", "branding"]);
-const { document: appPresentation, reference: appReference } = await presentation("ViewAppContextSchema", "ScopedAppSchema", ["id", "tenantId", "slug", "title", "defaultRoute", "shell", "auth"]);
-pick(appPresentation.root.properties.shell, ["serviceId", "service", "renderer"], appReference?.root.properties.shell);
-pick(appPresentation.root.properties.auth, ["serviceId", "loginViewId", "logoutViewId", "redirects"], appReference?.root.properties.auth);
+await presentation("ViewTenantContextSchema", "ScopedTenantSchema", ["id", "slug", "title", "branding"], "tenant");
+const { document: appPresentation, reference: appReference } = await presentation("ViewAppContextSchema", "ScopedAppSchema", ["id", "tenantId", "slug", "title", "defaultRoute", "shell", "auth"], "app");
+pick(appPresentation.root.properties.shell, ["serviceId", "service", "renderer"], appReference?.properties?.shell);
+pick(appPresentation.root.properties.auth, ["serviceId", "loginViewId", "logoutViewId", "redirects"], appReference?.properties?.auth);
 names.set("ViewAppContextSchema", JSON.stringify(appPresentation, null, 2) + "\n");
 
 const node = schema => stableContractDocument(exportSchema(schema)).root;
@@ -199,8 +207,9 @@ portable("ResolvedBPRouteReferenceSchema", objectNode({ url: node(av.optional(av
 
 for (const [name, exported] of [...names].sort(([a], [b]) => a.localeCompare(b))) {
   const target = new URL(`${name}.json`, output);
-  const checked = check ? await readFile(target, "utf8") : undefined;
-  const reference = checked ? JSON.parse(checked) : undefined;
+  const checked = await checkedContract(name);
+  if (check && checked === undefined) throw new Error(`Missing contract: ${fileURLToPath(target)}`);
+  const reference = contractReference(checked);
   const content = JSON.stringify(stableContractDocument(JSON.parse(exported), reference), null, 2) + "\n";
   if (check) {
     if (checked !== content) {

@@ -1,7 +1,7 @@
 import * as av from "anyvali";
 import { getConfigManagerRouteContext } from "./routeContext.js";
 import { createHandler, createNavigationAccess, UuidV7Schema, type BetterPortalConfig, type CacheHints, type RouteHandlerContext } from "@betterportal/framework";
-import { approveM2MConnections, buildM2MConnectionModel, M2MConnectionError, M2MConnectionSchema, revokeM2MConnection } from "./m2mConnections.js";
+import { approveM2MConnections, buildM2MConnectionModel, M2MConnectionError, M2MConnectionSchema, previewConnectionDeployment, revokeM2MConnection } from "./m2mConnections.js";
 
 export const PreviewConnectionsSchema = av.object({
   deploymentId: av.string().minLength(1),
@@ -17,11 +17,15 @@ export function buildPreviewConnections(config: BetterPortalConfig, deploymentId
   const deployment = config.previewEnvironmentDeployments.find(entry => entry.id === deploymentId);
   if (!deployment) return undefined;
   const app = config.apps.find(entry => entry.id === deployment.appId && entry.tenantId === deployment.tenantId);
-  if (!app) return undefined;
+  if (!app || previewConnectionDeployment(config, app) !== deployment) return undefined;
   return {
     deploymentId: deployment.id, name: deployment.name, hostname: deployment.hostname,
     tenantId: deployment.tenantId, appId: app.id,
-    connections: buildM2MConnectionModel(config, app.id)
+    connections: buildM2MConnectionModel(config, app.id, new Map()).map(row => {
+      if (row.status === "choice") return { ...row, message: "Multiple compatible providers. Automatic connection requires a unique provider." };
+      if (row.status === "pending") return { ...row, message: "Waiting for reconciliation. Check that both instances have synced manifests in this deployment." };
+      return row;
+    })
   };
 }
 

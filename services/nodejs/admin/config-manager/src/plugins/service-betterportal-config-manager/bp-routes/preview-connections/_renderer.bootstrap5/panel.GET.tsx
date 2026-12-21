@@ -13,11 +13,11 @@ export function render(data: ResponseData, ctx: ViewRenderContext): HtmlRenderab
   return <section data-bp-preview-deployment={selected.deploymentId}>
     <h4 class="h6">{selected.name}</h4>
     <p class="small text-break">{selected.hostname}</p>
-    <p class="text-secondary small">Approve service access for this deployment. Connections are not approved automatically.</p>
+    <p class="text-secondary small">Provisioning and manifest sync automatically connect each declared request to a unique compatible provider in this deployment.</p>
     {data.notice ? <div class="alert alert-success" role="status">{data.notice}</div> : null}
     {data.error ? <div class="alert alert-danger" role="alert">{data.error}</div> : null}
     {renderServiceConnections(selected.connections, selected.appId, "", {
-      approve: () => data.actions?.approve ? destination("POST") : undefined,
+      approve: () => undefined,
       revoke: bindingId => data.actions?.revoke ? destination("DELETE", { deploymentId: selected.deploymentId, bindingId }) : undefined,
       values: { deploymentId: selected.deploymentId },
       target: "#bp-preview-connections-body", swap: "innerHTML"

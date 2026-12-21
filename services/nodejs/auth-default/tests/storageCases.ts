@@ -6,6 +6,14 @@ import { accountGet } from "../src/account.js";
 import usersGet from "../src/plugins/service-betterportal-auth-default/bp-routes/users/GET.js";
 
 export async function checkSessionAndMailPages(storage: AuthStorage, scope: Scope) {
+  const directory = { ...scope, appId: uuidv7() };
+  await storage.transaction(directory, async tx => {
+    for (const [id, roles] of Object.entries({ a: ["manual"], b: ["regional-1", "manual"], c: ["*", "regional-2"], d: ["regional-3"] })) {
+      await tx.put("roles", directory, { id, roles, initialized: true });
+    }
+  });
+  assert.deepEqual((await storage.assignmentPage(directory, "b")).map(row => row.id), ["c", "d"]);
+  assert.deepEqual(await storage.assignmentPage(scope), []);
   const identity = new IdentityService(storage, new SecretCipher(Buffer.alloc(32, 7)));
   const policy: IdentityPolicy = { isolation: "app", registration: "public", requireMfa: false, defaultRoleIds: [], allowedRoleIds: [] };
   const user = await identity.createUser(scope, policy, { username: "history-owner", verified: true });

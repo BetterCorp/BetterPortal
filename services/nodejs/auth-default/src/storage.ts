@@ -20,7 +20,10 @@ export interface AuthTransaction {
   put(kind: string, scope: Scope, value: RecordValue): Promise<void>;
   remove(kind: string, id: string, scope: Scope): Promise<void>;
 }
+export const assignmentPageSize = 100;
 export interface AuthStorage {
+  /** One committed page plus lookahead, before filtering by managed prefix. */
+  assignmentPage(scope: Scope, after?: string): Promise<RecordValue[]>;
   readonly mode: "simple" | "advanced";
   transaction<T>(scope: Scope, work: (tx: AuthTransaction) => Promise<T>): Promise<T>;
   close(): Promise<void>;
@@ -96,6 +99,32 @@ function lockFile(path: string): () => void {
 export class JsonAuthStorage implements AuthStorage {
   readonly mode = "simple" as const;
   private data: FileData;
+  private assignments = new Map<string, RecordValue[]>();
+
+  // Index committed snapshots so a sparse read never clones or scans the store.
+  private indexAssignments() {
+    this.assignments.clear();
+    for (const { kind, scope, value } of this.data.records) {
+      if (kind !== "roles") continue;
+      const bucket = key("roles", "", scope);
+      const rows = this.assignments.get(bucket) ?? [];
+      rows.push(value);
+      this.assignments.set(bucket, rows);
+    }
+    for (const rows of this.assignments.values()) rows.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  }
+
+  async assignmentPage(scope: Scope, after?: string): Promise<RecordValue[]> {
+    if (this.closing) throw new Error("Auth store is closed");
+    const rows = this.assignments.get(key("roles", "", scope)) ?? [];
+    let low = 0, high = rows.length;
+    while (after !== undefined && low < high) {
+      const mid = Math.floor((low + high) / 2);
+      if (rows[mid].id <= after) low = mid + 1;
+      else high = mid;
+    }
+    return structuredClone(rows.slice(low, low + assignmentPageSize + 1));
+  }
   private tail: Promise<unknown> = Promise.resolve();
   private readonly release: () => void;
   private closed = false;
@@ -108,6 +137,7 @@ export class JsonAuthStorage implements AuthStorage {
     try {
       this.data = existsSync(path) ? validateRecords(JSON.parse(readFileSync(path, "utf8"))) : { version: 2, records: [] };
       if (new Set(this.data.records.filter(r => r.kind === "user").map(r => r.scope.tenantId)).size > 1) throw new Error("Simple auth supports one tenant; select Advanced mode");
+      this.indexAssignments();
     } catch (error) { this.release(); throw error; }
   }
 
@@ -116,7 +146,7 @@ export class JsonAuthStorage implements AuthStorage {
     const run = this.tail.then(async () => {
       if (this.closed) throw new Error("Auth store is closed");
       const draft = structuredClone(this.data);
-      let dirty = false;
+      let dirty = false, rolesChanged = false;
       const filteredPage = <R extends RecordValue>(kind: string, scope: Scope, predicate: (value: RecordValue) => boolean, options: PageOptions = {}): R[] => structuredClone(draft.records
         .filter(row => row.kind === kind && sameScope(row.scope, scope) && predicate(row.value)).map(row => row.value as R)
         .filter(row => !options.after || (options.descending ? row.id < options.after : row.id > options.after))
@@ -134,14 +164,23 @@ export class JsonAuthStorage implements AuthStorage {
           .sort((a, b) => Number(a.value.nextAttempt) - Number(b.value.nextAttempt) || a.value.id.localeCompare(b.value.id)).slice(0, Math.max(1, Math.min(100, limit))).map(row => row.value as R)),
         page: async <R extends RecordValue>(kind: string, scope: Scope, options?: PageOptions) => filteredPage<R>(kind, scope, () => true, options),
         put: async (kind, scope, value) => {
+          if (kind === "roles") rolesChanged = true;
           const i = draft.records.findIndex(row => key(row.kind, row.value.id, row.scope) === key(kind, value.id, scope));
           const row = structuredClone({ kind, scope, value });
           if (i < 0) draft.records.push(row); else draft.records[i] = row;
           dirty = true;
         },
-        remove: async (kind, id, scope) => { draft.records = draft.records.filter(row => key(row.kind, row.value.id, row.scope) !== key(kind, id, scope)); dirty = true; }
+        remove: async (kind, id, scope) => {
+          if (kind === "roles") rolesChanged = true;
+          draft.records = draft.records.filter(row => key(row.kind, row.value.id, row.scope) !== key(kind, id, scope));
+          dirty = true;
+        }
       });
-      if (dirty) { atomicWrite(this.path, draft); this.data = draft; }
+      if (dirty) {
+        atomicWrite(this.path, draft);
+        this.data = draft;
+        if (rolesChanged) this.indexAssignments();
+      }
       return result;
     });
     this.tail = run.catch(() => undefined);
@@ -217,6 +256,16 @@ export class PostgresAuthStorage implements AuthStorage {
       await client.query("CREATE INDEX IF NOT EXISTS bp_auth_mail_failed ON bp_auth_records(installation,tenant,app,id) WHERE kind='mail' AND value->>'state'='failed'");
       await client.query("COMMIT");
     } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+  }
+  async assignmentPage(scope: Scope, after?: string): Promise<RecordValue[]> {
+    // A single statement has a consistent snapshot without the tenant writer lock.
+    // Seek on the primary key before inspecting any role arrays.
+    const values = [this.installationId, scope.tenantId, scope.appId, assignmentPageSize + 1];
+    if (after !== undefined) values.push(after);
+    const result = await this.pool.query(
+      `SELECT value FROM bp_auth_records WHERE installation=$1 AND tenant=$2 AND app=$3
+       AND kind='roles' ${after === undefined ? "" : "AND id > $5"} ORDER BY id LIMIT $4`, values);
+    return result.rows.map(row => row.value);
   }
   async transaction<T>(scope: Scope, work: (tx: AuthTransaction) => Promise<T>): Promise<T> {
     const client = await this.pool.connect();

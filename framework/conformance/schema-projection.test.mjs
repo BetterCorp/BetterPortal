@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
-import { pick, recordValues, stableContractDocument, unwrap } from "./schema-projection.mjs";
+import { contractReference, pick, recordValues, stableContractDocument, unwrap } from "./schema-projection.mjs";
 
 const document = name => JSON.parse(readFileSync(new URL(`contracts/${name}.json`, import.meta.url), "utf8"));
 
@@ -50,6 +50,43 @@ test("renderer projection removes only excess bare optional layers relative to i
   assert.deepEqual(root.properties.decorated, decorated);
   assert.equal(JSON.stringify(root.default), JSON.stringify(data));
   assert.equal(JSON.stringify(root.metadata), JSON.stringify(data));
+});
+
+test("unreadable snapshots are ignored while valid references retain redundant optional layers", () => {
+  const valid = document("ScopedAppSchema");
+  for (const invalid of ["{", "null", "{}", JSON.stringify({ ...valid, root: { kind: "optional" } })]) {
+    assert.equal(contractReference(invalid), undefined);
+  }
+  const source = structuredClone(valid);
+  const fields = unwrap(source.root.properties.auth).properties;
+  fields.loginViewId = fields.loginViewId.inner;
+  const reference = contractReference(JSON.stringify(valid));
+  assert.deepEqual(stableContractDocument(source, reference), valid);
+});
+
+test("checked optional depth preserves SDK names without overriding required fields", () => {
+  const value = { kind: "string", minLength: 4 };
+  const optional = inner => ({ kind: "optional", inner });
+  const reference = { root: optional(optional({ kind: "string", minLength: 1 })) };
+  const restored = stableContractDocument({ root: optional(value) }, reference);
+  assert.deepEqual(restored.root, optional(optional(value)));
+  assert.deepEqual(stableContractDocument(restored, reference), restored);
+  assert.deepEqual(stableContractDocument({ root: value }, reference).root, value);
+});
+
+test("scoped SDK types retain distinct app auth and management tenant projections", () => {
+  // Native generators intern structurally equal nodes. Collapsing these layers
+  // replaces public scoped types with differently named platform types.
+  const app = document("ScopedAppSchema").root;
+  const config = document("ScopedServiceConfigSchema").root;
+  const management = unwrap(config.properties.configManagement);
+  const tenant = unwrap(management.properties.context).properties.tenant;
+  assert.deepEqual(tenant, config.properties.tenants.items);
+  for (const field of [unwrap(app.properties.auth).properties.loginViewId,
+    tenant.properties.branding.properties.brandName]) {
+    assert.equal(field.kind, "optional");
+    assert.equal(field.inner.kind, "optional");
+  }
 });
 
 test("optional SDK wrappers recover only missing inherited defaults", () => {
