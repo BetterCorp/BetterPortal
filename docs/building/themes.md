@@ -6,6 +6,8 @@ Shell services render the BetterPortal host page and provide the visual theme. T
 
 Bootstrap1 declares `shell: { service: "bootstrap1", renderer: "bootstrap5" }`. Its stable shell identity remains `bootstrap1`; any service renderer compatible with Bootstrap 5 uses `_renderer.bootstrap5`.
 
+Embedded declares `shell: { service: "embedded", renderer: "bootstrap5" }`. It supports a standalone document and [inline website views](embedded-website.md) with scoped light and dark CSS. Inline mode has a private runtime and a separate discovery endpoint. The document lifecycle described below applies to standalone pages.
+
 ## Shell responsibilities
 
 A shell owns:
@@ -59,6 +61,8 @@ For custom local presentation, consume the active theme's documented tokens. Boo
 These are theme-specific CSS contracts, not universal tokens for Embedded or third-party themes. Bootstrap1/2 also emit `--bs-*` semantic colors and style components directly; do not assume stock Bootstrap variables alone describe the final computed component style. Service-local CSS may use documented role variables, but must not redefine root tokens, replace the palette or load another Bootstrap/font asset.
 
 ### Appearance mode and contrast
+
+Embedded uses the same configured mode and saved preference by default. Its [appearance options](embedded-website.md#choose-the-appearance) let the website force light or dark, use the system preference, or follow a containing element. Changes stay inside the shadow root.
 
 The shell owns light/dark/system preference, persistence, mode-specific surfaces, text and logos. Bootstrap1/2 include both light and dark styles and logos, scoped by `data-bs-theme`, so a mode change updates the complete palette and branding without a request. A saved browser preference takes precedence over the configured default; system mode follows changes to the OS preference. Configuration refreshes replace both palettes together and apply the updated default when the browser has no explicit preference. A user selection takes precedence, including a session-only selection when browser storage is unavailable. Reuse a declared `theme-selector` shell fragment when needed. A service must not set document appearance, add its own theme switch/storage or install a separate `prefers-color-scheme` controller.
 
@@ -295,7 +299,7 @@ Plain service anchors are upgraded to main-panel HTMX only when their complete e
 
 ### Verified navigation projection
 
-Bootstrap1, Bootstrap2 and Embedded fetch `/.well-known/bp/theme/navigation` from the public shell origin to replace their permitted route metadata and menus together. The endpoint verifies the app/tenant access token and evaluates current role grants against the selected operation policies from Config Manager (`resolvedAuth`). It does not trust browser role hints or forward refresh credentials. Personalised responses use `no-store`; older responses cannot restore routes after login/logout or an auth change. Include a stable `principal` for the verified issuer, tenant, app and user subject (or `null` anonymously), so switching accounts reloads personalized content while renewing a token for the same user preserves it. Projections without this field conservatively reload content when credentials change. Requests time out after five seconds and expose Retry.
+Bootstrap1, Bootstrap2 and standalone Embedded fetch `/.well-known/bp/theme/navigation` from the public shell origin to replace their permitted route metadata and menus together. The endpoint verifies the app/tenant access token and evaluates current role grants against the selected operation policies from Config Manager (`resolvedAuth`). It does not trust browser role hints or forward refresh credentials. Personalised responses use `no-store`; older responses cannot restore routes after login/logout or an auth change. Include a stable `principal` for the verified issuer, tenant, app and user subject (or `null` anonymously), so switching accounts reloads personalized content while renewing a token for the same user preserves it. Projections without this field conservatively reload content when credentials change. Requests time out after five seconds and expose Retry.
 
 Fragment-only bindings receive their own manifest-derived GET `resolvedPolicy`; use `NavigationAccess.canAccessFragment` without requiring a duplicate page mount. Omit this server-only policy from browser payloads.
 

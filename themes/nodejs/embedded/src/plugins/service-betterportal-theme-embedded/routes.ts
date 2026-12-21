@@ -1,0 +1,122 @@
+import type { ThemeMode } from "./modes.js";
+
+export interface Route {
+  id: string;
+  viewId?: string;
+  href: string;
+  kind?: "page" | "api" | "fragment";
+  serviceId: string;
+  serviceBaseUrl: string;
+  servicePath: string;
+  methods?: string[];
+  fixedParams?: Record<string, string>;
+}
+export interface Snapshot {
+  version: 1;
+  themeMode?: ThemeMode;
+  tenantId: string;
+  appId: string;
+  authenticated: boolean;
+  authServiceId?: string;
+  authBaseUrl?: string;
+  loginPath?: string;
+  routes: Route[];
+}
+
+const parts = (path: string) => path.split("?")[0].split("/").filter(Boolean);
+const specificity = (path: string) => parts(path).filter(piece => piece.startsWith(":")).length;
+const base = (route: Route) => route.serviceBaseUrl.replace(/\/+$/, "");
+const dynamic = /^:([a-zA-Z0-9_-]+)$/;
+const isPage = (route: Route) => route.kind !== "api" && !route.id.startsWith("fragment:") &&
+  (!route.methods || route.methods.includes("GET"));
+
+function match(template: string, path: string) {
+  const values: Record<string, string> = Object.create(null);
+  const pattern = parts(template), segments = parts(path);
+  if (pattern.length !== segments.length) return null;
+  for (const [i, key] of pattern.entries()) {
+    if (dynamic.test(key)) {
+      try { values[key.slice(1)] = decodeURIComponent(segments[i]); }
+      catch { return null; }
+    } else if (segments[i] !== key) return null;
+  }
+  return values;
+}
+
+function fill(template: string, params: Record<string, unknown>) {
+  const value = (name: string) => {
+    const item = Object.hasOwn(params, name) ? params[name] : undefined;
+    if ((typeof item !== "string" && typeof item !== "number") || ["", ".", ".."].includes(String(item))) throw Error("parameters");
+    return encodeURIComponent(String(item));
+  };
+  const [path, query] = template.split("?");
+  return "/" + parts(path).map(piece => dynamic.test(piece) ? value(piece.slice(1)) : piece).join("/") +
+    (query ? "?" + query.replace(/:([a-zA-Z_]\w*)/g, (_, key) => value(key)) : "");
+}
+
+export function websiteUrl(path: string) {
+  if (!/^\/(?![\\/])/.test(path) || path.includes("\\")) throw Error("path");
+  for (const part of parts(path.split("#")[0])) {
+    let value: string;
+    try { value = decodeURIComponent(part); } catch { throw Error("path"); }
+    if (value === "." || value === "..") throw Error("path");
+  }
+  const url = new URL(path, location.origin);
+  if (url.origin !== location.origin) throw Error("path");
+  return url;
+}
+
+export function destination(snapshot: Snapshot, el: HTMLElement, current: URL) {
+  const {bpRoute: pinned, bpView: view, bpComponent: component, bpFragment: fragment, bpParams: params} = el.dataset;
+  if ((component != null && fragment != null) || (pinned != null && (component != null || fragment != null || view != null)) ||
+      (view != null || params != null) && !(component || fragment)) throw Error("selectors");
+  const name = component ?? fragment;
+  if (name != null && !/^[\w.-]+$/.test(name)) throw Error("selector");
+  const url = pinned != null ? websiteUrl(pinned) : current;
+  const pages = snapshot.routes.filter(isPage);
+  const hits = view != null ? pages.filter(r => r.viewId === view)
+    : pages.filter(r => match(r.href, url.pathname)).sort((a,b) => specificity(a.href) - specificity(b.href));
+  if (view != null && hits.length !== 1) throw Error("view");
+  const assigned = fragment && !view ? snapshot.routes.filter(r => r.id === "fragment:" + fragment) : [];
+  if (assigned.length > 1) throw Error("fragment");
+  const route = assigned[0] ?? hits[0];
+  if (!route) throw Error("unavailable");
+  const values = view || assigned.length ? {} : match(route.href, url.pathname);
+  const path = fill(route.servicePath, { ...(params ? JSON.parse(params) : {}), ...route.fixedParams, ...values });
+  const target = new URL(base(route) + path);
+  if (!view && !assigned.length && url.search) target.search += (target.search ? "&" : "?") + url.search.slice(1);
+  if (name && !assigned.length) {
+    // Keep website encoding and ordering intact while replacing reserved BP selectors.
+    const pairs = target.search ? target.search.slice(1).split("&").filter(pair =>
+      !["_c","_f"].some(key => new URLSearchParams(pair).has(key))) : [];
+    pairs.push((component ? "_c=" : "_f=") + encodeURIComponent(name));
+    target.search = pairs.join("&");
+  }
+  return {route, target};
+}
+
+export function serviceUrl(input: string, route: Route, current: URL) {
+  if (!input) return current;
+  return input.startsWith("/") && !input.startsWith("//")
+    ? new URL(base(route) + input) : new URL(input, current);
+}
+
+export function serviceRoute(snapshot: Snapshot, target: URL, method: string) {
+  if (target.username || target.password) return;
+  return snapshot.routes.filter(r => {
+    if (!target.href.startsWith(base(r) + "/") || !r.servicePath) return false;
+    if (!(r.methods ?? ["GET"]).includes(method)) return false;
+    const relative = target.pathname.slice(new URL(base(r) + "/").pathname.length);
+    const args = match(r.servicePath, relative.replace(/\/__sse$/, ""));
+    return args && Object.entries(r.fixedParams ?? {}).every(([k,v]) => !(k in args) || args[k] === v);
+  }).sort((a,b) => specificity(a.servicePath) - specificity(b.servicePath))[0];
+}
+
+export function pageUrl(snapshot: Snapshot, target: URL): URL | undefined {
+  const route = serviceRoute(snapshot, target, "GET");
+  if (!route || !isPage(route)) return;
+  const args = match(route.servicePath, target.pathname.slice(new URL(base(route) + "/").pathname.length));
+  if (!args) return;
+  try { return websiteUrl(fill(route.href, args) + target.search + target.hash); }
+  catch { return; }
+}

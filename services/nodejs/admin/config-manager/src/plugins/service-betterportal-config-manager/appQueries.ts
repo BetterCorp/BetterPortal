@@ -2,7 +2,7 @@ import { assembleConfig } from "./storage/entities.js";
 import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
-import { BetterPortalAppSchema, BetterPortalTenantSchema, BetterPortalConfigSchema, resolveEmbeddedRequestContext, type HeaderMap, type BetterPortalConfig, type BetterPortalObservability } from "@betterportal/framework";
+import { ServiceManifestCacheEntrySchema, BetterPortalAppSchema, BetterPortalTenantSchema, BetterPortalConfigSchema, resolveEmbeddedRequestContext, type HeaderMap, type BetterPortalConfig, type BetterPortalObservability } from "@betterportal/framework";
 import type { PostgresStorage } from "./storage/postgres.js";
 import { getAvailableServiceInstanceIdsForApp, getServicePluginId, resolveAuthProviderRuntimeMetadata } from "./storage/core.js";
 import { AppDataConflictError, appSettings } from "./storage/appData.js";
@@ -284,12 +284,16 @@ export async function readDirectory(db: AppDatabase): Promise<DirectoryData> {
 }
 
 /** Tenant editor needs route choices/counts, but no route options, menus or grants. */
-export async function readTenantPage(db: AppDatabase): Promise<DirectoryData> {
+export async function readTenantPage(db: AppDatabase): Promise<DirectoryData & Pick<BetterPortalConfig, "manifestCache">> {
   const data = await readDirectory(db);
   const routes = await db.pool.query(`select app_id,id,kind,path,service_id,view_id,title,icon,enabled,operations,position
     from ${db.appData.routes} where scope_id=$1 and app_id=any($2::text[])`, [db.scope, data.apps.map(app => app.id)]);
   db.appData.hydrate(data.apps, { roles: [], grants: [], routes: routes.rows, menus: [] });
-  return data;
+  // Read only persisted shell summaries. Full view catalogs belong to the selected app's wizard.
+  const shells = await db.pool.query(`select entity_id as "serviceId", value->>'manifestVersion' as "manifestVersion",
+      value->>'fetchedAt' as "fetchedAt", value->'shell' as shell, coalesce(value->'capabilities', '[]'::jsonb) as capabilities
+    from ${db.entities} where scope_id=$1 and kind='manifestCache' and jsonb_typeof(value->'shell')='object'`, [db.scope]);
+  return { ...data, manifestCache: shells.rows.map(row => ServiceManifestCacheEntrySchema.parse(row)) };
 }
 
 

@@ -1,6 +1,6 @@
 {
   "name": "@betterportal/theme-embedded",
-  "version": "11.2.1",
+  "version": "11.3.0",
   "description": "BetterPortal v10 embedded theme plugin for Node.js",
   "main": "lib/index.js",
   "types": "src/index.ts",
@@ -9,7 +9,7 @@
     "clean": "bsb-plugin-cli clean",
     "start": "bsb-plugin-cli start",
     "dev": "bp run bsb-dev",
-    "test": "node --import tsx --test tests/runtime.test.ts && bsb-plugin-cli test",
+    "test": "node --import tsx --test tests/*.test.ts && bsb-plugin-cli test",
     "bp:gen": "bp run gen",
     "bp:types": "bp run types",
     "bp:contract": "bp run contract",
@@ -33,11 +33,15 @@
     "typescript": "^6.0.3"
   },
   "dependencies": {
-    "@betterportal/framework": "11.2.1",
-    "@betterportal/plugin-bsb": "11.2.1",
-    "@betterportal/theme-runtime": "11.2.1",
+    "@betterportal/framework": "11.3.0",
+    "@betterportal/plugin-bsb": "11.3.0",
+    "@betterportal/theme-runtime": "11.3.0",
     "@bsb/base": "^9.7.9",
     "anyvali": "^1.1.7",
+    "bootstrap": "5.3.9",
+    "dompurify": "3.5.2",
+    "esbuild": "0.28.2",
+    "htmx.org": "4.0.2",
     "jsx-htmx": "4.0.100"
   },
   "files": [
@@ -52,7 +56,7 @@
     "schemaPackages": [
       {
         "package": "@betterportal/plugin-bsb",
-        "version": "11.2.1",
+        "version": "11.3.0",
         "sha256": "269b9506a498937c0ad2ccd041e835be29001d84647ca29affa49f91191d9fbc",
         "schemas": [
           "BetterPortalConfigSchema"

@@ -1,4 +1,4 @@
-// Generated from AnyVali documents; do not edit. SHA256: 4dcdc10c68cb22305cdfc9f0f148483c53c1bb32ed002f3f3d5960669e76737f
+// Generated from AnyVali documents; do not edit. SHA256: dd42c64eec38b061ed507725a2420d6879845ed7692a04b8cfb567cf2db6beef
 #nullable enable
 using BetterPortal;
 using System.Collections.Generic;
@@ -5356,6 +5356,9 @@ public sealed record ControlPlaneSubmissionInputViewIndexItem
     public Optional<JsonObjectInput> ParamsSchema { get; init; }
     [JsonPropertyName("operations")]
     public required IReadOnlyList<ControlPlaneSubmissionInputViewIndexItemOperationsItem> Operations { get; init; }
+    [JsonPropertyName("components")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<IReadOnlyList<string>> Components { get; init; }
     [JsonPropertyName("fragments")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<IReadOnlyList<ControlPlaneSubmissionInputViewIndexItemFragmentsItem>> Fragments { get; init; }
@@ -5481,6 +5484,9 @@ public sealed record ControlPlaneSubmissionViewIndexItem
     public Optional<JsonObject> ParamsSchema { get; init; }
     [JsonPropertyName("operations")]
     public required IReadOnlyList<ControlPlaneSubmissionViewIndexItemOperationsItem> Operations { get; init; }
+    [JsonPropertyName("components")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<IReadOnlyList<string>> Components { get; init; }
     [JsonPropertyName("fragments")]
     public required IReadOnlyList<ControlPlaneSubmissionViewIndexItemFragmentsItem> Fragments { get; init; }
 }
@@ -12273,6 +12279,9 @@ public sealed record ServiceManifestCacheEntryInputViewIndexItem
     public Optional<JsonObjectInput> ParamsSchema { get; init; }
     [JsonPropertyName("operations")]
     public required IReadOnlyList<ServiceManifestCacheEntryInputViewIndexItemOperationsItem> Operations { get; init; }
+    [JsonPropertyName("components")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<IReadOnlyList<string>> Components { get; init; }
     [JsonPropertyName("fragments")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Optional<IReadOnlyList<ControlPlaneSubmissionInputViewIndexItemFragmentsItem>> Fragments { get; init; }
@@ -12372,6 +12381,9 @@ public sealed record ServiceManifestCacheEntryViewIndexItem
     public Optional<JsonObject> ParamsSchema { get; init; }
     [JsonPropertyName("operations")]
     public required IReadOnlyList<ServiceManifestCacheEntryViewIndexItemOperationsItem> Operations { get; init; }
+    [JsonPropertyName("components")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Optional<IReadOnlyList<string>> Components { get; init; }
     [JsonPropertyName("fragments")]
     public required IReadOnlyList<ControlPlaneSubmissionViewIndexItemFragmentsItem> Fragments { get; init; }
 }

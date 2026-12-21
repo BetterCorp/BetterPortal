@@ -1,6 +1,7 @@
 /* @jsxImportSource @betterportal/framework */
+import type { ThemeMode } from "../modes.js";
 import { css } from "jsx-htmx";
-import { createPluginManifest, ThemeLlmsDocumentPaths, type PluginManifest, type HtmlRenderable } from "@betterportal/framework";
+import { createPluginManifest, ThemeLlmsDocumentPaths, type ConfigSchemaDescriptor, type PluginManifest, type HtmlRenderable } from "@betterportal/framework";
 import {
   betterPortalChromeAttributes,
   type BetterPortalShellChrome
@@ -8,6 +9,7 @@ import {
 
 export interface EmbeddedShellContext {
   title: string;
+  themeMode?: ThemeMode;
   assetBaseUrl: string;
   assetVersion?: string;
   bodyHtml: HtmlRenderable;
@@ -20,6 +22,8 @@ export interface EmbeddedShellContext {
 export interface EmbeddedRouteLink {
   id: string;
   href: string;
+  viewId?: string;
+  kind?: "page" | "api" | "fragment";
   requestUrl?: string;
   /** Service endpoint base, including its deployment path prefix. */
   serviceBaseUrl?: string;
@@ -33,6 +37,7 @@ export interface EmbeddedRouteLink {
 
 export interface EmbeddedHostPageContext {
   title: string;
+  themeMode?: ThemeMode;
   assetBaseUrl: string;
   assetVersion?: string;
   initialRouteUrl?: string;
@@ -49,6 +54,24 @@ export interface EmbeddedHostPageContext {
   sessionId?: string;
 }
 
+export const EmbeddedConfigSchemas: ConfigSchemaDescriptor[] = (["tenant", "app"] as const).map(scope => ({
+  id: "theme.embedded." + scope,
+  title: "Embedded appearance",
+  description: "Default appearance for this " + scope + ".",
+  scope,
+  jsonSchema: { mode: "string" },
+  fields: [{
+    key: "mode", title: "Default mode", scope, required: false,
+    description: scope === "app" ? "Clear to inherit the tenant setting." : "Clear to use each app’s theme configuration.",
+    ownership: "bp", sourceOfTruth: "bp", visibility: "protected",
+    ui: { control: "select", options: [
+      { value: "system", label: "System (automatic)" },
+      { value: "light", label: "Light" },
+      { value: "dark", label: "Dark" }
+    ] }
+  }]
+}));
+
 export const EmbeddedManifest: PluginManifest = createPluginManifest({
   pluginId: "org.betterportal.theme.embedded",
   title: "BetterPortal Embedded Theme",
@@ -56,12 +79,12 @@ export const EmbeddedManifest: PluginManifest = createPluginManifest({
   version: "1.0.0",
   category: "theme",
   deploymentModes: ["bp-hosted", "customer-hosted", "self-hosted"],
-  capabilities: ["theme", "theme.embed", "theme.htmx"],
-  supportedRenderers: ["embedded"],
-  shell: { service: "embedded", renderer: "embedded", fragments: [] },
+  capabilities: ["theme", "theme.embed", "theme.htmx", "theme.setup.embedded.v1"],
+  supportedRenderers: ["bootstrap5"],
+  shell: { service: "embedded", renderer: "bootstrap5", fragments: [] },
   supportedRenderModes: ["fragment", "embed"],
   views: [],
-  configSchemas: [],
+  configSchemas: EmbeddedConfigSchemas,
   permissions: [],
   adminApis: [],
   cacheHints: {
@@ -72,7 +95,7 @@ export const EmbeddedManifest: PluginManifest = createPluginManifest({
 function EmbeddedDocument(context: EmbeddedShellContext): HtmlRenderable {
   const version = context.assetVersion ? `?v=${encodeURIComponent(context.assetVersion)}` : "";
   return (
-    <html lang="en">
+    <html lang="en" data-bs-theme={context.themeMode === "dark" ? "dark" : "light"} data-bp-theme-default={context.themeMode ?? "system"}>
       <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -84,6 +107,7 @@ function EmbeddedDocument(context: EmbeddedShellContext): HtmlRenderable {
         {context.managementDiscoveryUrl ? <meta name="betterportal:management-discovery" content={context.managementDiscoveryUrl} /> : ""}
         {context.sessionId ? <meta name="betterportal:session-id" content={context.sessionId} /> : ""}
         <title>{context.title}</title>
+        <link rel="stylesheet" href={`${context.assetBaseUrl}/bootstrap.css${version}`} />
         <script src={`${context.assetBaseUrl}/embedded-core.js${version}`} fetchpriority="high" defer></script>
         <style>{css({
           "html, body": {
@@ -115,15 +139,15 @@ function EmbeddedDocument(context: EmbeddedShellContext): HtmlRenderable {
             minHeight: "12rem",
             display: "grid",
             placeItems: "center",
-            color: "#64748b",
+            color: "var(--bs-secondary-color)",
             font: "14px/1.4 system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
           },
           ".bp-embedded__error": {
             boxSizing: "border-box",
             width: "100%",
             padding: "1rem",
-            color: "#991b1b",
-            background: "#fef2f2",
+            color: "var(--bs-danger-text-emphasis)",
+            background: "var(--bs-danger-bg-subtle)",
             border: "1px solid #fecaca",
             font: "14px/1.4 system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
           },
@@ -197,6 +221,7 @@ function EmbeddedBody(context: EmbeddedHostPageContext): HtmlRenderable {
 export function renderEmbeddedHostPage(context: EmbeddedHostPageContext): string {
   return renderEmbeddedShell({
     title: context.title,
+    themeMode: context.themeMode,
     assetBaseUrl: context.assetBaseUrl,
     assetVersion: context.assetVersion,
     aiManifestUrl: context.aiManifestUrl,

@@ -1,0 +1,360 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { gzipSync } from "node:zlib";
+import { chromium, expect, type Page } from "@playwright/test";
+import { loadEmbeddedAsset } from "../lib/plugins/service-betterportal-theme-embedded/assets.js";
+
+import { render as login } from "../../../../services/nodejs/auth-default/lib/plugins/service-betterportal-auth-default/bp-routes/login/_renderer.bootstrap5/GET.js";
+import { render as hello } from "../../../../services/nodejs/examples/hello-view/lib/plugins/service-betterportal-hello-view/bp-routes/hello/_renderer.bootstrap5/GET.js";
+
+const website = "https://shop.example";
+const theme = "https://theme.example";
+const service = "https://views.example";
+const deep = "/invoices/42?tab=open&tag=a&tag=b&x=&q=a%2Bb";
+const endpoint = "/.well-known/bp/embed/v1";
+const script = '<script defer src="' + theme + '/embed.js"></script>';
+const main = '<div id="primary" data-bp-embed></div>';
+const route = (href: string, servicePath = href, serviceId = "billing") => ({
+  href, serviceId, servicePath, kind:"page", serviceBaseUrl:service + "/base",
+  viewId:href.slice(1), id:href, methods:["GET","POST"]
+});
+
+async function fixture(page: Page, markup: string, themeMode?: string) {
+  const calls: string[] = [], errors: string[] = [];
+  const cors = {"access-control-allow-origin":website, "access-control-expose-headers":"BP-SetHeader, BP-RemoveHeader, HX-Location",
+    "access-control-allow-methods":"GET, POST, OPTIONS","access-control-allow-headers":"*"};
+  page.on("pageerror", e => errors.push(e.message));
+  page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text()); });
+  await page.route("**/*", async r => {
+    const req = r.request(), url = new URL(req.url());
+    const headers = req.headers();
+    const path = url.pathname;
+    if (url.origin === website) return r.fulfill({ contentType:"text/html", body:
+      '<!doctype html><html data-bs-theme="dark"><head><meta name="referrer" content="no-referrer">' +
+      '<title>Shop</title><style>html{font-size:10px;color-scheme:dark} .btn{color:red!important} body{margin:19px}</style>' +
+      '<script>window.htmx={owner:"site"}</script>' + script + script + '</head><body><button class="btn">Host</button>' + markup + '</body></html>' });
+    calls.push(req.method() + " " + path + url.search);
+    if (req.method() === "OPTIONS") return r.fulfill({status:204, headers:{...cors,"access-control-allow-headers":headers["access-control-request-headers"]}});
+    if (url.origin === theme && path !== endpoint) {
+      const file = await loadEmbeddedAsset(path.split("/").pop()!);
+      assert.ok(file);
+      return r.fulfill({headers:{"access-control-allow-origin":"*"},contentType:file.contentType,body:file.body});
+    }
+    assert.equal(headers.origin, website);
+    if (path === endpoint) {
+      const signed = headers.authorization === "Bearer sample";
+      return r.fulfill({headers:cors,json:{
+        version:1,themeMode,tenantId:"tenant",appId:"app",authenticated:signed, authServiceId:"signin",authBaseUrl:service + "/base", loginPath:"/login",
+        routes:[route("/invoices/:id","/orders/:id"),route("/hello"),route("/action"),route("/login","/login","signin"),
+          ...(signed ? [route("/private")] : [])]
+      }});
+    }
+    assert.equal(url.origin,service);
+    const html = (body: string) => r.fulfill({headers:cors,contentType:"text/html; mode=page",body});
+    if (path === "/base/private") {
+      assert.equal(headers.authorization,"Bearer sample");
+      return html("<h2>Signed in</h2>");
+    }
+    if (path === "/base/login") {
+      if (req.method() === "POST") return r.fulfill({headers:{...cors,"bp-setheader":"Authorization=Bearer sample; locked=true","hx-location":"/private"},json:{status:"ok"}});
+      return html(String(login({} as any, {
+        app:{defaultRoute:"/"},request:{query:{next:url.searchParams.get("next")}},
+        route: () => ({absoluteApiPath:service + "/base/login"})
+      } as any)));
+    }
+    if (path === "/base/action") return html("<b>Saved once</b>");
+    if (path === "/base/hello") return html(String(hello({greeting:"Hello Sam"})));
+    const partial = url.searchParams.get("_c") || url.searchParams.get("_f");
+    if (partial) return html('<p>' + partial + '</p><button class="btn" hx-get="/action" hx-target="#out">Fetch</button><div id="out">Local</div>');
+    return html('<h1>Order ' + path.split("/").pop() + '</h1><a href="/orders/43?x=y">Next</a>' +
+      '<form hx-post="/action" hx-target="#out"><input required name="name"><button class="btn btn-primary">Save</button></form>' +
+      '<div id="out">Initial</div><script>window.leaked=true</script>' +
+      '<bp-route data-bp-route data-bp-mode="embed" hx-get="/orders/42?_c=nested" hx-trigger="load" hx-swap="none" hx-target="this">' +
+      '<template data-bp-route-state="ok"><section><template data-bp-route-insertion></template></section></template>Loading</bp-route>');
+  });
+  return {calls,errors};
+}
+
+test("bundle budgets and scoped Bootstrap 5 light and dark CSS", async () => {
+  let total = 0;
+  for (const [file, kib] of [["embed.js",3],["website.js",65],["controls.js",65]] as const) {
+    const asset = await loadEmbeddedAsset(file);
+    assert.ok(asset);
+    assert.ok(gzipSync(asset.body).length <= kib*1024);
+    if (file !== "embed.js") total += gzipSync(asset.body).length;
+  }
+  assert.ok(total <= 65 * 1024);
+  const css = (await loadEmbeddedAsset("website.css"))!.body;
+  assert.match(css,/:host/);
+  assert.match(css,/\.card-body\{/);
+  assert.match(css,/\.navbar-dark,/);
+  assert.doesNotMatch(css,/card-\.bp-website/);
+  assert.match(css,/data-bs-theme=dark/);
+  assert.doesNotMatch(css,/:root|only light/);
+  assert.match((await loadEmbeddedAsset("bootstrap.css"))!.body,/data-bs-theme=dark/);
+});
+
+test("website loader, actual isolated HTMX engine, address bar and sign-in", async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const {calls,errors} = await fixture(page,main +
+    '<div id="card" data-bp-embed data-bp-component="summary"></div>' +
+    '<div id="status" data-bp-embed data-bp-fragment="payment.status"></div><div id="extra" data-bp-embed></div>');
+  t.after(() => { if (errors.length) t.diagnostic(JSON.stringify({errors,calls})); });
+  await page.goto(website + deep + "#editor");
+  const primary = page.locator("#primary");
+  await expect(primary.locator("h1")).toHaveText("Order 42");
+  await expect(page.locator("#extra .bp-status")).toContainText("Only one");
+  await expect(page.locator("#card p")).toHaveText("summary");
+  await expect(page.locator("#status p")).toHaveText("payment.status");
+  await expect(primary.locator("bp-route section p")).toHaveText("nested");
+  assert.equal(calls.filter(s => s.endsWith(endpoint)).length,1);
+  assert.ok(calls.includes("GET /base/orders/42?tab=open&tag=a&tag=b&x=&q=a%2Bb"));
+  assert.equal(await page.title(),"Shop");
+  assert.equal(await page.evaluate(() => (window as any).htmx.owner),"site");
+  assert.equal(await page.evaluate(() => (window as any).leaked),undefined);
+  await expect(page.locator("body > button")).toHaveCSS("color","rgb(255, 0, 0)");
+  await expect(primary.locator(".btn-primary")).toHaveCSS("color","rgb(255, 255, 255)");
+  await expect(primary.locator(".btn-primary")).toHaveCSS("font-size","16px");
+  await expect(primary.locator("#bp-main")).toHaveCSS("color-scheme",/light/);
+  await page.locator("#card button").click();
+  await expect(page.locator("#card #out")).toHaveText("Saved once");
+  await expect(page.locator("#status #out")).toHaveText("Local");
+  await primary.locator("form button").click();
+  assert.ok(!calls.includes("POST /base/action"));
+  await primary.locator("input").fill("Example");
+  await primary.locator("form button").click();
+  await expect(primary.locator("#out").first()).toHaveText("Saved once");
+  assert.equal(calls.filter(c => c === "POST /base/action").length,1);
+  await primary.locator("a").click();
+  await expect(primary.locator("h1")).toHaveText("Order 43");
+  assert.equal(page.url(),website + "/invoices/43?x=y");
+  await page.goBack();
+  await expect(primary.locator("h1")).toHaveText("Order 42");
+  assert.equal(page.url(),website + deep + "#editor");
+  await page.goForward();
+  await expect(primary.locator("h1")).toHaveText("Order 43");
+  await page.reload();
+  await expect(primary.locator("h1")).toHaveText("Order 43");
+  await page.goto(website + "/hello?name=Sam");
+  await expect(primary.locator("h1")).toHaveText("Hello Sam");
+  await expect(primary.locator(".card-body").first()).toHaveCSS("padding-top","16px");
+  await page.goto(website + "/private");
+  await primary.getByRole("button",{name:"Sign in"}).click({timeout:4000});
+  await primary.locator("input[name=username]").fill("demo",{timeout:4000});
+  await primary.locator("input[name=password]").fill("example");
+  await expect(primary.locator("input[name=next]")).toHaveValue("/private");
+  await primary.locator("form button").click();
+  await expect(primary.locator("h2")).toHaveText("Signed in");
+  await page.evaluate(() => (window as any).BetterPortalEmbed.unmount(document.getElementById("primary")));
+  await expect(primary.locator("h2")).toHaveCount(0);
+  assert.deepEqual(errors,[]);
+});
+
+test("failed discovery, failed CSS, malformed local anchor and exact component query recover independently", async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const {calls} = await fixture(page,main);
+  await page.route(theme+endpoint,r => r.fulfill({status:503,headers:{"access-control-allow-origin":website}}),{times:1});
+  await page.route("**/website.css*", r => r.abort());
+  await page.goto(website + "/invoices/42?q=a%20b~&%=1#100%");
+  const primary = page.locator("#primary");
+  await primary.getByText("Unable to load this view. Retry").click({timeout:4000});
+  await expect(primary.locator(".bp-status")).toContainText("Retry");
+  await page.unroute("**/website.css*");
+  await primary.getByRole("button",{name:"Retry",exact:true}).click();
+  await expect(primary.locator("h1")).toHaveText("Order 42");
+  await page.evaluate(() => {
+    const box = document.createElement("div");
+    box.id = "deferred";
+    box.style.marginTop = "3000px";
+    box.style.height = "80px";
+    box.dataset.bpEmbed = "";
+    box.dataset.bpLoading = "lazy";
+    box.dataset.bpComponent = "summary";
+    document.body.append(box);
+  });
+  await page.waitForTimeout(100);
+  assert.ok(!calls.some(path => path.includes("_c=summary")));
+  await page.locator("#deferred").scrollIntoViewIfNeeded();
+  await expect(page.locator("#deferred p")).toHaveText("summary");
+  assert.ok(calls.includes("GET /base/orders/42?q=a%20b~&%=1&_c=summary"));
+  await page.evaluate(() => {
+    document.getElementById("deferred")!.dataset.bpComponent = "overview";
+  });
+  await expect(page.locator("#deferred p")).toHaveText("overview");
+  await page.evaluate(() => history.pushState({host:true}, "", "?tag=first&tag=second"));
+  await page.evaluate(() => (window as any).BetterPortalEmbed.sync());
+  assert.ok(calls.includes("GET /base/orders/42?tag=first&tag=second"));
+  assert.deepEqual(await page.evaluate(() => history.state), {host:true});
+});
+
+test("scoped bearer refresh retries one read, never replays a write, and logout clears protected content", async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const {errors} = await fixture(page,main);
+  const scope = "bp.headers:tenant:app";
+  await page.addInitScript(key => localStorage.setItem(key,JSON.stringify({
+    authorization:{owner:"signin",value:"Bearer sample",refresh:"/refresh",locked:true},
+    "x-bp-refresh":{owner:"signin",value:"sample-refresh",scope:"signin"}
+  })),scope);
+  await page.context().addCookies([{url:service,name:"demo",value:"test"}]);
+  let reads = 0, writes = 0, refreshes = 0;
+  const cors = {"access-control-allow-origin":website, "access-control-expose-headers":"BP-SetHeader, HX-Refresh"};
+  await page.route(service+"/base/**", async r => {
+    const req = r.request();
+    if (req.method() === "OPTIONS") return r.fallback();
+    const headers = await req.allHeaders();
+    assert.equal(headers.cookie,undefined);
+    if (req.url().endsWith("/refresh")) {
+      assert.equal(headers["x-bp-refresh"],"sample-refresh");
+      refreshes++;
+      return r.fulfill({headers:{...cors,"bp-setheader":"Authorization=Bearer renewed; locked=true; refresh=/refresh"}, json:{}});
+    }
+    assert.equal(headers["x-bp-refresh"],undefined);
+    if (req.method() === "POST") {
+      writes++;
+      return r.fulfill({status:401,headers:cors});
+    }
+    if (++reads === 1) return r.fulfill({status:401,headers:cors});
+    assert.equal(headers.authorization,"Bearer renewed");
+    return r.fulfill({headers:cors,contentType:"text/html",body:'<form hx-post="/action" hx-swap="none"><button>Submit once</button></form>'});
+  });
+  await page.goto(website + "/private");
+  const primary = page.locator("#primary");
+  await expect(primary.locator("form")).toBeVisible();
+  assert.equal(reads,2);
+  assert.equal(refreshes,1);
+  await primary.locator("form button").click();
+  await expect(primary.locator(".bp-status")).toContainText("Retry");
+  assert.equal(writes,1);
+  assert.equal(refreshes,1);
+  await page.evaluate(key => {
+    localStorage.removeItem(key);
+    window.dispatchEvent(new StorageEvent("storage",{key}));
+  }, scope);
+  await expect(primary.locator("form")).toHaveCount(0);
+  await expect(primary.locator(".bp-status")).toContainText("Sign in");
+  assert.equal(writes,1);
+  assert.deepEqual(errors.filter(s => !s.includes("401")),[]);
+});
+
+test("HX-Refresh keeps the current hash and never replays the triggering mutation", async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const {calls} = await fixture(page,main);
+  let writes = 0;
+  await page.route(service + "/base/action", r => {
+    if (r.request().method() !== "POST") return r.fallback();
+    writes++;
+    return r.fulfill({status:200,headers:{"access-control-allow-origin":website,"access-control-expose-headers":"HX-Refresh","hx-refresh":"true"}});
+  });
+  await page.goto(website + deep + "#editor");
+  const primary = page.locator("#primary");
+  await primary.locator("form input").fill("demo");
+  await primary.locator("form button").click();
+  await expect(primary.locator("form input")).toHaveValue("");
+  await expect(primary.locator("h1")).toHaveText("Order 42");
+  assert.equal(page.url(),website + deep + "#editor");
+  assert.equal(writes,1);
+  assert.equal(calls.filter(s => s === "GET /base/orders/42?tab=open&tag=a&tag=b&x=&q=a%2Bb").length,2);
+});
+
+test("Retry recovers both routing and controls module downloads without reloading the website", async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const {calls} = await fixture(page,main);
+  await page.route("**/website.js*", r => r.abort(), {times:1});
+  await page.route("**/controls.js*", r => r.abort());
+  await page.goto(website + deep);
+  const primary = page.locator("#primary");
+  await primary.getByText("Unable to load this view. Retry").click({timeout:4000});
+  await expect(primary.locator(".bp-status")).toContainText("Retry");
+  await page.unroute("**/controls.js*");
+  await primary.getByRole("button",{name:"Retry",exact:true}).click();
+  await expect(primary.locator("h1")).toHaveText("Order 42");
+  assert.equal(calls.filter(path => path.includes("/controls.js?")).length,1);
+  assert.equal(calls.filter(path => path.includes("/website.js?")).length,1);
+});
+
+test("app preference, system, fixed and live website themes share one page without refetching", async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({colorScheme:"light"});
+  const {calls,errors} = await fixture(page,main +
+    '<section data-theme="light"><div id="follow" data-bp-embed data-bp-theme="host" data-bp-component="summary"></div></section>' +
+    '<div id="fixed" data-bp-embed data-bp-theme="light" data-bp-component="fixed"></div>' +
+    '<div id="auto" data-bp-embed data-bp-theme="system" data-bp-component="auto"></div>', "dark");
+  await page.goto(website + deep);
+  const primary = page.locator("#primary");
+  await expect(primary.locator("bp-route section p")).toHaveText("nested");
+  for (const id of ["follow", "fixed", "auto"]) await expect(page.locator("#"+id+" p")).toBeVisible();
+  const initial = calls.slice();
+  assert.equal(initial.filter(path => path.endsWith(endpoint)).length, 1);
+  const check = async (id:string, dark:boolean) => {
+    const panel = page.locator("#"+id+" .bp-website");
+    await expect(panel).toHaveCSS("color-scheme",dark ? "dark" : "light");
+    await expect(panel).toHaveCSS("background-color",dark ? "rgb(33, 37, 41)" : "rgb(255, 255, 255)");
+    await expect(panel).toHaveCSS("color",dark ? "rgb(222, 226, 230)" : "rgb(33, 37, 41)");
+  };
+  await check("primary", true);
+  await check("follow", false);
+  await check("fixed", false);
+  await check("auto", false);
+  await primary.locator("input").fill("Unsaved");
+  await page.locator("section[data-theme]").evaluate(el => el.setAttribute("data-theme","brand"));
+  await check("follow", true);
+  await page.evaluate(() => { document.documentElement.dataset.bsTheme = "light"; });
+  await check("follow", false);
+  await check("primary", true);
+  await page.emulateMedia({colorScheme:"dark"});
+  await check("auto", true);
+  await check("fixed", false);
+  await check("follow", false);
+  await page.locator("#follow").evaluate(el => {
+    el.setAttribute("data-theme","light");
+    el.setAttribute("data-bs-theme","dark");
+  });
+  await check("follow", true);
+  await primary.evaluate(el => el.setAttribute("data-bp-theme","light"));
+  await check("primary", false);
+  await primary.evaluate(el => el.setAttribute("data-bp-theme","dark"));
+  await check("primary", true);
+  await primary.evaluate(el => {
+    localStorage.setItem("bp.theme.mode:" + location.host, "light");
+    el.removeAttribute("data-bp-theme");
+  });
+  await check("primary", false);
+  await expect(primary.locator("input")).toHaveValue("Unsaved");
+  assert.deepEqual(calls,initial);
+  assert.deepEqual(errors,[]);
+  await page.evaluate(() => {
+    document.querySelectorAll("[data-bp-embed]").forEach(el => (window as any).BetterPortalEmbed.unmount(el));
+  });
+  await page.emulateMedia({colorScheme:"light"});
+  await expect(page.locator(".bp-website")).toHaveCount(0);
+  await page.evaluate(() => (window as any).BetterPortalEmbed.mount(document.querySelector("#auto")));
+  await check("auto", false);
+  await page.emulateMedia({colorScheme:"dark"});
+  await check("auto", true);
+});
+
+test("host fallback respects configured system mode when storage is unavailable", async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({colorScheme:"light"});
+  await page.addInitScript(() => Object.defineProperty(window,"localStorage",{get(){throw Error("blocked");}}));
+  await fixture(page,'<div id="primary" data-bp-embed data-bp-theme="host"></div>',"system");
+  await page.goto(website + deep);
+  const panel = page.locator("#primary .bp-website");
+  await expect(panel).toHaveCSS("color-scheme","dark");
+  await page.evaluate(() => document.documentElement.removeAttribute("data-bs-theme"));
+  await expect(panel).toHaveCSS("color-scheme","light");
+  await page.emulateMedia({colorScheme:"dark"});
+  await expect(panel).toHaveCSS("color-scheme","dark");
+});

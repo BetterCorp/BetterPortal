@@ -22,6 +22,8 @@ Service hostnames must be reachable by the browser, because the theme does not p
 
 During first bootstrap, config-manager is registered as the direct control-plane tenant service. The default auth service and Bootstrap1 theme are registered as shared services and activated for the admin tenant/app. Existing tenant services can later be converted to shared services from the Services UI; the migration rewrites app references to the new shared activation id.
 
+See [Embedded website setup](../building/embedded-website.md) for the loader, discovery endpoint, cache rules, hostname registration and Bootstrap renderer migration.
+
 ## Build
 
 Build the workspace before deployment:

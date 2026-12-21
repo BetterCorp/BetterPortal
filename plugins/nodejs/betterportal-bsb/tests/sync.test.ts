@@ -198,8 +198,12 @@ test("reconnect revalidates registration, sanity-checks config, and syncs grants
   assert.equal(service.manifestSync.state, "retrying");
 });
 
-test("poll submission preserves false, true, and omitted operation menu policy", async t => {
+test("poll preserves menu policy and publishes only GET bootstrap5 component choices", async t => {
   const service = serviceFixture();
+  service.registeredRoutes = [{ viewId: "menu", renderers: {
+    bootstrap5: { components: [{ method: "GET", rendererId: "summary" }, { method: "POST", rendererId: "action" }] },
+    other: { components: [{ method: "GET", rendererId: "unavailable" }] }
+  } }];
   t.after(() => service.dispose());
   service.manifest = PluginManifestSchema.parse({ protocolVersion: 2, pluginId: "org.example.test", title: "Menu", description: "Menu", version: "1.0.0", category: "service", deploymentModes: ["self-hosted"], views: [{
     viewId: "menu", title: "Menu", description: "Menu", path: "/menu", paramsSchema: {}, operations: [false, true, undefined].map((menu, index) => ({
@@ -219,6 +223,7 @@ test("poll submission preserves false, true, and omitted operation menu policy",
   assert.equal(await service.connectToControlPlane(obs), true);
   assert.deepEqual(payload.viewIndex.menu.operations.map((operation: { menu?: boolean }) => operation.menu), [false, true, undefined]);
   assert.equal(Object.hasOwn(payload.viewIndex.menu.operations[2], "menu"), false);
+  assert.deepEqual(payload.viewIndex.menu.components, ["summary"]);
 });
 
 test("invalid streamed configuration cancels the stream and repeats the registration and sync handshake", async t => {

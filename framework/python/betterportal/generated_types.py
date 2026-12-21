@@ -1,4 +1,4 @@
-# Generated from AnyVali documents; do not edit. SHA256: 19925000ca568dc30713e7f46a601ff9b866b5423eb12c58bbf3ae799519eb77
+# Generated from AnyVali documents; do not edit. SHA256: 355a472bd049e4c063d68ef33f6b63b35cba7f8625db9d715deb2e3977c30976
 from __future__ import annotations
 from typing import Any, Literal, NoReturn, TypeAlias, Union
 from typing_extensions import NotRequired, Required, TypedDict
@@ -2057,6 +2057,7 @@ ControlPlaneSubmissionInputViewindexItem = TypedDict('ControlPlaneSubmissionInpu
     'pathVariants': NotRequired['list[str]'],
     'paramsSchema': NotRequired['JsonObjectInput'],
     'operations': Required['list[ControlPlaneSubmissionInputViewindexItemOperationsItem]'],
+    'components': NotRequired['list[str]'],
     'fragments': NotRequired['list[ControlPlaneSubmissionInputViewindexItemFragmentsItem]'],
 })
 
@@ -2113,6 +2114,7 @@ ControlPlaneSubmissionViewindexItem = TypedDict('ControlPlaneSubmissionViewindex
     'pathVariants': Required['list[str]'],
     'paramsSchema': NotRequired['JsonObject'],
     'operations': Required['list[ControlPlaneSubmissionViewindexItemOperationsItem]'],
+    'components': NotRequired['list[str]'],
     'fragments': Required['list[ControlPlaneSubmissionViewindexItemFragmentsItem]'],
 })
 
@@ -4923,6 +4925,7 @@ ServiceManifestCacheEntryInputViewindexItem = TypedDict('ServiceManifestCacheEnt
     'pathVariants': NotRequired['list[str]'],
     'paramsSchema': NotRequired['JsonObjectInput'],
     'operations': Required['list[ServiceManifestCacheEntryInputViewindexItemOperationsItem]'],
+    'components': NotRequired['list[str]'],
     'fragments': NotRequired['list[ControlPlaneSubmissionInputViewindexItemFragmentsItem]'],
 })
 
@@ -4965,6 +4968,7 @@ ServiceManifestCacheEntryViewindexItem = TypedDict('ServiceManifestCacheEntryVie
     'pathVariants': Required['list[str]'],
     'paramsSchema': NotRequired['JsonObject'],
     'operations': Required['list[ServiceManifestCacheEntryViewindexItemOperationsItem]'],
+    'components': NotRequired['list[str]'],
     'fragments': Required['list[ControlPlaneSubmissionViewindexItemFragmentsItem]'],
 })
 

@@ -488,6 +488,7 @@ export const ServiceManifestCacheEntrySchema = av.object({
       apiContracts: av.array(ApiContractDescriptorSchema).default([]),
       demoScenarios: av.array(ViewDemoScenarioSchema).default([])
     })).minItems(1),
+    components: av.optional(av.array(NonEmptyStringSchema)),
     fragments: av.array(av.object({
       fragmentId: NonEmptyStringSchema,
       targetPath: NonEmptyStringSchema,
