@@ -1,6 +1,6 @@
 {
   "name": "@betterportal/auth-workos",
-  "version": "11.2.0",
+  "version": "11.2.1",
   "description": "BetterPortal WorkOS auth service for Node.js",
   "main": "lib/index.js",
   "types": "src/index.ts",
@@ -34,8 +34,8 @@
     "typescript": "^6.0.3"
   },
   "dependencies": {
-    "@betterportal/framework": "11.2.0",
-    "@betterportal/plugin-bsb": "11.2.0",
+    "@betterportal/framework": "11.2.1",
+    "@betterportal/plugin-bsb": "11.2.1",
     "@bsb/base": "^9.7.9",
     "@workos-inc/node": "^12.5.0",
     "anyvali": "^1.1.7",
@@ -53,7 +53,7 @@
     "schemaPackages": [
       {
         "package": "@betterportal/plugin-bsb",
-        "version": "11.2.0",
+        "version": "11.2.1",
         "sha256": "269b9506a498937c0ad2ccd041e835be29001d84647ca29affa49f91191d9fbc",
         "schemas": [
           "BetterPortalConfigSchema"

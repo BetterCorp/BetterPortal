@@ -1,6 +1,6 @@
 {
   "name": "@betterportal/zapier",
-  "version": "11.2.0",
+  "version": "11.2.1",
   "description": "Zapier app scaffold for BetterPortal automation discovery.",
   "main": "index.js",
   "author": "BetterCorp",
