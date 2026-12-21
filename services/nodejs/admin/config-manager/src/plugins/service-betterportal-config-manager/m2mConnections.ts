@@ -131,8 +131,20 @@ function connectionManifests(config: M2MContext, app: BetterPortalApp, cache: Re
   return { deployment, manifests };
 }
 
-function requestsForManifest(manifest: ConnectionManifest): M2MRequestDescriptor[] {
-  return (manifest.m2mRequests ?? []).flatMap((value) => {
+function requestsForManifest(manifest: ConnectionManifest, preview: boolean): M2MRequestDescriptor[] {
+  const requests = manifest.m2mRequests;
+  if (!Array.isArray(requests)) return [];
+
+  // A preview request is identified by its source instance and ID. Count before
+  // validation so a malformed duplicate cannot make another declaration eligible.
+  const counts = new Map<string, number>();
+  if (preview) {
+    for (const request of requests) {
+      if (typeof request?.id === "string") counts.set(request.id, (counts.get(request.id) ?? 0) + 1);
+    }
+  }
+  return requests.flatMap((value) => {
+    if (preview && counts.get(value?.id) !== 1) return [];
     const parsed = M2MRequestDescriptorSchema.safeParse(value);
     return parsed.success ? [parsed.data] : [];
   });
@@ -186,7 +198,7 @@ export function buildM2MConnectionModel(
 
   for (const [sourceServiceId, sourceManifest] of manifests) {
     const source = serviceDetails(config, sourceServiceId);
-    for (const request of requestsForManifest(sourceManifest)) {
+    for (const request of requestsForManifest(sourceManifest, Boolean(deployment))) {
       const candidates = candidatesForRequest(config, app, manifests, request);
       const matching = config.m2m.bindings.filter((binding) =>
         binding.tenantId === app.tenantId

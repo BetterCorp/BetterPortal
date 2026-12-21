@@ -103,6 +103,48 @@ test('manifest synchronization approves a request when its deployment-local targ
   assert.equal(buildPreviewConnections(config, deployments[1].id)!.connections[0].status, 'pending');
 });
 
+test('preview approval requires a unique request ID per source before validating descriptors', () => {
+  for (const change of [{}, { contractId: 'other' }, { title: '' }]) {
+    const { config, deployments: [selected, other] } = fixture();
+    const id = selected.services.find(service => service.serviceId.endsWith('workbench'))!.instanceId;
+    const source = config.manifestCache.find(row => row.serviceId === id)!;
+    const [request] = source.m2mRequests;
+    const independent = { ...request, id: 'apps.second' };
+    source.m2mRequests = [request, { ...request, ...change }, independent];
+    const selection = { sourceServiceId: id, requestId: request.id };
+    assert.deepEqual(buildM2MConnectionModel(config, selected.appId).map(row => row.requestId), [independent.id]);
+    assert.throws(() => approveM2MConnections(config, selected.appId, [selection]), /M2M request not found/);
+    assert.equal(config.m2m.bindings.length, 0);
+    assert.equal(reconcilePreviewConnections(config, selected.id), true);
+    assert.deepEqual(config.m2m.bindings.map(row => row.requestId), [independent.id]);
+    assert.equal(config.m2m.grants.length, 1);
+    assert.equal(reconcilePreviewConnections(config, selected.id), false);
+    assert.equal(buildPreviewConnections(config, other.id)!.connections[0].status, 'pending');
+
+    source.m2mRequests = [independent, request];
+    assert.equal(reconcilePreviewConnections(config, selected.id), true);
+    assert.equal(config.m2m.bindings.length, 2);
+    assert.equal(config.m2m.grants.length, 2);
+  }
+});
+
+test('duplicate preview requests leave a stored binding stale and revocable', () => {
+  const { config, deployments: [selected] } = fixture();
+  assert.equal(reconcilePreviewConnections(config, selected.id), true);
+  const [binding] = config.m2m.bindings;
+  const source = config.manifestCache.find(row => row.serviceId === binding.sourceServiceId)!;
+  source.m2mRequests.push({ ...source.m2mRequests[0] });
+  const [stale] = buildM2MConnectionModel(config, selected.appId);
+  assert.equal(stale.status, 'stale');
+  assert.equal(stale.bindingId, binding.id);
+  assert.equal(reconcilePreviewConnections(config, selected.id), false);
+  assert.equal(revokeM2MConnection(config, selected.appId, binding.id), true);
+  source.m2mRequests.pop();
+  assert.equal(reconcilePreviewConnections(config, selected.id), false);
+  assert.equal(config.m2m.grants.length, 0);
+  assert.equal(buildPreviewConnections(config, selected.id)!.connections[0].status, 'revoked');
+});
+
 test('automatic preview approval preserves explicit revocation across refresh and serialization', () => {
   const { config, deployments } = fixture();
   const selected = deployments[0];
