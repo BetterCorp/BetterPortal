@@ -21,7 +21,18 @@ import {
   type PostgresStorageOptions
 } from "./core.js";
 
-import { assembleConfig, changedEntityKeys, entityClaims, entityReferences, keyOf, splitConfig, type ConfigEntity, type ConfigEntityRow } from "./entities.js";
+import { assembleConfig, changedEntityKeys, entityClaims, entityKey, entityReferences, keyOf, splitConfig, type ConfigEntity, type ConfigEntityRow } from "./entities.js";
+
+function manifestKeys(registry: BetterPortalConfig, ids: Set<string>): Set<string> {
+  const keys = new Set(ids);
+  for (const id of ids) {
+    const pluginId = getServicePluginId(registry, id);
+    if (pluginId) keys.add(pluginId);
+    const activation = registry.sharedServiceActivations.find(candidate => candidate.id === id);
+    if (activation) keys.add(activation.sharedServiceId);
+  }
+  return keys;
+}
 
 interface ConfigSnapshot {
   config: BetterPortalConfig;
@@ -262,13 +273,7 @@ export class PostgresStorage extends BaseStorage {
       for (const app of registry.apps) if (selected.has(app.id)) {
         for (const id of getAvailableServiceInstanceIdsForApp(registry, app)) serviceIds.add(id);
       }
-      for (const id of [...serviceIds]) {
-        const pluginId = getServicePluginId(registry, id);
-        if (pluginId) serviceIds.add(pluginId);
-        const activation = registry.sharedServiceActivations.find(candidate => candidate.id === id);
-        if (activation) serviceIds.add(activation.sharedServiceId);
-      }
-      return [...serviceIds];
+      return [...manifestKeys(registry, serviceIds)];
     };
     const snapshot = await this.transaction("begin isolation level repeatable read read only", budget,
       client => this.readSnapshot(client, true, undefined, true, selectApps, selectManifests));
@@ -347,6 +352,29 @@ export class PostgresStorage extends BaseStorage {
           }
         }
       }
+      // A negative reconciliation decision also reads the other instances'
+      // manifests (including missing rows). Lock and compare them in the same
+      // order as writes so concurrent first submissions retry on a fresh snapshot.
+      // These dependencies must never become persistent references to caches.
+      const manifests = new Set<string>();
+      const approvals = new Set<string>();
+      for (const key of changed) {
+        const entity = proposed.get(key);
+        if (entity?.kind === "manifestCache") manifests.add(entity.id);
+        if (entity?.kind === "bindings" && entity.value.enabled && entity.value.appId) approvals.add(entity.value.appId);
+      }
+      for (const deployment of parsed.previewEnvironmentDeployments) {
+        if (!approvals.has(deployment.appId) && !deployment.services.some(service => manifests.has(service.instanceId))) continue;
+        dependencies.add(entityKey("previewEnvironmentDeployments", deployment.id));
+        dependencies.add(entityKey("tenants", deployment.tenantId));
+        for (const { instanceId } of deployment.services) {
+          const registration = entityKey("tenantServices", instanceId);
+          dependencies.add(registration);
+          // Metadata snapshots only fetch manifests for available registrations.
+          if (proposed.get(registration)?.value.enabled) dependencies.add(entityKey("manifestCache", instanceId));
+        }
+      }
+      for (const ref of dependencies) if (!locks.has(ref)) locks.set(ref, false);
       for (const appId of appChanges) {
         locks.set(JSON.stringify(["apps", appId]), true);
         for (const app of [oldApps.get(appId), nextApps.get(appId)]) if (app) {

@@ -1,3 +1,18 @@
+import { importSchema } from "anyvali";
+
+// Snapshots supply optional wrapper depth only. Invalid output from an interrupted
+// generation must be replaceable. The caller still compares raw bytes in --check.
+export function contractReference(content) {
+  if (!content) return undefined;
+  try {
+    const reference = JSON.parse(content);
+    importSchema(reference);
+    return reference;
+  } catch {
+    return undefined;
+  }
+}
+
 // Project owned schema documents without depending on an SDK wrapper's child key.
 export function unwrap(node) {
   while (node?.kind === "optional" || node?.kind === "nullable") {
@@ -24,7 +39,7 @@ function projectionNode(node, reference) {
     && (Object.hasOwn(value, "inner") !== Object.hasOwn(value, "schema"));
   // The checked shape chooses only redundant wrapper depth. Never copy its
   // constraints/defaults or discard decorated wrappers from the source schema.
-  if (reference.kind === "optional") {
+  if (node.kind === "optional" && reference.kind === "optional") {
     const wanted = depth(reference);
     while (depth(node) > wanted && bareOptional(node) && bareOptional(child(node))) node = child(node);
     while (depth(node) < wanted) node = { kind: "optional", inner: node };
