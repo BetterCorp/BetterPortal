@@ -3,12 +3,13 @@ import * as av from "anyvali";
 import type { Infer } from "anyvali";
 import {
   createHandler,
-  uuidv7,
+  uuidv7, UuidV7Schema,
   type DemoScenario,
   type BetterPortalRouteMount,
   type CacheHints
 } from "@betterportal/framework";
 import type { AppAuthConfig, AuthProviderRuntimeMetadata, AuthRoleAuthority, BetterPortalApp, BetterPortalConfig, BetterPortalThemeConfig } from "@betterportal/framework";
+import { ShellSetupSchema, shellSetup, loadShellSetup } from "./shellSetup.js";
 import { readTenantPage, type DirectoryData } from "./appQueries.js";
 import { getConfigManagerRouteContext } from "./routeContext.js";
 import { getCachedManifestForService, reconcileCachedServiceRoutes } from "./syncApi.js";
@@ -38,6 +39,7 @@ const AppItemSchema = av.object({
   shellServiceId: av.optional(av.string().minLength(1)),
   shellService: av.optional(av.string().minLength(1)),
   shellRenderer: av.optional(av.string().minLength(1)),
+  shellSetup: av.optional(av.literal("embedded")),
   authServiceId: av.optional(av.string().minLength(1)),
   roleAuthority: av.optional(RoleAuthoritySchema),
   defaultRoleEnabled: av.optional(av.bool()),
@@ -84,7 +86,10 @@ const AuthServiceSchema = av.object({
   roleAuthorities: av.array(RoleAuthoritySchema).default(["betterportal"])
 });
 
+export const QuerySchema = av.object({ setupAppId: av.optional(UuidV7Schema) });
+
 export const ResponseSchema = av.object({
+  setup: av.optional(ShellSetupSchema),
   title: av.string().minLength(1),
   tenants: av.array(TenantItemSchema),
   apps: av.array(AppItemSchema),
@@ -105,8 +110,13 @@ export const demoScenarios: DemoScenario<ResponseData>[] = [
 ];
 
 export const handleGet = createHandler(
-  { response: ResponseSchema },
-  () => buildResponseModel()
+  { response: ResponseSchema, query: QuerySchema },
+  async ctx => {
+    const { setupAppId } = QuerySchema.parse(ctx.query);
+    if (!setupAppId) return buildResponseModel();
+    const setup = await loadShellSetup(setupAppId);
+    return { title, tenants: [], apps: [], shellServices: [], authServices: [], adminApiBase: "/.well-known/bp/admin", setup };
+  }
 );
 
 export const handlePost = createHandler(
@@ -175,6 +185,7 @@ async function buildResponseModel(): Promise<ResponseData> {
       shellServiceId: a.shell?.serviceId,
       shellService: shell?.service,
       shellRenderer: shell?.renderer,
+      shellSetup: shellSetup(config, a)?.kind,
       authServiceId: a.auth?.serviceId,
       defaultRoleEnabled: a.defaultRoleEnabled,
       authRedirects: a.auth?.redirects,

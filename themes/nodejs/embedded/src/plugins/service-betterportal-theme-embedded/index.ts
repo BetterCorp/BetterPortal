@@ -1,4 +1,4 @@
-import { type NavigationAccess, type BetterPortalRouteMount } from "@betterportal/framework";
+import { type BetterPortalApp, type NavigationAccess, type BetterPortalRouteMount } from "@betterportal/framework";
 import {
   type BSBServiceConstructor,
   createConfigSchema,
@@ -44,9 +44,12 @@ import {
   type BPServiceDefinition,
   type BetterPortalConfig
 } from "@betterportal/plugin-bsb";
+import { createHash } from "node:crypto";
+import { EMBED_DISCOVERY_PATH, embedDiscovery } from "./discovery.js";
 import { loadEmbeddedAsset } from "./assets.js";
 import { EmbeddedDeveloperResources } from "./resources.js";
-import { renderEmbeddedHostPage, type EmbeddedRouteLink } from "./shell/index.js";
+import { mode, type ThemeMode } from "./modes.js";
+import { EmbeddedConfigSchemas, renderEmbeddedHostPage, type EmbeddedRouteLink } from "./shell/index.js";
 import packageJson from "../../../package.json" with { type: "json" };
 
 const PluginConfigSchema = av.object({
@@ -95,11 +98,17 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
         title: "Embedded Theme",
         description: "Minimal htmx theme for embedding BetterPortal content without iframes.",
         category: "theme",
-        capabilities: ["theme"],
-        shell: { service: "embedded", renderer: "embedded", fragments: [] },
+        capabilities: ["theme", "theme.embed", "theme.htmx", "theme.setup.embedded.v1"],
+        shell: { service: "embedded", renderer: "bootstrap5", fragments: [] },
+        configSchemas: EmbeddedConfigSchemas,
         developerResources: EmbeddedDeveloperResources
       }
     };
+  }
+
+  private themeMode(app: BetterPortalApp): ThemeMode {
+    const settings = this.effectiveServiceConfig(app.tenantId, app.id);
+    return mode(settings.mode) ?? mode(app.themeConfig?.mode) ?? "system";
   }
 
   private get betterportal(): BetterPortalConfig {
@@ -115,7 +124,7 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
 
   protected async onRegistered(_registry: BetterPortalRegistry, obs: Observable): Promise<void> {
     this.registerRoutes();
-    await loadEmbeddedAsset("embedded-core.js");
+    await Promise.all(["embedded-core.js", "website.js", "controls.js", "website.css", "embed.js", "bootstrap.css"].map(loadEmbeddedAsset));
     obs.log.info("Embedded theme initialized");
   }
 
@@ -130,7 +139,6 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
   }
 
   private registerRoutes(): void {
-    this.app.get("/_themes/embedded/assets/**", (event) => this.handleAsset(event));
     this.app.get(ThemeLlmsDocumentPaths.overview, (event) => this.handleLlmsTxt(event));
     this.app.get("/.well-known/bp/ai.json", (event) => this.handleAiManifest(event));
     this.app.get(ThemeLlmsDocumentPaths.api, (event) => this.handleLlmsApi(event));
@@ -205,20 +213,46 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
       } as JsonValue);
     });
   }
-  private async handleAsset(event: BetterPortalEvent): Promise<Response> {
-    return withObservedEvent(event, this.observability, "theme.embedded.asset", async (activeEvent) => {
-      const assetPath = activeEvent.url.pathname.replace(/^\/_themes\/embedded\/assets\/?/, "");
-      const asset = await loadEmbeddedAsset(assetPath);
-      if (!asset) {
-        return jsonResponse({ error: "Asset not found" }, 404);
-      }
 
-      return htmlResponse(asset.body, 200, asset.contentType, {
-        "cache-control": activeEvent.url.searchParams.get("v") === EMBEDDED_VERSION
-          ? "public, max-age=31536000, immutable"
-          : "no-cache"
-      });
-    });
+  // The generic service middleware resolves the request Host and grants its
+  // own CORS policy. These endpoints own their entire response instead.
+  protected override async handleWithCors(event: BetterPortalEvent): Promise<unknown> {
+    const path = event.url.pathname;
+    if (path === EMBED_DISCOVERY_PATH) {
+      return withObservedEvent(event, this.observability, "theme.embedded.discovery", () =>
+        embedDiscovery(event, this.getPortalConfig(), (tenantId, shellId) => this.ownsServiceBinding(tenantId, shellId),
+          app => {
+            this.tagRequestContext(event, app.tenantId, app.id);
+            return this.navigationAccess(event, app);
+          }, app => this.themeMode(app)));
+    }
+    if (path === "/embed.js" || path.startsWith(EMBEDDED_ASSET_BASE_URL + "/")) {
+      return withObservedEvent(event, this.observability, "theme.embedded.asset", () => this.handleAsset(event));
+    }
+    return super.handleWithCors(event);
+  }
+
+  private async handleAsset(event: BetterPortalEvent): Promise<Response> {
+    if (!["GET", "HEAD"].includes(event.req.method)) {
+      return new Response(null, { status: 405, headers: { allow: "GET, HEAD" } });
+    }
+    const loader = event.url.pathname === "/embed.js";
+    const path = loader ? "embed.js" : event.url.pathname.slice(EMBEDDED_ASSET_BASE_URL.length + 1);
+    const asset = await loadEmbeddedAsset(path);
+    if (!asset) return jsonResponse({ error: "Asset not found" }, 404);
+
+    const headers: Record<string, string> = {
+      "access-control-allow-origin": "*",
+      "cross-origin-resource-policy": "cross-origin",
+      "x-content-type-options": "nosniff",
+      "cache-control": loader ? "public, max-age=300"
+        : event.url.searchParams.get("v") === EMBEDDED_VERSION ? "public, max-age=31536000, immutable" : "no-cache"
+    };
+    if (loader) {
+      headers.etag = '"' + createHash("sha256").update(asset.body).digest("base64url") + '"';
+      if (event.req.headers.get("if-none-match") === headers.etag) return new Response(null, { status: 304, headers });
+    }
+    return htmlResponse(event.req.method === "HEAD" ? "" : asset.body, 200, asset.contentType, headers);
   }
 
   private logThemeContextResolutionFailure(event: BetterPortalEvent, error?: unknown): void {
@@ -346,6 +380,7 @@ export class Plugin extends BPService<InstanceType<typeof Config>, typeof EventS
       return new Response(
         renderEmbeddedHostPage({
           title: requestContext.app.title,
+          themeMode: this.themeMode(requestContext.app),
           assetBaseUrl: EMBEDDED_ASSET_BASE_URL,
           assetVersion: EMBEDDED_VERSION,
           initialRouteUrl,

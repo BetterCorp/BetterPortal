@@ -78,6 +78,8 @@ Use `target`/`swap` on BPRoute or ordinary `hx-target`/`hx-swap` on a state. But
 
 ## Embedded components and fragments
 
+For containers placed directly on another website, see [Add BetterPortal to a website](embedded-website.md). The examples below run within a service view.
+
 Supplying `component` or `fragment` selects embedding, never an actionable link/button/form. Select one, never both. Embedding uses GET and the normal BP HTML request pipeline. It preserves declared dependency aliases and the active `shell` fragment capability previously provided by BPElement.
 
 ```tsx

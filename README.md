@@ -143,7 +143,7 @@ See `llms.txt section 1b` for the full list.
 | `@betterportal/plugin-bsb` | `BPService` base class; wires h3, CORS, observability into BSB. |
 | `@betterportal/theme-runtime` | Shared backend-assembled HTMX shell, BP headers, preload, URL rewriting, generic route chrome lifecycle, SSE, and typed TSX shell adapter contract. |
 | `@betterportal/theme-bootstrap1` | Default theme: Bootstrap 5 + HTMX shell, theme designer, nav/brand/style/fragment refresh endpoints. |
-| `@betterportal/theme-embedded` | Lightweight embedded renderer for headless / external embeds. |
+| `@betterportal/theme-embedded` | [Add a Bootstrap 5 view to a website](docs/building/embedded-website.md) with one script and container. |
 | `@betterportal/auth-default` | Optional JWT auth platform service. |
 | `@betterportal/auth-authress-io` | Optional auth platform service backed by Authress. |
 | `@betterportal/auth-workos` | Optional auth platform service backed by WorkOS. |

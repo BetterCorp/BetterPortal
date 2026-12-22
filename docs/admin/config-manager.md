@@ -121,6 +121,18 @@ New or recreated previews need explicit approval for their own installed service
 instances. Missing deployments show an unavailable panel rather than selecting a
 different app.
 
+## Set up an Embedded website
+
+Open **Tenants & Apps** and save the Embedded shell on the app that owns the website hostname. Once the service has synced, click **Setup wizard** next to Edit. The sidebar loads the saved app settings on demand. You need permission to read Tenants & Apps.
+
+1. Choose a registered website hostname. Follow the Route Designer, Services and Permissions links to resolve any setup warnings. Leave the website's DNS unchanged.
+2. Select **Current page** for a website template. BetterPortal follows the browser path and full query string. For a smaller item, select **Component** or **Fragment** and enter its published name. Pick another mounted view only when the item belongs to that view. Fill in required parameters with public values.
+3. Choose **Appearance**. The default uses the saved BetterPortal preference or configured mode. **Follow website** tracks the nearest `data-bs-theme` or `data-theme`. **System** tracks the device. **Light** and **Dark** fix the appearance on this site.
+4. Use **Copy header** to install the script once. Enable **Preload website settings** to start cross-origin discovery earlier on pages with a primary view. Put the container where the page should appear. Use **Copy container** for additional items. The main view needs no app ID or path. Check the listed script, style and connection origins against the website's content security policy.
+5. Open the registered website link from **Verify setup**. Test a direct visit and reload, a query change, Back and Forward, and sign-in for protected pages. The link opens your site in another tab. The wizard cannot confirm the website has installed the snippet.
+
+The saved shell must use the `bootstrap5` renderer and advertise the exact capability `theme.setup.embedded.v1` in its synced manifest. Bootstrap1, Bootstrap2, unknown versions and inactive or missing bindings have no setup button. A shared activation must apply to the selected tenant and app. After changing the shell, save and wait for sync before checking the app card again.
+
 ## Roles and permissions
 
 Role ids are explicit and should match the values emitted by the selected auth provider. For Authress, configure the Authress role claim so it contains BP role ids such as `admin`, `finance.viewer`, or `tenant-manager`; BP does not map Authress display names to BP role ids.

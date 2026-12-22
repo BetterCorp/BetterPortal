@@ -276,6 +276,12 @@ export function render(data: ResponseData, ctx: ViewRenderContext): HtmlRenderab
                       data-bs-target="#bp-edit-app-panel"
                       data-bp-edit-app={JSON.stringify(app)}
                     >Edit</button>
+                    {app.shellSetup === "embedded" ? (
+                      <button type="button" class="btn btn-outline-primary"
+                        data-bs-toggle="offcanvas" data-bs-target={`#bp-setup-${app.id}`} aria-controls={`bp-setup-${app.id}`}
+                        hx-get={ctx.route({ path: "/tenants", method: "GET", component: "setup", query: { setupAppId: app.id } })?.absoluteViewPath}
+                        hx-target={`#bp-setup-body-${app.id}`} hx-swap="innerHTML" hx-push-url="false">Setup wizard</button>
+                    ) : null}
                     <button
                       class="btn btn-outline-danger"
                       hx-delete={destination("DELETE", { entity: "app", id: app.id })}
@@ -290,6 +296,17 @@ export function render(data: ResponseData, ctx: ViewRenderContext): HtmlRenderab
           ))}
         </div>
       )}
+
+      {data.apps.filter(app => app.shellSetup === "embedded").map(app => (
+        <aside class="offcanvas offcanvas-end w-100" style="max-width: 34rem" tabindex={-1}
+          id={`bp-setup-${app.id}`} aria-labelledby={`bp-setup-title-${app.id}`}>
+          <div class="offcanvas-header">
+            <h3 class="offcanvas-title h5" id={`bp-setup-title-${app.id}`}>Setup wizard · {app.title}</h3>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close setup"></button>
+          </div>
+          <div class="offcanvas-body" id={`bp-setup-body-${app.id}`}><p role="status">Loading setup…</p></div>
+        </aside>
+      ))}
 
       {/* -- Add Tenant -- */}
       <div class="offcanvas offcanvas-end" tabindex={-1} id="bp-add-tenant-panel">

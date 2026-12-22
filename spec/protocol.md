@@ -22,6 +22,16 @@ Services MAY expose additional well-known paths under `/.well-known/bp/` for SDK
 
 Theme services additionally expose the app-level AI and developer discovery endpoints described in [ai.md](ai.md), including `/llms.txt`, its task-specific guides, and `/.well-known/bp/ai.json`.
 
+### Embedded website discovery
+
+The optional `theme.setup.embedded.v1` capability enables [website setup](../docs/building/embedded-website.md). The Embedded theme owns this capability version. Config Manager recognizes the exact string and ignores unknown versions.
+
+- `GET /embed.js` serves public JavaScript with no tenant state. `GET /_themes/embedded/assets/{file}` serves allowlisted browser modules and CSS.
+- `GET /.well-known/bp/embed/v1` selects the app from an exact permitted website Origin. Referer can supply the origin only when Origin is absent. Host cannot select a website. An absent, disabled, ambiguous or mismatched binding returns 403. Unavailable configuration returns 503. OPTIONS permits cross-origin GET and Authorization for an approved origin.
+- A successful JSON response contains `version: 1`, `tenantId`, `appId`, `authenticated`, optional `themeMode` (`light`, `dark` or `system`), `authServiceId`, `authBaseUrl` and `loginPath`, and `routes`. Allowed route entries identify `id`, `kind`, `href`, `viewId` when available, `serviceId`, `serviceBaseUrl`, `servicePath`, `methods` and optional `fixedParams`. Do not expose service credentials or permission rules. Send `Cache-Control: private, no-store` and vary by Origin, Referer and Authorization.
+- Resolve the current website path against enabled GET pages and pass the browser query to the selected service. Components and fragments use the same HTML negotiation with `_c` or `_f`. The app's synced shell renderer is `bootstrap5`. Each service enforces authentication and permissions.
+- An optional `data-bp-route` pins a secondary view to a mounted app path. Use only for legacy integrations that cannot use a named component or fragment. A pinned view has no address-bar ownership.
+
 ### 1.1 Health response
 
 `GET /.well-known/bp/health` returns JSON. A service that is ready to receive normal view traffic returns `200`:

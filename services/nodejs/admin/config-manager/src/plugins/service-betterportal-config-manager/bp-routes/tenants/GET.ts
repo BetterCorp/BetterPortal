@@ -13,5 +13,5 @@ export const auth: ApiAuthRequirement = {
   permissions: [{ serviceId: "org.betterportal.config-manager", viewId: "tenants.index", permissions: ["read"] }]
 };
 export { cacheHints, demoScenarios } from "../../tenantManagement.js";
-export { ResponseSchema } from "../../tenantManagement.js";
+export { ResponseSchema, QuerySchema } from "../../tenantManagement.js";
 export { handleGet as default } from "../../tenantManagement.js";

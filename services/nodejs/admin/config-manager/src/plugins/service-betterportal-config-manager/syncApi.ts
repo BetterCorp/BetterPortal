@@ -90,6 +90,7 @@ export interface CachedManifestView {
   pathVariants: string[];
   paramsSchema?: Record<string, JsonValue>;
   operations: CachedManifestOperation[];
+  components?: string[];
   fragments: Array<{ fragmentId: string; targetPath: string; operationId: string; method: CachedManifestOperation["method"] }>;
 }
 
@@ -362,6 +363,7 @@ function normalizeManifest(input: {
     pathVariants?: string[];
     paramsSchema?: Record<string, JsonValue>;
     operations: Array<CachedManifestOperation>;
+    components?: string[];
     fragments?: Array<{ fragmentId: string; targetPath: string; operationId: string; method: CachedManifestOperation["method"] }>;
   }>;
 }): CachedManifest {
@@ -389,6 +391,7 @@ function normalizeManifest(input: {
         apiContracts: Array.isArray(operation.apiContracts) ? operation.apiContracts : [],
         demoScenarios: Array.isArray(operation.demoScenarios) ? operation.demoScenarios : []
       })),
+      ...(Array.isArray(v.components) ? { components: v.components.filter((id) => typeof id === "string" && id.length > 0) } : {}),
       fragments: Array.isArray(v.fragments) ? v.fragments.filter((fragment) =>
         typeof fragment?.fragmentId === "string"
         && typeof fragment?.targetPath === "string"
@@ -529,6 +532,8 @@ export async function reconcileServiceRegistry(
           })))
         };
       }),
+      components: [...new Set((route.renderers.bootstrap5?.components ?? [])
+        .filter(component => component.method === "GET").map(component => component.rendererId))],
       fragments: [...new Map(Object.values(route.renderers).flatMap((theme) =>
         theme.fragments.flatMap((fragment) => {
           if (!fragment.method) return [];

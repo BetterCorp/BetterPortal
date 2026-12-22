@@ -1466,6 +1466,16 @@
               },
               "minItems": 1
             },
+            "components": {
+              "kind": "optional",
+              "inner": {
+                "kind": "array",
+                "items": {
+                  "kind": "string",
+                  "minLength": 1
+                }
+              }
+            },
             "fragments": {
               "kind": "array",
               "items": {

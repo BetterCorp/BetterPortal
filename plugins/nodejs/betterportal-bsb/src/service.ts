@@ -1307,6 +1307,10 @@ export abstract class BPService<
       // POST manifest with the poll so CP can cache it for resolvedServicePath injection
       // AND surface per-view permission requirements to the admin role editor.
       const viewIndex: Record<string, unknown> = {};
+      const componentsByView = new Map((this.registeredRoutes ?? []).map(route => [
+        route.viewId, [...new Set((route.renderers.bootstrap5?.components ?? [])
+          .filter(component => component.method === "GET").map(component => component.rendererId))]
+      ]));
       for (const view of this.manifest.views) {
         const fragments: Array<{ fragmentId: string; targetPath: string; operationId: string; method: string }> = [];
         const seenFragments = new Set<string>();
@@ -1360,6 +1364,7 @@ export abstract class BPService<
             apiContracts: [...operation.apiContracts],
             demoScenarios: [...operation.demoScenarios]
           })),
+          ...(componentsByView.get(view.viewId)?.length ? { components: componentsByView.get(view.viewId) } : {}),
           ...(fragments.length ? { fragments } : {})
         };
       }
@@ -1667,7 +1672,15 @@ export abstract class BPService<
     }) || undefined;
   }
 
-  private async handleWithCors(event: BetterPortalEvent): Promise<unknown> {
+  /** A concrete local installation or an enabled activation of its shared catalog entry. */
+  protected ownsServiceBinding(tenantId: string, serviceId: string): boolean {
+    const identity = this.scopedConfig?.serviceIdentity?.id;
+    const tenant = this.scopedConfig?.tenants.find(t => t.active && t.id === tenantId);
+    return Boolean(identity && tenant?.services.some(s => s.enabled && s.id === serviceId
+      && (s.id === identity || s.sharedServiceId === identity)));
+  }
+
+  protected async handleWithCors(event: BetterPortalEvent): Promise<unknown> {
     const protocol = await this.protocolEndpoints?.handle(event);
     if (protocol) return protocol.response;
     const requestedHeaders = event.req.headers.get("access-control-request-headers");

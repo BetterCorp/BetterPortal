@@ -2,15 +2,15 @@
 
 # Embedded theme UI guide
 
-The Embedded theme renders BetterPortal service content inside a lightweight host without an iframe. Keep UI narrow, self-contained and dependent only on native HTML, HTMX and the theme's existing variables.
+Use `_renderer.bootstrap5` for the Embedded shell. It supplies light and dark Bootstrap 5 CSS and HTMX. For installation, see [Add BetterPortal to a website](https://github.com/BetterCorp/BetterPortal/blob/master/docs/building/embedded-website.md). Keep views narrow and self-contained.
 
 ## Rules
 
-- Return service content only; the theme owns the host document and main outlet.
+- Return service content only. In inline mode the website owns the document. Each container has its own shadow root and outlet.
 - Use semantic HTML, visible labels, keyboard-operable controls and responsive wrapping.
 - Prefer one column. Avoid persistent navigation, wide tables, fixed positioning and viewport-sized panels.
 - Use the same `ctx.route(input?)` in API handlers and renderers. Omit the target for self. Select `apiPath`/`absoluteApiPath` for API requests, `viewPath`/`absoluteViewPath` for HTML requests, and `uiPath` only for explicit shell navigation/history and `absoluteUiPath` for public links; never prefer UI fields in service-renderer controls. Pass a declared dependency alias in `serviceId`; renderers resolve links from domain data and cursors. API handlers must not add internal URL fields to their response for views. Resolve POST/PUT/DELETE destinations with the corresponding method in the renderer, and use `sse: true` with `absoluteViewPath` for HTML streams.
-- Plain internal `<a href="/route">` links and GET/POST forms are automatically upgraded to HTMX and routed through the owning service. A bare `<form>` posts to the current service view. Use `bp-no-override` or `data-bp-no-override` on an element or ancestor only when native browser behavior is intentional.
+- Plain internal `<a href="/route">` links and GET/POST forms are automatically upgraded to HTMX and routed through the owning service. A bare `<form>` uses GET on the current service view. Use `method="post"` or an explicit `hx-post` for a POST submission. Use `data-bp-no-override` for intentional native links.
 - Use normal forms and HTMX swaps. Provide loading, empty, validation and error states.
 - Use `hx-download` for authenticated files and `HX-Trigger` events for passive refresh.
 - Do not add a SPA framework, iframe, client router, state library or hardcoded service URL.
@@ -19,9 +19,7 @@ The Embedded theme deliberately offers fewer visual primitives than Bootstrap1. 
 
 ## Colors and appearance
 
-Embedded is a minimal host with a transparent document background. It does not declare the Bootstrap1/2 palette configuration or their `--bp-*` token contract. A `bootstrap5` component example or a brand hex value from another theme is not a portable Embedded styling API.
-
-Use native controls and inherit available host typography/colors; keep necessary service-specific CSS local to the component. Do not load Bootstrap, add global branding, redefine document colors or install a separate appearance controller. If a richer palette/component contract is required, implement it in the owning theme or select a suitable theme, rather than reproducing its shell in a view.
+The website integration resets typography, follows the configured appearance by default and scopes Bootstrap CSS to each shadow root. The website can set `data-bp-theme` on a container to `host`, `system`, `light` or `dark`. Use Bootstrap classes without loading another stylesheet or script. Set `--bp-embed-accent`, `--bp-embed-radius`, `--bp-embed-background` or `--bp-embed-font` on the website container. Avoid document-level modals, offcanvas plugins and global selectors. A standalone document still uses the shared full-page runtime.
 
 Read the [BetterPortal theme contract](https://github.com/BetterCorp/BetterPortal/blob/master/docs/building/themes.md), [routes/views](https://github.com/BetterCorp/BetterPortal/blob/master/docs/building/routes-and-views.md) and active `/llms-ui.txt`. Match documentation examples to installed package versions; master may describe newer APIs.
 
@@ -39,8 +37,7 @@ Read the shared `/llms-ui.txt` rules before implementing a view.
 
 - Render typed handler data. Keep business defaults, validation, calculations, persistence and report generation in handlers/domain helpers; HTML constraints are presentation hints.
 - Initialization, history navigation, prefetched insertion and draft restoration must not submit forms or replay mutations. Keep recalculation and final submission explicit; do not retain one-shot action flags after failure or cancellation.
-- The shell owns HTMX 4 and its bundled `bp-shell, sse` extensions. Do not inject extension assets, register extensions or add unsupported `hx-ext` values. Use supported form encoding and report schema/serialization gaps upstream.
-- Prefer native controls, HTMX triggers, `hx-indicator` and HTMX 4 `hx-disable`. Necessary local scripts use typed `js(() => ...)`, component-scoped selectors, idempotent binding and cleanup on removal. Do not add global submit functions or repeated document-wide listeners. HTMX 2 camelCase lifecycle events are incompatible with the installed HTMX 4 runtime.
+- The shell owns HTMX 4 and SSE. Inline mode sanitizes service responses, removes scripts and event handlers and disables executable expressions. Use forms and declarative HTMX with local targets. Avoid global events and dependencies on the document shell.
 - Browser drafts require an explicit schema, allowed fields, tenant/app/service/user scope, version, expiry and clearing rules. Validate restoration, exclude action/auth fields, and never generate hidden inputs from arbitrary stored keys. Restore without submitting; browser owner metadata is not authorization.
 - Use project issue/reporting tools for reproducible theme/framework defects. Include versions, minimal reproduction, expected/actual behavior and relevant request initiators or computed styles without credentials or customer data. Check existing reports; if access is unavailable, provide a ready-to-file report. Do not replace theme defaults with hardcoded palettes, `!important` patches, duplicate navigation or runtime workarounds.
 - Service errors use handler-side `ctx.diagnostic({ code, reason, attributes? })` before responses outside HTTP 200-399; the view displays a safe error state. Diagnostics do not replace upstream defect reports.

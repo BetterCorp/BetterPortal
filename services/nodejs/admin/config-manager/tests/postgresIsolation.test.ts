@@ -1001,6 +1001,25 @@ pgTest("request resolution and auth cache reads exclude unrelated operational co
   assert.equal(cache.apps[0].auth!.roles.some(role => role.id === "*"), true);
 });
 
+pgTest("tenant setup list reads only compatible persisted shell summaries", async t => {
+  const config = fixture();
+  const [shell, content] = config.tenants[0].services;
+  config.apps[0].shell = { serviceId: shell.id };
+  const manifest = { manifestVersion: "1", fetchedAt: new Date().toISOString(), viewIndex: {} };
+  const { makeStore } = await database(t, BetterPortalConfigSchema.parse({ ...config, manifestCache: [
+    { ...manifest, serviceId: shell.id, capabilities: ["theme.setup.embedded.v1"],
+      shell: { service: "embedded", renderer: "bootstrap5" } },
+    { ...manifest, serviceId: content.id }
+  ] }));
+  const owner = makeStore();
+  await owner.initialize();
+  const { manifestCache } = await readTenantPage(owner.database);
+  assert.deepEqual(manifestCache.map(entry => entry.serviceId), [shell.id]);
+  assert.deepEqual(manifestCache[0].capabilities, ["theme.setup.embedded.v1"]);
+  assert.equal(manifestCache[0].shell?.renderer, "bootstrap5");
+  assert.deepEqual(manifestCache[0].viewIndex, {});
+});
+
 pgTest("request resolution retains shared shell catalog and plugin manifest aliases", async t => {
   for (const manifestAlias of ["catalog", "plugin"]) {
     const config = fixture();
