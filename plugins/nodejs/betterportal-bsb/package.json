@@ -27,7 +27,7 @@
     "service"
   ],
   "author": "BetterCorp",
-  "license": "(AGPL-3.0-only OR Commercial)",
+  "license": "AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial",
   "type": "module",
   "files": [
     "lib/**/*",
@@ -36,11 +36,11 @@
   ],
   "dependencies": {
     "@betterportal/framework": "11.3.0",
-    "@bsb/base": "^9.7.9",
+    "@bsb/base": "^9.8.0",
     "anyvali": "^1.1.7"
   },
   "devDependencies": {
-    "@bsb/config-vault": "^9.7.8",
+    "@bsb/config-vault": "^9.8.0",
     "@types/node": "^26.6.12",
     "h3": "2.0.8",
     "tsx": "^4.23.12",

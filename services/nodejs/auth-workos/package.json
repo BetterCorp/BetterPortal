@@ -26,7 +26,7 @@
     "platform-service"
   ],
   "author": "BetterCorp",
-  "license": "(AGPL-3.0-only OR Commercial)",
+  "license": "AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial",
   "type": "module",
   "devDependencies": {
     "@types/node": "^26.6.12",
@@ -36,7 +36,7 @@
   "dependencies": {
     "@betterportal/framework": "11.3.0",
     "@betterportal/plugin-bsb": "11.3.0",
-    "@bsb/base": "^9.7.9",
+    "@bsb/base": "^9.8.0",
     "@workos-inc/node": "^12.5.0",
     "anyvali": "^1.1.7",
     "jsonwebtoken": "^9.0.2",

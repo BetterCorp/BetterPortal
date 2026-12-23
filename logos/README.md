@@ -30,3 +30,9 @@ Suggested usage:
 - Use betterportal-logo.svg for docs, web, and UI branding.
 - Use betterportal-favicon-32.png for favicon fallback.
 - Use betterportal-logo@512.png for package/plugin images. The BSB registry upload path accepts PNG assets, not SVG.
+
+## Brand artwork
+
+Copyright (c) 2016-2026 BetterCorp (PTY) Ltd. All rights reserved.
+The [software license](../LICENSE) and [documentation license](../LICENSE-MIT)
+exclude BetterCorp and BetterPortal logos and artwork. No trademark rights are granted.

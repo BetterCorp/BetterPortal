@@ -6,11 +6,12 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Version>10.6.15-dev.1</Version>
     <Description>BetterPortal native runtime and security policy.</Description>
-    <PackageLicenseExpression>AGPL-3.0-only</PackageLicenseExpression>
+    <PackageLicenseFile>LICENSE</PackageLicenseFile>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
   <ItemGroup>
+    <None Include="../../../LICENSE" Pack="true" PackagePath="/" />
     <None Include="../README.md" Pack="true" PackagePath="/" />
     <PackageReference Include="AnyVali" Version="[1.1.7]" />
     <PackageReference Include="BouncyCastle.Cryptography" Version="[2.7.0]" />

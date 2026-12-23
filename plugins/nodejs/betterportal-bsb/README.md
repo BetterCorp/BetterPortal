@@ -29,8 +29,10 @@ metadata and BetterPortal contract in the printed directory.
 Check the nested `betterportal` defaults, sensitive/write-only field metadata
 and exact preview paths against the packed document.
 
-For a consumer, review and pin the direct dependency's stable numeric version
-and lowercase SHA-256 of the installed JSON bytes, including the final LF.
+Pin the direct dependency's exact version and the lowercase SHA-256 of the
+installed JSON bytes, including the final LF. BSB 9.8.0 accepts stable versions
+and numbered alpha, beta, rc and dev prereleases such as 11.3.0-beta.1.
+Changing the version never updates the reviewed digest automatically.
 Use `@betterportal/plugin-bsb` as `package` and `["BetterPortalConfigSchema"]`
 as `schemas`. Refresh the pin explicitly when adopting a new artifact.
 

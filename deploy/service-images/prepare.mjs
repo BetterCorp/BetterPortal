@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { git, image, targets, validateWorkspace } from './catalog.mjs';
 
 const { SOURCE: source, VERSION: version, SERVICE: name } = process.env;
@@ -17,10 +17,11 @@ copyFileSync('seed-lock.json', join(dir, 'package-lock.json'));
 copyFileSync('Dockerfile', join(dir, 'Dockerfile'));
 mkdirSync(join(dir, 'docs'));
 if (name === 'docs-site') {
+  // Historical tags predate the separate documentation license.
   const paths = execFileSync('git', ['ls-tree', '--full-tree', '-r', '--name-only', source, '--', 'docs'], {encoding:'utf8'});
   for (const path of paths.split('\n')) {
-    if (!/^docs\/(admin|building|getting-started|operations|platform|reference|releases)\/[\w.-]+\.md$/.test(path)) continue;
-    mkdirSync(join(dir, path.split('/').slice(0, 2).join('/')), {recursive:true});
+    if (path !== 'docs/LICENSE' && !/^docs\/(admin|building|getting-started|operations|platform|reference|releases)\/[\w.-]+\.md$/.test(path)) continue;
+    mkdirSync(join(dir, dirname(path)), {recursive:true});
     writeFileSync(join(dir, path), git(source, path));
   }
 }
@@ -33,6 +34,10 @@ for (const [path, dep] of Object.entries(packages)) {
   assert.match(dep.resolved, /^https:\/\/registry\.npmjs\.org\/[\w@./-]+$/);
   assert.match(dep.integrity, /^sha512-[\w+/]+=*$/);
   const fullName = path.split('node_modules/').at(-1);
+  if (fullName.startsWith('@bsb/')) {
+    assert.equal(dep.version, pkg.dependencies['@bsb/base'], fullName + ' must match the runtime');
+    assert.equal(path, 'node_modules/' + fullName, 'Nested BSB dependency: ' + path);
+  }
   if (!fullName.startsWith('@betterportal/')) continue;
   assert([target.pkg, '@betterportal/framework', '@betterportal/plugin-bsb', '@betterportal/theme-runtime'].includes(fullName));
   assert.equal(dep.version, version);

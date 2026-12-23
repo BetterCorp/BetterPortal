@@ -79,24 +79,17 @@ Keep that PNG at the package root and include it in `package.json` `files`. The 
 
 ## Easypanel
 
-For inline Dockerfile deployments, pin BetterPortal and BSB packages to the release being deployed. Rebuild after npm publication has completed; a successful publish job can precede public registry availability by a few minutes.
-
-```dockerfile
-FROM code.bettercorp.dev/bettercorp/service-base:node-latest
-WORKDIR /home/bsb
-ENV BSB_PLUGIN_DIRS=""
-RUN npm install --omit=dev --save-exact \
-    @bsb/base@9.7.4 @bsb/config-vault@9.7.4 @bsb/observable-axiom@9.7.4 \
-    anyvali@1.1.6 @betterportal/config-manager@11.0.0
-```
-
-Retain the deployment's existing entrypoint adjustments and health check. Keep `BSB_CONFIG_PLUGIN_PACKAGE=@bsb/config-vault` as an unversioned package name; the installed dependency carries the version. Preserve service-specific Vault credentials, volumes, ports and replica/update settings when replacing the Dockerfile. Rebuild matching auth, admin, theme and example services together for a breaking routing upgrade; APIs return domain data and views resolve their own destinations.
+Select the Docker Image source and use the exact Forgejo digest from the
+[verified service image receipt](../../deploy/service-images/README.md).
+GitHub builds each image with a pinned BSB parent and matching plugins.
+Keep existing Vault credentials, mounts, ports and replica settings. Upgrade
+Config Manager first and verify readiness and sync before upgrading each peer.
 
 The private registry workspace must be built from an immutable release commit. Download its archive with `gh api repos/BetterCorp/BetterPortal/tarball/<commit>`, verify its version, calculate SHA-256 and use `ADD --checksum=sha256:<digest>` for the matching archive URL in the builder stage. Copy the built registry into the runtime image. Confirm public BP manifests report the expected release and health returns `ok: true`, and wait for the configured replica counts to converge before completing deployment.
 
 ## Coolify
 
-Use `docker-compose.coolify.yaml` for repo-sync deployments. It runs the BSB runtime image directly and uses a dedicated BSB plugin watcher container to install/update BetterPortal plugin packages into a shared plugin volume. Runtime service containers mount that shared plugin volume read-only and do not run package installation on startup. The compose does not build the local workspace inside Coolify. The default BSB image is `code.bettercorp.dev/bettercorp/service-base:node-latest`; set `BSB_IMAGE` to override it.
+Use `docker-compose.coolify.yaml` for repo-sync deployments. It runs the BSB runtime image directly and uses a dedicated BSB plugin watcher container to install/update BetterPortal plugin packages into a shared plugin volume. Runtime service containers mount that shared plugin volume read-only and do not run package installation on startup. The compose does not build the local workspace inside Coolify. The default BSB image is `code.bettercorp.dev/bettercorp/service-base:node-9.8.0@sha256:ac836d9a85c8096e5e0d726daf1f42f5520b9f92c11484b8314fb8237051ad31`; set `BSB_IMAGE` to override it.
 
 The compose includes PostgreSQL 18 for config-manager production storage. Set `BP_POSTGRES_PASSWORD`; optional `BP_POSTGRES_DB` and `BP_POSTGRES_USER` default to `betterportal`.
 
@@ -125,9 +118,9 @@ The `bsb-plugin-watcher` service is the only container that sets `BSB_PLUGINS` a
 @betterportal/auth-authress-io@10.7
 @betterportal/auth-workos@10.7
 @betterportal/hello-view@10.7
-@bsb/config-vault@9.7.4
-@bsb/observable-opentelemetry@9.7.4
-@bsb/observable-axiom@9.7.4
+@bsb/config-vault@9.8.0
+@bsb/observable-opentelemetry@9.8.0
+@bsb/observable-axiom@9.8.0
 ```
 
 The plugin selectors are hardcoded in compose because releases update this file alongside package publishing. Do not use bare/latest selectors in Coolify; the BSB watcher expects explicit `major.minor` or `major.minor.patch` selectors. `BSB_PLUGIN_UPDATE` is defined only on the watcher and defaults to `true` there. Runtime service containers must not set `BSB_PLUGIN_UPDATE`. The watcher intentionally has no compose healthcheck; runtime services depend only on `service_started` for the watcher because package installation is owned by BSB itself. `BSB_PLUGIN_WATCH_INTERVAL_SECONDS` defaults to `3600`. `BSB_SHOW_PACKAGES` defaults to `false`; set it to `true` only when debugging package resolution/startup in Coolify logs.
@@ -198,7 +191,7 @@ Setup mode is different: a not-yet-adopted service may report healthy for bootst
 
 Live anonymous health probes return only `{ "ok": true }` or `{ "ok": false }`. Additional diagnostics, including the service version, require a valid access token from the configured admin tenant's management app in the `Authorization: Bearer ...` header. Config manager also uses the normal management Origin/Referer to resolve that app. Setup-mode diagnostics remain public so config manager can discover services that need installation or reconnect. Responses are never cacheable; invalid credentials fall back to the minimal public result.
 
-The example pins the config-vault, OpenTelemetry and Axiom BSB plugins to `9.7.4`, matching the Node service/framework BSB baseline. The watcher installs the versioned config-vault selector; `BSB_CONFIG_PLUGIN_PACKAGE` identifies its npm package as `@bsb/config-vault`. AnyVali is `1.1.6` across npm, Python and .NET. Update these selectors along with dependency manifests when upgrading BSB.
+The example pins the config-vault, OpenTelemetry and Axiom BSB plugins to `9.8.0`, matching the Node service/framework BSB baseline. The watcher installs the versioned config-vault selector; `BSB_CONFIG_PLUGIN_PACKAGE` identifies its npm package as `@bsb/config-vault`. AnyVali is `1.1.6` across npm, Python and .NET. Update these selectors along with dependency manifests when upgrading BSB.
 
 ## Webhook storage and upgrades
 

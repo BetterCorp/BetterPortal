@@ -1,4 +1,5 @@
 // Generated from AnyVali documents; do not edit. SHA256: dd42c64eec38b061ed507725a2420d6879845ed7692a04b8cfb567cf2db6beef
+// SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial
 #nullable enable
 using BetterPortal;
 using System.Collections.Generic;

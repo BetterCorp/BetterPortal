@@ -27,7 +27,7 @@
     "platform-service"
   ],
   "author": "BetterCorp",
-  "license": "(AGPL-3.0-only OR Commercial)",
+  "license": "AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial",
   "type": "module",
   "devDependencies": {
     "@types/bcrypt": "^6.0.0",
@@ -39,7 +39,7 @@
   "dependencies": {
     "@betterportal/framework": "11.3.0",
     "@betterportal/plugin-bsb": "11.3.0",
-    "@bsb/base": "^9.7.9",
+    "@bsb/base": "^9.8.0",
     "@simplewebauthn/browser": "^14.2.0",
     "@simplewebauthn/server": "^14.2.0",
     "anyvali": "^1.1.7",

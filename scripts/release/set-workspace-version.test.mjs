@@ -46,7 +46,7 @@ test("release check rejects stale workspace versions and internal dependency pin
   assert.equal(check().status, 1);
 });
 
-test("internal BSB pins follow stable workspace versions without changing the reviewed digest", t => {
+test("internal BSB pins follow exact workspace versions without changing the reviewed digest", t => {
   const directory = mkdtempSync(join(tmpdir(), "bp-schema-release-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   mkdirSync(join(directory, "framework/python"), { recursive: true });
@@ -64,6 +64,15 @@ test("internal BSB pins follow stable workspace versions without changing the re
   assert.equal(run("1.0.1").status, 0);
   assert.equal(run("1.0.1", "--check").status, 0);
   assert.deepEqual(JSON.parse(readFileSync(file)).bsb.schemaPackages, [{ ...pin, version: "1.0.1" }]);
-  assert.equal(run("1.0.2-rc.1").status, 1);
-  assert.equal(run("1.0.1", "--check").status, 0);
+  for (const version of ["1.0.2-alpha.0", "1.0.2-beta.1", "1.0.2-rc.1", "1.0.2-dev.12"]) {
+    assert.equal(run(version).status, 0);
+    assert.equal(run(version, "--check").status, 0);
+    const consumer = JSON.parse(readFileSync(file));
+    assert.deepEqual(consumer.bsb.schemaPackages, [{ ...pin, version }]);
+    assert.equal(consumer.dependencies.provider, version);
+  }
+  for (const invalid of ["01.0.2", "1.0.2-rc.01", "1.0.2-beta", "1.0.2-next.1", "^1.0.2"]) {
+    assert.equal(run(invalid).status, 1);
+  }
+  assert.equal(run("1.0.2-dev.12", "--check").status, 0);
 });

@@ -15,7 +15,7 @@
     "htmx"
   ],
   "author": "BetterCorp",
-  "license": "(AGPL-3.0-only OR Commercial)",
+  "license": "AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial",
   "type": "module",
   "devDependencies": {
     "@types/node": "^26.6.12",

@@ -256,6 +256,6 @@ internal sealed class TypeGenerator
         foreach (var (contract, document) in _documents)
             foreach (var input in new[] { false, true }) Emit(RootName(contract, input), (Node)document["root"]!, document, input);
         var escapedNamespace = string.Join(".", nameSpace.Split('.').Select(part => "@" + part));
-        return $"// Generated from AnyVali documents; do not edit. SHA256: {Hash(Canonical(_documents.ToDictionary(pair => pair.Key, pair => (object?)pair.Value)))}\n#nullable enable\nusing BetterPortal;\nusing System.Collections.Generic;\nusing System.Text.Json.Serialization;\n\nnamespace {escapedNamespace};\n\n" + string.Join("\n\n", _emitted.Values) + "\n";
+        return $"// Generated from AnyVali documents; do not edit. SHA256: {Hash(Canonical(_documents.ToDictionary(pair => pair.Key, pair => (object?)pair.Value)))}\n// SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial\n#nullable enable\nusing BetterPortal;\nusing System.Collections.Generic;\nusing System.Text.Json.Serialization;\n\nnamespace {escapedNamespace};\n\n" + string.Join("\n\n", _emitted.Values) + "\n";
     }
 }

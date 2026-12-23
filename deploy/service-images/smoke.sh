@@ -62,7 +62,18 @@ const version = process.argv[3];
 const expected = JSON.parse(readFileSync('package.json')).dependencies;
 assert.equal(expected[pkg], version);
 for (const [dep, wanted] of Object.entries(expected)) {
-  assert.equal(JSON.parse(readFileSync('node_modules/' + dep + '/package.json')).version, wanted, dep);
+  const root = 'node_modules/' + dep;
+  assert.equal(JSON.parse(readFileSync(root + '/package.json')).version, wanted, dep);
+  if (dep.startsWith('@bsb/')) {
+    const {nodejs} = JSON.parse(readFileSync(root + '/bsb-plugin.json'));
+    assert(Array.isArray(nodejs) && nodejs.length, dep + ' plugin list');
+    for (const {id} of nodejs) {
+      for (const suffix of ['.json', '.plugin.json']) {
+        const file = root + '/lib/schemas/' + id + suffix;
+        assert.equal(JSON.parse(readFileSync(file)).version, expected['@bsb/base'], file);
+      }
+    }
+  }
 }
 // npm may install the framework and adapter under the service instead of hoisting them.
 const service = pathToFileURL('node_modules/' + pkg + '/package.json').href;

@@ -9,7 +9,8 @@ if (!version || !/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(version)) {
 }
 
 // PyPI uses PEP 440 spelling for the prereleases supported by this repository.
-const pythonMatch = /^(\d+\.\d+\.\d+)(?:-(alpha|beta|rc|dev)\.(\d+))?$/.exec(version);
+// Match BSB's exact schema package versions, including numbered prereleases.
+const pythonMatch = /^((?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2})(?:-(alpha|beta|rc|dev)\.(0|[1-9]\d*))?$/.exec(version);
 if (!pythonMatch) {
   console.error("Python releases support X.Y.Z or X.Y.Z-{alpha,beta,rc,dev}.N; build metadata is not publishable on PyPI");
   process.exit(1);
@@ -41,7 +42,6 @@ const workspaceNames = new Set(workspacePackages.map((entry) => entry.pkg.name))
 for (const { file, pkg } of workspacePackages) {
   for (const pin of pkg.bsb?.schemaPackages ?? []) {
     if (!workspaceNames.has(pin.package)) continue;
-    if (pythonMatch[2]) throw new Error("BSB 9.7.9 requires stable schema package versions");
     if (checkOnly && pin.version !== version) throw new Error(`${file}: schema pin for ${pin.package} must be ${version}`);
     pin.version = version;
   }

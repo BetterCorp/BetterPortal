@@ -48,7 +48,7 @@ const installed = `node_modules/${provider}`;
 const pkg = JSON.parse(read(`${installed}/package.json`));
 assert.equal(pkg.name, provider);
 assert.equal(pkg.version, project.dependencies[provider]);
-assert.match(pkg.version, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
+assert.match(pkg.version, /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}(?:-(?:alpha|beta|rc|dev)\.(?:0|[1-9]\d*))?$/);
 const file = "./bsb/config-schemas.json";
 assert.equal(pkg.exports[file], file);
 const bytes = read(`${installed}/${file}`);

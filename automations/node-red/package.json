@@ -9,7 +9,7 @@
     }
   },
   "author": "BetterCorp",
-  "license": "(AGPL-3.0-only OR Commercial)",
+  "license": "AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial",
   "homepage": "https://github.com/BetterCorp/BetterPortal#readme",
   "repository": {
     "type": "git",

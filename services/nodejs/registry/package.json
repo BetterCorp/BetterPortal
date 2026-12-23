@@ -25,7 +25,7 @@
   },
   "dependencies": {
     "@betterportal/framework": "11.3.0",
-    "@bsb/base": "^9.7.9",
+    "@bsb/base": "^9.8.0",
     "anyvali": "^1.1.7"
   },
   "devDependencies": {
@@ -37,5 +37,5 @@
     "type": "git",
     "url": "git+https://github.com/BetterCorp/BetterPortal.git"
   },
-  "license": "(AGPL-3.0-only OR Commercial)"
+  "license": "AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial"
 }

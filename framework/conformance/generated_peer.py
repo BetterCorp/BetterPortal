@@ -1,4 +1,5 @@
 # Generated from AnyVali documents; do not edit. SHA256: ef28ce346d4a73e98f89bbb64f26a4464bc929eed425910c4d4e1273be42f92d
+# SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial
 from __future__ import annotations
 from typing import Any, Literal, NoReturn, TypeAlias, Union
 from typing_extensions import NotRequired, Required, TypedDict

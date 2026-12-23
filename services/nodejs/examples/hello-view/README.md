@@ -1,6 +1,8 @@
 # BetterPortal Hello View Example for Node.js
 
-Reference business plugin for BetterPortal v10.
+The hand-written Hello View example is available under the [MIT license](LICENSE-MIT).
+The npm package also includes generated BetterPortal code under the
+[AGPL-3.0-or-later or a separate commercial license](LICENSE).
 
 This package demonstrates:
 

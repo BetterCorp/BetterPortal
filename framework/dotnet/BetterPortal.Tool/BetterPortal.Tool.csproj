@@ -8,12 +8,13 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>bp-dotnet</ToolCommandName>
     <Version>10.6.15-dev.1</Version>
-    <PackageLicenseExpression>AGPL-3.0-only</PackageLicenseExpression>
+    <PackageLicenseFile>LICENSE</PackageLicenseFile>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <Description>BetterPortal native authoring tools.</Description>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
   <ItemGroup>
+    <None Include="../../../LICENSE" Pack="true" PackagePath="/" />
     <None Include="../README.md" Pack="true" PackagePath="/" />
     <ProjectReference Include="../BetterPortal/BetterPortal.csproj" />
   </ItemGroup>

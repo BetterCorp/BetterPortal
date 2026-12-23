@@ -28,6 +28,9 @@ for (const workspace of requested.length ? requested : workspaces) {
   for (const { id } of nodejs) {
     // Match bsb-client-cli publish, including event payloads and optional results.
     const schema = read(join(workspace, "lib", "schemas", `${id}.json`));
+    const descriptor = read(join(workspace, "lib", "schemas", `${id}.plugin.json`));
+    assert.equal(descriptor.version, pkg.version, `Stale plugin descriptor for ${id}`);
+    assert.equal(descriptor.packages.nodejs, pkg.name, `Wrong package for ${id}`);
     assert.equal(schema.pluginId, id);
     assert.equal(schema.version, pkg.version, `Stale schema for ${id}`);
     check(schema.configSchema, `${id}.configSchema`);
