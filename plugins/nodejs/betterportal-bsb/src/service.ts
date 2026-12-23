@@ -4,6 +4,7 @@ import { createNavigationAccess, parseAcceptHeader, resolveRequestedRepresentati
 import { resolveThemeAuth } from "@betterportal/framework";
 import {
   BSBService,
+  pveOverridable,
   type BSBServiceConstructor,
   type BSBEventSchemas,
   type BSBPluginConfig,
@@ -174,40 +175,40 @@ export interface BetterPortalConfig {
   trustedProxyIps?: string[];
 }
 
-/** Preview credential paths that Vault profiles may explicitly authorize for CI overrides. */
-export const BetterPortalPreviewOverridePaths = [
-  "betterportal.controlPlaneUrl",
-  "betterportal.serviceApiKey",
-  "betterportal.previewConfigKey"
-] as const;
+// The control plane accepts the same settings but has no preview credentials to inject.
+function serviceConfigSchema(preview: boolean) {
+  const eligible = preview ? pveOverridable : <T>(schema: T) => schema;
+  return av.optional(av.object({
+    maxJsonBodyBytes: MaxJsonBodyBytesSchema,
+    bpConfigPath: av.optional(av.string().minLength(1)),
+    // Optional dev-only shared secret for the static config-token fallback. NOT
+    // set by default - production verifies CP-signed tickets via the CP JWKS and
+    // never needs this. The fallback requires allowDevConfigToken in BSB config.
+    configApiToken: av.optional(av.string().minLength(1)),
+    allowDevConfigToken: av.bool().default(false),
+    previewConfigKey: eligible(av.optional(av.string().minLength(1).describe("Preview configuration encryption key", { sensitive: true, writeonly: true }))),
+    // NOTE: there is deliberately no operator-supplied config encryption key.
+    // The key is generated (256-bit, CSPRNG) at install and persisted in the
+    // bootstrap state; see resolveConfigEncryptionKey.
+    controlPlaneUrl: eligible(av.optional(av.string().minLength(1))),
+    serviceApiKey: eligible(av.optional(av.string().minLength(1).describe("Control-plane service credential", { sensitive: true, writeonly: true }))),
+    bootstrapStatePath: av.string().minLength(1).default(DEFAULT_BOOTSTRAP_STATE_PATH),
+    scopedConfigIdleMs: av.optional(av.int().min(1000).max(86_400_000)),
+    scopedConfigMaxBytes: av.optional(av.int().min(1024)),
+    webhookDirectory: av.optional(av.string().minLength(1)),
+    scopedConfigCachePath: av.string().minLength(1).default(DEFAULT_SCOPED_CONFIG_CACHE_PATH),
+    trustedProxyHeaders: av.bool().default(false),
+    cfProxy: av.bool().default(false),
+    // Proxy-supplied host headers (X-Forwarded-Host, Forwarded, CF-*) are only
+    // honoured when the direct socket peer IP is in this allowlist. Empty list
+    // (the default) means proxy headers are never trusted, even if
+    // trustedProxyHeaders/cfProxy are enabled.
+    trustedProxyIps: av.array(av.string().minLength(1)).default([])
+  }));
+}
 
-export const BetterPortalConfigSchema = av.optional(av.object({
-  maxJsonBodyBytes: MaxJsonBodyBytesSchema,
-  bpConfigPath: av.optional(av.string().minLength(1)),
-  // Optional dev-only shared secret for the static config-token fallback. NOT
-  // set by default - production verifies CP-signed tickets via the CP JWKS and
-  // never needs this. The fallback requires allowDevConfigToken in BSB config.
-  configApiToken: av.optional(av.string().minLength(1)),
-  allowDevConfigToken: av.bool().default(false),
-  previewConfigKey: av.optional(av.string().minLength(1).describe("Preview configuration encryption key", { sensitive: true, writeonly: true })),
-  // NOTE: there is deliberately no operator-supplied config encryption key.
-  // The key is generated (256-bit, CSPRNG) at install and persisted in the
-  // bootstrap state; see resolveConfigEncryptionKey.
-  controlPlaneUrl: av.optional(av.string().minLength(1)),
-  serviceApiKey: av.optional(av.string().minLength(1).describe("Control-plane service credential", { sensitive: true, writeonly: true })),
-  bootstrapStatePath: av.string().minLength(1).default(DEFAULT_BOOTSTRAP_STATE_PATH),
-  scopedConfigIdleMs: av.optional(av.int().min(1000).max(86_400_000)),
-  scopedConfigMaxBytes: av.optional(av.int().min(1024)),
-  webhookDirectory: av.optional(av.string().minLength(1)),
-  scopedConfigCachePath: av.string().minLength(1).default(DEFAULT_SCOPED_CONFIG_CACHE_PATH),
-  trustedProxyHeaders: av.bool().default(false),
-  cfProxy: av.bool().default(false),
-  // Proxy-supplied host headers (X-Forwarded-Host, Forwarded, CF-*) are only
-  // honoured when the direct socket peer IP is in this allowlist. Empty list
-  // (the default) means proxy headers are never trusted, even if
-  // trustedProxyHeaders/cfProxy are enabled.
-  trustedProxyIps: av.array(av.string().minLength(1)).default([])
-}));
+export const BetterPortalConfigSchema = serviceConfigSchema(true);
+export const BetterPortalManagerConfigSchema = serviceConfigSchema(false);
 
 /** Validate the credential destination shared by sync, install, and management requests. */
 function normalizeControlPlaneUrl(value: string): string {

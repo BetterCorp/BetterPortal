@@ -161,12 +161,12 @@ Runnable BetterPortal services are BSB plugins. They need `@bsb/base` at runtime
 ```json
 {
   "dependencies": {
-    "@bsb/base": "^9.8.0"
+    "@bsb/base": "^9.9.0"
   }
 }
 ```
 
-The repository baseline is `@bsb/base` 9.8.0 for Node services and themes.
+The repository baseline is `@bsb/base` 9.9.0 for Node services and themes.
 
 Build `@betterportal/framework` and `@betterportal/plugin-bsb` before building
 services that import `BetterPortalConfigSchema`. Their `bp run bsb-build` and
@@ -182,7 +182,7 @@ Packages that want the shared BSB plugin lifecycle checks add `@bsb/tests` as a 
 ```json
 {
   "devDependencies": {
-    "@bsb/tests": "^9.8.0"
+    "@bsb/tests": "^9.9.0"
   },
   "scripts": {
     "test": "bsb-plugin-cli test"

@@ -1,15 +1,64 @@
-# BetterPortal Registry
+# BetterPortal combined registry
 
-Immutable registry for BetterPortal `/.well-known/bp/schema.json` service contracts.
+The private image serves the BSB catalog on port 3210 and BetterPortal
+contracts on 3211. Both use the same persistent `/mnt/temp` volume.
+Keep the image outside the public service matrix and the workspace out of
+npm publication. A working contract endpoint alone cannot establish that
+BSB registration works.
 
-The production API is hosted at `https://io.betterportal.org`. BSB packages continue to publish their BSB schemas separately; this service also accepts contracts from PHP, .NET, Go, and other BP implementations.
+## Build and verify in isolation
 
-Build the combined BSB + BetterPortal registry image from the repository root:
+1. Build on a trusted GitHub runner from the approved, signed commit. Use
+   `docker build --platform linux/amd64 -f services/nodejs/registry/Dockerfile .`
+   from the repository root. The recipe uses the pinned plain Node parent,
+   the workspace lock and `@bsb/registry` 9.9.0. It installs no packages at
+   startup. Record the source, lock hash, parent digest and image ID.
+2. Use an isolated network and a new test volume. Supply distinct synthetic
+   `BP_REGISTRY_TOKEN` and `BP_COMMUNITY_REGISTRY_TOKEN` values of at least
+   16 non-whitespace characters at runtime. The default BSB reader takes
+   YAML literally. Startup resolves only those two bindings and writes
+   private JSON in container-local `/dev/shm` as the service user. Keep
+   that memory filesystem writable and ephemeral. Keep publisher credentials
+   out of image layers, arguments, logs and receipts.
+3. Require both `/health` responses to pass `node /home/bsb/health.mjs`.
+   Register an actual generated plugin with its full license through the
+   authenticated BSB endpoint. Read back its version, license and config
+   schema. Publish the corresponding synthetic BP contract with the matching
+   namespace credential and verify the versioned schema on 3211. Inspect
+   existing records after a restart. Retain the 256-character BSB limit.
+   Never truncate a license or alter a published artifact to fit an older server.
+4. After separate approval, publish only the tested bytes to a confirmed
+   **private** Forgejo package. Verify anonymous access is denied and the
+   intended worker can pull the exact digest. Record the index, amd64
+   manifest and config digests. Easy1 must use that Docker Image digest
+   without source builds, startup plugin installs or deployment webhooks.
 
-```sh
-docker build -f services/nodejs/registry/Dockerfile -t betterportal/registry .
-```
+## Coordinated cutover and recovery
 
-The BSB registry UI listens on port `3210`; the BP contract API listens on port `3211`. `docker-compose.coolify.yaml` builds and runs this image: route the UI hostname to `3210`, map `io.betterportal.org` to `3211`, and persist `/mnt/temp`. Set separate `BP_REGISTRY_TOKEN` and `BP_COMMUNITY_REGISTRY_TOKEN` values of at least 16 characters; the release workflow uses the same `BP_REGISTRY_TOKEN` as a GitHub Actions repository secret. Namespace credentials and their permitted reverse-domain plugin ID prefixes are configured in `sec-config.yaml`.
+- Before any live change, verify the existing identities, mounts, ingress,
+  release digests and trusted rollback images. Quiesce registry writes,
+  catalog imports and Vault profile edits together. Keep a consistent
+  snapshot of the entire registry volume, Vault PostgreSQL data and separate
+  audit database if configured. Retain profile bindings, key versions and
+  access to the matching protected master and audit keys separately.
+- Restore copies on isolated storage with no public ingress or outbound
+  callbacks. Check the catalog, immutable BP contracts, ownership and
+  access records. Verify that encrypted deployments resolve, old lists
+  confer no grants and a catalog change withdraws previous consent.
+  Record counts and integrity checks without logging secrets.
+- Upgrade the combined registry as a single writer, preserving both routes
+  and data mounts. Check both endpoints, ordinary authenticated operations
+  and prior records. Upgrade Vault and its loaders before importing marked
+  consumers. Follow the [preview migration](../../../docs/operations/preview-environments.md#bsbvault-provisioning-and-migration)
+  for isolated caches and fresh per-plugin review.
+- If any check fails, stop new writes and isolate the new instances.
+  Restore the previous matching images, config, registry volume, Vault
+  databases and key versions together. Reconcile any newer writes before
+  switching traffic back. Verify both ports and old bindings again.
+- Keep BetterPortal publication on hold until the BSB registration failure
+  is repaired and reviewed. Reconcile the failed job's package list against
+  the catalog before retrying only missing registrations. Require full
+  license and schema readback. Do not republish npm packages or move tags.
 
-Published versions are immutable. Re-publishing byte-equivalent canonical contract content is idempotent; reusing the version with changed content or binding a plugin ID to another registry reference returns `409`.
+Published BP versions are immutable. Repeating an identical contract is
+idempotent. Changing a version or its plugin identity returns a conflict.

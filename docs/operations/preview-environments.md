@@ -238,25 +238,49 @@ The action masks returned `BP_SERVICE_API_KEY` values before exposing `credentia
 
 The action's `bsb-provisioning-json`, `preview-config-key`, and `bsb-overrides-json` support requires the action revision containing this change; the `v11.0.8` action does not provide it. Pin the action to the reviewed commit containing this integration. Upgrading the service package alone does not migrate its CI provisioning.
 
-For each consumer plugin, declare the three allowed credential paths in its **BSB** config schema metadata and publish that schema to Vault. Built-in consumer plugins declare these paths. Custom plugins must declare them too:
+BSB 9.9.0 reads preview eligibility from scalar fields of the **composed
+configuration schema**. Import the marked schema from the pinned provider.
+Do not declare override paths on the plugin or on an API or event schema.
 
 ```typescript
 import { createConfigSchema } from "@bsb/base";
-import { BetterPortalPreviewOverridePaths } from "@betterportal/plugin-bsb";
+import * as av from "anyvali";
+import { BetterPortalConfigSchema } from "@betterportal/plugin-bsb";
 
 const Config = createConfigSchema({
   name: "service-orders",
-  description: "Orders service",
-  envOverridePaths: BetterPortalPreviewOverridePaths
-}, PluginConfigSchema); // contains betterportal: BetterPortalConfigSchema
+  description: "Orders service"
+}, av.object({ betterportal: BetterPortalConfigSchema }));
 ```
 
-For services staying on 11.0.8, use the literal paths instead of the new exported constant:
-`["betterportal.controlPlaneUrl", "betterportal.serviceApiKey", "betterportal.previewConfigKey"] as const`.
+Only `controlPlaneUrl`, `serviceApiKey` and `previewConfigKey` are eligible
+under the selected mount. Config Manager uses the unmarked
+`BetterPortalManagerConfigSchema`. The built-in consumers use `betterportal`.
+A custom service mounting the schema at `group.portal` can set
+`"mount": ["group", "portal"]` alongside its alias in `bsb-provisioning-json`.
+Its service adapter must pass that same settings object to BetterPortal.
+The action selects the destination of the three values. It cannot grant access.
 
-In the preview's Vault deployment profile, enable **Allow environment overrides** for the exact consumer plugin, then publish the profile. Vault only includes the plugin's declared paths in the runtime response when the profile authorizes them. Do not grant overrides for the whole `betterportal` object, development token bypasses, or unrelated settings. Other CI settings such as database routing require their own plugin declarations and profile authorization. Do not change production profile policy to make a preview work.
+1. Upgrade the registry, Vault and the runtime loader to 9.9.0 using the
+   [registry migration plan](../../services/nodejs/registry/README.md).
+   Inventory old grants, isolate previous cached resolutions and retain the
+   previous packages and published profiles for recovery.
+2. Build the new provider first. Pin its exact version and SHA-256 of
+   `bsb/config-schemas.json` in each consumer. Rebuild and register each
+   consumer under a new version. Review the paths derived by BSB at the
+   final mount. Remove legacy lists, including on custom plugins.
+3. In the **preview deployment profile**, select each intended consumer,
+   review the fields, enable **Allow environment overrides**, save and publish.
+   A historical checkbox or path list alone grants nothing. Reapprove after
+   changing the reviewed catalog version or eligible paths. Shared config and
+   copied entries cannot carry approval. Leave production and beta unchanged.
+4. Verify the resolved plugin returns exactly the approved `envOverridePaths`.
+   Only the Vault runtime response carries that list. Check the preview can
+   sync before routing traffic. Do not reuse stale last-known-good caches.
 
-The runtime configuration plugin must be `@bsb/config-vault` 9.7.5 or newer. It owns reading and validating `BSB_CONFIG_OVERRIDES`; the BP service does not read the environment. Vault recursively merges authorized overrides into its published configuration in memory, without sending the override values to Vault or persisting them in its last-known-good cache. Regular service settings remain in the published profile.
+The `@bsb/config-vault` loader validates `BSB_CONFIG_OVERRIDES` in memory.
+Other settings such as database routing require their own marked scalar fields
+and explicit deployment approval. Never grant the entire settings object.
 
 `bsb-provisioning-json` maps **BP plugin IDs** to **configured BSB aliases** and their saved per-preview override objects. These are different identifiers; do not guess an alias from a package or plugin ID:
 

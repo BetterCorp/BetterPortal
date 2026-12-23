@@ -204,3 +204,18 @@ test("invalid preview keys fail before provisioning and legacy callers receive a
     command: (name, value) => commands.push([name, value]), setOutput() {} });
   assert.ok(commands.some(([name, value]) => name === "warning" && value.includes("BSB/Vault")));
 });
+
+test("BSB nested config mounts only select the credential destination", () => {
+  const services = { [serviceId]: "https://service.example" };
+  const make = mount => parseBsbProvisioning(JSON.stringify({
+    [serviceId]: { alias: "orders", mount, overrides: { services: { orders: { group: { port: 80 } } } } }
+  }), services);
+  const input = make(["group", "portal"]);
+  const output = bsbOverrides(input, [credential], previewKey, "https://config.example");
+  assert.deepEqual(output[serviceId].services.orders, {
+    group: { port: 80, portal: { controlPlaneUrl: "https://config.example", serviceApiKey: "new-secret", previewConfigKey: previewKey } }
+  });
+  input[serviceId].overrides = output[serviceId];
+  assert.deepEqual(bsbOverrides(input, [], undefined, "https://config.example"), output);
+  for (const invalid of [[], "group.portal", ["group.portal"], ["group", "port"]]) assert.throws(() => make(invalid));
+});

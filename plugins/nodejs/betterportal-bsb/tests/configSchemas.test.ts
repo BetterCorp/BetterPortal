@@ -4,16 +4,18 @@ import { createHash } from "node:crypto";
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+import * as av from "anyvali";
+import { assertNoConfigOverrides, configOverridePaths } from "@bsb/base";
 import { pathToFileURL } from "node:url";
 
 const file = "bsb/config-schemas.json";
 
-test("npm pack ships the public extended schema and override paths with stable bytes", async t => {
+test("npm pack ships portable config-only markers with stable bytes and reviewed consumer pins", async t => {
   function pack() {
     // Start without lib or bsb so stale workspace output cannot satisfy the test.
     const cwd = mkdtempSync(join(import.meta.dirname, "pack-"));
     t.after(() => rmSync(cwd, { recursive: true, force: true }));
-    for (const entry of ["src", "scripts", "package.json", "tsconfig.json", "README.md", ".gitignore"]) {
+    for (const entry of ["src", "scripts", "LICENSE", "package.json", "tsconfig.json", "README.md", ".gitignore"]) {
       cpSync(join(import.meta.dirname, "..", entry), join(cwd, entry), { recursive: true });
     }
     execFileSync("npm", ["pack", "--silent"], { cwd, stdio: "inherit" });
@@ -35,17 +37,50 @@ test("npm pack ships the public extended schema and override paths with stable b
   const second = pack();
   const hash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
   assert.equal(hash(first.bytes), hash(second.bytes));
-  const { BetterPortalConfigSchema, BetterPortalPreviewOverridePaths } = await import(first.entry);
-  const document = BetterPortalConfigSchema.export("extended");
-  assert.equal(document.anyvaliVersion, "1.0");
-  assert.equal(document.schemaVersion, "1.1");
-  const expected = {
-    formatVersion: 1,
-    schemas: [{
-      name: "BetterPortalConfigSchema",
-      document,
-      envOverridePaths: { name: "BetterPortalPreviewOverridePaths", paths: BetterPortalPreviewOverridePaths }
-    }]
-  };
-  assert.deepEqual(first.bytes, Buffer.from(JSON.stringify(expected, null, 2) + "\n", "utf8"));
+  const provider = await import(first.entry);
+  const names = ["BetterPortalConfigSchema", "BetterPortalManagerConfigSchema"];
+  const schemas = names.map(name => ({ name, document: provider[name].export("portable") }));
+  assert.deepEqual(first.bytes, Buffer.from(JSON.stringify({ formatVersion: 1, schemas }, null, 2) + "\n"));
+  assert.equal("BetterPortalPreviewOverridePaths" in provider, false);
+
+  const root = join(import.meta.dirname, "../../../..");
+  const read = (file: string) => JSON.parse(readFileSync(join(root, file), "utf8"));
+  const version = read("plugins/nodejs/betterportal-bsb/package.json").version;
+  let consumers = 0;
+  for (const dir of read("package.json").workspaces) {
+    const pkg = read(dir + "/package.json");
+    if (!pkg.dependencies?.["@betterportal/plugin-bsb"]) continue;
+    const manager = pkg.name === "@betterportal/config-manager";
+    assert.equal(pkg.dependencies["@betterportal/plugin-bsb"], version);
+    assert.deepEqual(pkg.bsb.schemaPackages, [{
+      package: "@betterportal/plugin-bsb", version, sha256: hash(first.bytes), schemas: [names[manager ? 1 : 0]]
+    }], dir);
+    consumers++;
+  }
+  assert.equal(consumers, 9);
+  const [{ document }, manager] = schemas;
+  assertNoConfigOverrides(manager.document);
+  const fields = ["controlPlaneUrl", "previewConfigKey", "serviceApiKey"];
+  assert.deepEqual(configOverridePaths(document), fields);
+  for (const key of ["previewConfigKey", "serviceApiKey"]) {
+    const metadata = document.root.schema.properties[key].schema.metadata;
+    assert.equal(metadata.sensitive, true);
+    assert.equal(metadata.writeonly, true);
+  }
+  const settings = av.importSchema(document);
+  assert.deepEqual(settings.parse({}), provider.BetterPortalManagerConfigSchema.parse({}));
+  assert.equal(settings.parse(undefined), undefined);
+  const composed = av.object({
+    betterportal: settings,
+    renamed: settings,
+    group: av.optional(av.object({ portal: settings }))
+  });
+  for (const mode of ["portable", "extended"] as const) {
+    const output = composed.export(mode);
+    const expected = ["betterportal", "group.portal", "renamed"].flatMap(key => fields.map(field => key + "." + field));
+    assert.deepEqual(configOverridePaths(output), expected);
+    assert.throws(() => assertNoConfigOverrides(output), /only valid on config/);
+    const legacy = { ...output, extensions: { bsb: { envOverridePaths: expected } } };
+    assert.throws(() => configOverridePaths(legacy), /Legacy/);
+  }
 });

@@ -6,9 +6,9 @@
     "": {
       "dependencies": {
         "@betterportal/config-manager": "11.0.25",
-        "@bsb/base": "9.8.0",
-        "@bsb/config-vault": "9.8.0",
-        "@bsb/observable-axiom": "9.8.0",
+        "@bsb/base": "9.9.0",
+        "@bsb/config-vault": "9.9.0",
+        "@bsb/observable-axiom": "9.9.0",
         "anyvali": "1.2.0",
         "crossws": "0.4.17"
       }
@@ -102,9 +102,9 @@
       }
     },
     "node_modules/@bsb/base": {
-      "version": "9.8.0",
-      "resolved": "https://registry.npmjs.org/@bsb/base/-/base-9.8.0.tgz",
-      "integrity": "sha512-UORTaQmX0wYTr4nan34iHBr1ouPjT6/7pAkIvLX1bUP4r1KyffPOn37OEyVsrQFjMh0QLg5klLjJa2Xz9UN63w==",
+      "version": "9.9.0",
+      "resolved": "https://registry.npmjs.org/@bsb/base/-/base-9.9.0.tgz",
+      "integrity": "sha512-R6cpdAARr/nHQoxuhn4R34RMsZ9mUUMrdLwCRFpj8CTojJ3rSK/VDHNdLQL5GoWIz+kPchN8ooKaROlMgjpBiQ==",
       "license": "AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial",
       "dependencies": {
         "anyvali": "^1.2.0",
@@ -125,12 +125,12 @@
       }
     },
     "node_modules/@bsb/config-vault": {
-      "version": "9.8.0",
-      "resolved": "https://registry.npmjs.org/@bsb/config-vault/-/config-vault-9.8.0.tgz",
-      "integrity": "sha512-5iXiLYxitpTNqvhmS68m0AOniN9GF0qCFn7Y4FOgwjOQmX2awkZ8sZ99MQ8wF4RRyzAAnWbNaT6sjN7hk9oewg==",
+      "version": "9.9.0",
+      "resolved": "https://registry.npmjs.org/@bsb/config-vault/-/config-vault-9.9.0.tgz",
+      "integrity": "sha512-ONYRPnSekWR05nbOsQICi4Wo3R85eMApZ2j1R86m+CG1RbNUPpM5SjqMMARM2EY5Br6kYzZnnPuxVLm1FneZtw==",
       "license": "AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial",
       "dependencies": {
-        "@bsb/base": "^9.8.0",
+        "@bsb/base": "^9.9.0",
         "@simplewebauthn/server": "^14.1.0",
         "anyvali": "^1.2.0",
         "h3": "^1.15.4",
@@ -138,13 +138,13 @@
       }
     },
     "node_modules/@bsb/observable-axiom": {
-      "version": "9.8.0",
-      "resolved": "https://registry.npmjs.org/@bsb/observable-axiom/-/observable-axiom-9.8.0.tgz",
-      "integrity": "sha512-CoVVLZWAYp3SPHI3VN7CLtSTxvZ6bzsSpav5EQJLdI/VJjLH1YjVmoSXipjwv94CwhgET7D5w9POBBCaFTLeGg==",
+      "version": "9.9.0",
+      "resolved": "https://registry.npmjs.org/@bsb/observable-axiom/-/observable-axiom-9.9.0.tgz",
+      "integrity": "sha512-KNGlQd2lob7hr+pZjqN3VrvOOX+V5YxM3Y/kFXdM7i3gzLVSLbXV8LsIzyAO3/bwpzbXRm0jhjYPFvt+NS4bAg==",
       "license": "AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial",
       "dependencies": {
         "@axiomhq/js": "^2.0.0",
-        "@bsb/base": "^9.8.0",
+        "@bsb/base": "^9.9.0",
         "@opentelemetry/api": "^1.9.0",
         "@opentelemetry/exporter-trace-otlp-http": "^0.222.0",
         "@opentelemetry/resources": "^2.8.0",

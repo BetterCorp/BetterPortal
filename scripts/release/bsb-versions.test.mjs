@@ -15,7 +15,7 @@ test("workspace and service image BSB dependencies use one release", () => {
     const pkg = read(dir + "/package.json");
     for (const deps of [pkg.dependencies, pkg.devDependencies]) {
       for (const [name, range] of Object.entries(deps ?? {})) {
-        if (name.startsWith("@bsb/")) assert.equal(range, "^" + version, dir + " " + name);
+        if (name.startsWith("@bsb/")) assert.equal(range, name === "@bsb/registry" ? version : "^" + version, dir + " " + name);
       }
     }
   }

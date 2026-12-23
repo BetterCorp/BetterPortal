@@ -1,16 +1,17 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { assertSafeSchemaDocument } from "@bsb/base";
+import { assertNoConfigOverrides, configOverridePaths } from "@bsb/base";
 import { importSchema } from "anyvali";
 
 const read = file => JSON.parse(readFileSync(file, "utf8"));
 const requested = process.argv.slice(2);
 const workspaces = read("package.json").workspaces;
 
-function check(document, label) {
+function check(document, label, config = false) {
   try {
-    assertSafeSchemaDocument(document);
+    if (config) configOverridePaths(document);
+    else assertNoConfigOverrides(document);
     importSchema(document);
   } catch (error) {
     throw new Error(`${label}: ${error.message}`, { cause: error });
@@ -33,7 +34,7 @@ for (const workspace of requested.length ? requested : workspaces) {
     assert.equal(descriptor.packages.nodejs, pkg.name, `Wrong package for ${id}`);
     assert.equal(schema.pluginId, id);
     assert.equal(schema.version, pkg.version, `Stale schema for ${id}`);
-    check(schema.configSchema, `${id}.configSchema`);
+    check(schema.configSchema, `${id}.configSchema`, true);
     for (const [name, event] of Object.entries(schema.events)) {
       check(event.inputSchema, `${id}.${name}.inputSchema`);
       if (event.outputSchema != null) check(event.outputSchema, `${id}.${name}.outputSchema`);

@@ -7,9 +7,9 @@
     "plugins": "node node_modules/@bsb/base/lib/scripts/list-plugin-search-paths.js"
   },
   "dependencies": {
-    "@bsb/base": "9.8.0",
-    "@bsb/config-vault": "9.8.0",
-    "@bsb/observable-axiom": "9.8.0",
+    "@bsb/base": "9.9.0",
+    "@bsb/config-vault": "9.9.0",
+    "@bsb/observable-axiom": "9.9.0",
     "anyvali": "1.2.0",
     "crossws": "0.4.17"
   }

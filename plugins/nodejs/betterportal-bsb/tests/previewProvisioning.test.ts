@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { configOverridePaths } from "@bsb/base";
+import * as av from "anyvali";
 import { Plugin as Vault } from "@bsb/config-vault";
 import { InMemoryServiceConfigStore, encryptPreviewConfigValue, uuidv7 } from "@betterportal/framework";
-import { BPService, BetterPortalConfigSchema, BetterPortalPreviewOverridePaths } from "../src/service.js";
+import { BPService, BetterPortalConfigSchema } from "../src/service.js";
 import { execute } from "../../../../.github/actions/preview-environment/index.mjs";
 
 const id = "org.example.orders";
@@ -13,7 +15,7 @@ function published(authorized = true) {
   return { application: "preview", group: "services", profile: "pr-123", version: 1, config: {
     "pr-123": { services: { orders: { enabled: true, plugin: "orders", package: "example", version: "1", config: {
       port: 8080, database: { name: "published-db" }, betterportal: { trustedProxyIps: ["10.0.0.1"] }
-    }, ...(authorized ? { envOverridePaths: BetterPortalPreviewOverridePaths } : {}) } } }
+    }, ...(authorized ? { envOverridePaths: configOverridePaths(av.object({ betterportal: BetterPortalConfigSchema }).export("portable")) } : {}) } } }
   } };
 }
 

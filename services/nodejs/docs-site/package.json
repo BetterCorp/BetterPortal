@@ -1,6 +1,6 @@
 {
   "name": "@betterportal/docs-site",
-  "version": "11.3.0",
+  "version": "12.0.0",
   "description": "BetterPortal documentation site service",
   "main": "lib/index.js",
   "types": "src/index.ts",
@@ -28,15 +28,15 @@
   "license": "AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial",
   "type": "module",
   "devDependencies": {
-    "@bsb/tests": "^9.8.0",
+    "@bsb/tests": "^9.9.0",
     "@types/node": "^26.6.12",
     "tsx": "^4.23.12",
     "typescript": "^6.0.3"
   },
   "dependencies": {
-    "@betterportal/framework": "11.3.0",
-    "@betterportal/plugin-bsb": "11.3.0",
-    "@bsb/base": "^9.8.0",
+    "@betterportal/framework": "12.0.0",
+    "@betterportal/plugin-bsb": "12.0.0",
+    "@bsb/base": "^9.9.0",
     "anyvali": "^1.1.7",
     "jsx-htmx": "4.0.100"
   },
@@ -51,8 +51,8 @@
     "schemaPackages": [
       {
         "package": "@betterportal/plugin-bsb",
-        "version": "11.3.0",
-        "sha256": "269b9506a498937c0ad2ccd041e835be29001d84647ca29affa49f91191d9fbc",
+        "version": "12.0.0",
+        "sha256": "d2ecf0cbc468665db7f516694fffe18cf507fffc2f98be0618b91797c15c9a49",
         "schemas": [
           "BetterPortalConfigSchema"
         ]
