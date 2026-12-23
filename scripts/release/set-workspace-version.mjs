@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const version = process.argv[2];
 const checkOnly = process.argv.includes("--check");
@@ -36,6 +36,11 @@ const workspacePackages = workspacePaths.map((workspacePath) => ({
   pkg: readJson(`${workspacePath}/package.json`)
 }));
 const workspaceNames = new Set(workspacePackages.map((entry) => entry.pkg.name));
+const composeFile = "docker-compose.coolify.yaml";
+const compose = existsSync(composeFile) ? readFileSync(composeFile, "utf8") : "";
+const updatedCompose = compose.replace(/^[ \t]*BSB_PLUGINS:.*$/gm, line =>
+  line.replace(/(@betterportal\/[\w-]+)@[^,\s"']+/g, (selector, name) =>
+    workspaceNames.has(name) ? name + "@" + version : selector));
 
 // Keep internal schema pins aligned with the direct dependency. A changed
 // schema digest still requires explicit review.
@@ -49,6 +54,7 @@ for (const { file, pkg } of workspacePackages) {
 
 if (checkOnly) {
   const mismatches = [];
+  if (updatedCompose !== compose) mismatches.push(`${composeFile}: BetterPortal plugin versions must be ${version}`);
   if (updatedPythonProject !== pythonProject) mismatches.push(`${pythonFile}: version must be ${pythonVersion}`);
   for (const { file, pkg } of [{ file: "package.json", pkg: root }, ...workspacePackages]) {
     if (pkg.version !== version) mismatches.push(`${file}: version is ${pkg.version ?? "missing"}`);
@@ -76,6 +82,7 @@ const updateDeps = (deps) => {
 };
 
 writeFileSync(pythonFile, updatedPythonProject, "utf8");
+if (updatedCompose !== compose) writeFileSync(composeFile, updatedCompose, "utf8");
 
 root.version = version;
 updateDeps(root.dependencies);

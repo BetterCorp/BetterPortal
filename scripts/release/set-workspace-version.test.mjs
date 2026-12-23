@@ -33,6 +33,9 @@ test("release check rejects stale workspace versions and internal dependency pin
   mkdirSync(join(directory, "packages/peer"), { recursive: true });
   writeFileSync(join(directory, "framework/python/pyproject.toml"), '[project]\nname = "betterportal"\nversion = "1.0.0"\n');
   const rootFile = join(directory, "package.json");
+  const compose = join(directory, "docker-compose.coolify.yaml");
+  const selectors = '  BSB_PLUGINS: "@bsb/config-vault@9.9.0,@betterportal/peer@0.9.0"\n';
+  writeFileSync(compose, selectors);
   const root = { version: "1.0.0", workspaces: ["packages/peer"], dependencies: { "@betterportal/peer": "1.0.0" } };
   writeFileSync(rootFile, JSON.stringify(root));
   const peerFile = join(directory, "packages/peer/package.json");
@@ -40,6 +43,10 @@ test("release check rejects stale workspace versions and internal dependency pin
   const check = () => spawnSync(process.execPath, [script.pathname, "1.0.0", "--check"], { cwd: directory, encoding: "utf8" });
   assert.equal(check().status, 1);
   writeFileSync(peerFile, JSON.stringify({ name: "@betterportal/peer", version: "1.0.0" }));
+  assert.equal(check().status, 1, "stale watcher selectors must fail the release check");
+  assert.equal(readFileSync(compose, "utf8"), selectors);
+  assert.equal(spawnSync(process.execPath, [script.pathname, "1.0.0"], { cwd: directory }).status, 0);
+  assert.equal(readFileSync(compose, "utf8"), selectors.replace("peer@0.9.0", "peer@1.0.0"));
   assert.equal(check().status, 0);
   root.dependencies["@betterportal/peer"] = "0.9.0";
   writeFileSync(rootFile, JSON.stringify(root));
