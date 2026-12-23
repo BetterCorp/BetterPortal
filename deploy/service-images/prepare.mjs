@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { git, image, targets, validateWorkspace } from './catalog.mjs';
+import { join } from 'node:path';
+import { copyDocs, git, image, targets, validateWorkspace } from './catalog.mjs';
 
 const { SOURCE: source, VERSION: version, SERVICE: name } = process.env;
 const dir = process.argv[2];
@@ -16,15 +16,7 @@ writeFileSync(join(dir, 'package.json'), JSON.stringify(pkg, null, 2));
 copyFileSync('seed-lock.json', join(dir, 'package-lock.json'));
 copyFileSync('Dockerfile', join(dir, 'Dockerfile'));
 mkdirSync(join(dir, 'docs'));
-if (name === 'docs-site') {
-  // Historical tags predate the separate documentation license.
-  const paths = execFileSync('git', ['ls-tree', '--full-tree', '-r', '--name-only', source, '--', 'docs'], {encoding:'utf8'});
-  for (const path of paths.split('\n')) {
-    if (path !== 'docs/LICENSE' && !/^docs\/(admin|building|getting-started|operations|platform|reference|releases)\/[\w.-]+\.md$/.test(path)) continue;
-    mkdirSync(join(dir, dirname(path)), {recursive:true});
-    writeFileSync(join(dir, path), git(source, path));
-  }
-}
+if (name === 'docs-site') copyDocs(source, dir);
 // Resolve in an empty context, then install exclusively with npm ci in the image.
 execFileSync('npm', ['install', '--package-lock-only', '--ignore-scripts', '--strict-peer-deps',
   '--no-audit', '--no-fund', '--registry=https://registry.npmjs.org/'], {cwd:dir, stdio:'inherit'});

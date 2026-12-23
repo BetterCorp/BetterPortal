@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 // Public runnable workspaces only. Publish names are never supplied by workflow inputs.
@@ -38,4 +40,14 @@ export function targets(version) {
   assert(major > 11 || (major === 11 && (minor > 0 || patch >= 25)), 'Unsupported historical release');
   const names = Object.keys(images);
   return version === '11.0.25' ? names.slice(1) : names;
+}
+
+export function copyDocs(source, dir) {
+  // Historical tags predate the separate documentation license.
+  const paths = execFileSync('git', ['ls-tree', '--full-tree', '-r', '--name-only', source, '--', 'docs'], {encoding:'utf8'});
+  for (const path of paths.split('\n')) {
+    if (path !== 'docs/LICENSE' && !/^docs\/(admin|building|getting-started|operations|platform|reference|releases)\/[\w.-]+\.md$/.test(path)) continue;
+    mkdirSync(join(dir, dirname(path)), {recursive:true});
+    writeFileSync(join(dir, path), git(source, path));
+  }
 }

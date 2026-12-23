@@ -80,6 +80,22 @@ def _change(path, fn, now):
         return result
 
 
+async def _commit(path, fn, now):
+    # Cancelling to_thread cannot stop a file mutation. Keep the queue alive
+    # through atomic replacement and lock release, even on repeated cancellation.
+    write = asyncio.create_task(asyncio.to_thread(_change, path, fn, now))
+    try:
+        return await asyncio.shield(write)
+    except asyncio.CancelledError:
+        while not write.done():
+            try: await asyncio.shield(write)
+            except asyncio.CancelledError: continue
+            except Exception: break
+        if not write.cancelled():
+            write.exception()
+        raise
+
+
 class DeliveryQueue:
     def __init__(self, directory: Path, send):
         self.directory, self._send = directory, send
@@ -100,7 +116,7 @@ class DeliveryQueue:
                                      "scope": scope, "payload": payload, "attempts": 0, "ts": now})
             if len(encode(state["pending"])) > 16 * 1024 * 1024: raise ValueError("Webhook queue at capacity")
             return True, identifier
-        return await asyncio.to_thread(_change, self._path(target["id"]), add, now)
+        return await _commit(self._path(target["id"]), add, now)
 
     async def status(self, target_id):
         state = await asyncio.to_thread(_read, self._path(target_id))
@@ -123,7 +139,7 @@ class DeliveryQueue:
             if not state["pending"] or state["next"] > now: return False, None
             state.update(claim=claim, next=now + 60)
             return True, state["pending"][0]
-        record = await asyncio.to_thread(_change, path, take, now)
+        record = await _commit(path, take, now)
         if not record: return False
         if record["ts"] <= now - _WEEK: status = "cancelled"
         else:
@@ -153,4 +169,4 @@ class DeliveryQueue:
             state["done"] = [{"id": head["id"], "ts": finished}, *state["done"][:1023]]
             state["next"] = finished
             return True, bool(state["pending"])
-        return await asyncio.to_thread(_change, path, complete, finished)
+        return await _commit(path, complete, finished)

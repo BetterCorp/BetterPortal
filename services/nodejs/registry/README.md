@@ -55,10 +55,11 @@ BSB registration works.
   Restore the previous matching images, config, registry volume, Vault
   databases and key versions together. Reconcile any newer writes before
   switching traffic back. Verify both ports and old bindings again.
-- Keep BetterPortal publication on hold until the BSB registration failure
-  is repaired and reviewed. Reconcile the failed job's package list against
-  the catalog before retrying only missing registrations. Require full
-  license and schema readback. Do not republish npm packages or move tags.
+- Before tagging BetterPortal, verify the registry used by the release
+  accepts the complete generated licenses and config schemas. Registration
+  runs after npm publication and must succeed before Forgejo builds images.
+  Separate BSB catalog backfills need not delay a compatible BP release.
+  Do not republish npm packages or move tags.
 
 Published BP versions are immutable. Repeating an identical contract is
 idempotent. Changing a version or its plugin identity returns a conflict.

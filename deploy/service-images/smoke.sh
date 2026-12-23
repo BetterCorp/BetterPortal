@@ -52,7 +52,7 @@ docker create "${db_mount[@]}" --name "$app" --network "$network" --log-driver l
   --tmpfs /data:rw,noexec,nosuid,uid=1000,gid=1000,mode=0700 "$image" >/dev/null
 docker cp "$work/sec-config.yaml" "$app:/home/bsb/sec-config.yaml"
 docker start "$app" >/dev/null
-docker exec -i "$app" node --experimental-import-meta-resolve --input-type=module - "$identity" "$VERSION" <<'JS'
+docker exec -i "$app" node --experimental-import-meta-resolve --input-type=module - "$identity" "$VERSION" "${GITHUB_EVENT_NAME:-}" <<'JS'
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -60,6 +60,12 @@ import { pathToFileURL } from 'node:url';
 const {name, pkg, id, plugin} = JSON.parse(process.argv[2]);
 const version = process.argv[3];
 const expected = JSON.parse(readFileSync('package.json')).dependencies;
+if (process.argv[4] === 'pull_request') {
+  for (const dep of Object.keys(expected).filter(key => key.startsWith('@betterportal/'))) {
+    assert.equal(expected[dep], 'file:betterportal-' + dep.split('/')[1] + '-' + version + '.tgz');
+    expected[dep] = version;
+  }
+}
 assert.equal(expected[pkg], version);
 for (const [dep, wanted] of Object.entries(expected)) {
   const root = 'node_modules/' + dep;

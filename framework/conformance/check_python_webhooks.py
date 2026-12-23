@@ -191,7 +191,38 @@ async def buffered_permissions():
         assert [frame["data"] for frame in frames[:-1]] == [*expected["items"], expected["summary"]]
 
 
+async def cancelled_queue_write():
+    import threading
+    from unittest.mock import patch
+    from betterportal import webhook_queue
+
+    started, release = asyncio.Event(), threading.Event()
+    loop = asyncio.get_running_loop()
+    original = webhook_queue._change
+    def blocked(*args):
+        loop.call_soon_threadsafe(started.set)
+        assert release.wait(5)
+        return original(*args)
+
+    with tempfile.TemporaryDirectory() as directory, patch.object(webhook_queue, "_change", blocked):
+        queue = webhook_queue.DeliveryQueue(Path(directory), None)
+        scope = {"tenantId": TENANT, "appId": APP, "serviceId": TARGET, "eventId": "changed"}
+        write = asyncio.create_task(queue.enqueue({"id": TARGET}, scope, {}, "example"))
+        try:
+            await asyncio.wait_for(started.wait(), 2)
+            for _ in range(2):
+                write.cancel()
+                await asyncio.sleep(0)
+                assert not write.done(), "Shutdown returned before the queue write finished"
+        finally:
+            release.set()
+            await asyncio.gather(write, return_exceptions=True)
+        assert write.cancelled()
+        assert (await queue.status(TARGET))["pending"] == 1
+
+
 async def main():
+    await cancelled_queue_write()
     projected_defaults()
     await buffered_permissions()
     source = fixture()
