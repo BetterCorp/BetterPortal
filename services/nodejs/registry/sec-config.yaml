@@ -32,6 +32,7 @@ default:
       config:
         host: 0.0.0.0
         port: 3210
+        uploadDir: /mnt/temp/bsb-registry-images
     service-betterportal-registry:
       plugin: service-betterportal-registry
       package: "@betterportal/registry"

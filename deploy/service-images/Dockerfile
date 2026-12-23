@@ -1,5 +1,5 @@
-# Forgejo node-9.7.9 (plain Node, linux/amd64). Verify the parent before npm ci replaces it.
-FROM code.bettercorp.dev/bettercorp/service-base@sha256:4dea2ee6e5248570247bf66ea874dcccdb9b3889417bcc667f6d21a703bd6029
+# Forgejo node-9.9.0 (plain Node, linux/amd64). Verify the parent before npm ci replaces it.
+FROM code.bettercorp.dev/bettercorp/service-base@sha256:a49713640c4b380b13d6c5ba4d98aa6d5af564ebe4cfd6fc3de0b49ff7f03565
 WORKDIR /home/bsb
 ENV BSB_PLUGIN_DIRS=""
 COPY package.json package-lock.json ./

@@ -12,7 +12,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { ContractRegistryStore, type StoredContract } from "./store.js";
 
 const PublisherSchema = av.object({
-  token: av.string().minLength(16),
+  token: av.string().minLength(16).describe("Publisher credential", { sensitive: true, writeonly: true }),
   pluginIdPrefixes: av.array(av.string().minLength(1)).minItems(1)
 });
 
@@ -68,6 +68,9 @@ export class Plugin extends BSBService<InstanceType<typeof Config>, typeof Event
   }
 
   async init(_obs: Observable): Promise<void> {
+    for (const publisher of Object.values(this.config.publishers)) {
+      if (publisher.token.includes("${")) throw new Error("Unresolved registry publisher credential");
+    }
     this.store = new ContractRegistryStore(this.config.dataDir);
     this.server = createServer((request, reply) => void this.handle(request, reply));
   }

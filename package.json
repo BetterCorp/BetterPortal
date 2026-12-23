@@ -1,17 +1,17 @@
 {
   "name": "betterportal",
-  "version": "11.3.0",
+  "version": "12.0.0",
   "description": "BetterPortal v10 workspace",
   "private": true,
   "scripts": {
     "build": "node scripts/run-workspace-scripts.mjs . build",
     "lint": "eslint . --max-warnings 0",
     "lint:fix": "npm run lint -- --fix",
-    "test": "node --test tests/lint.test.mjs tests/security.test.mjs tests/automations.test.mjs tests/workspaceRunner.test.mjs framework/conformance/schema-projection.test.mjs && node scripts/run-workspace-scripts.mjs"
+    "test": "node scripts/release/check-licenses.mjs && node --test scripts/release/*.test.mjs tests/lint.test.mjs tests/security.test.mjs tests/automations.test.mjs tests/workspaceRunner.test.mjs framework/conformance/schema-projection.test.mjs && node scripts/run-workspace-scripts.mjs"
   },
   "keywords": [],
   "author": "",
-  "license": "(AGPL-3.0-only OR Commercial)",
+  "license": "AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial",
   "workspaces": [
     "framework/nodejs",
     "plugins/nodejs/betterportal-bsb",

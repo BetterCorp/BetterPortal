@@ -211,8 +211,9 @@ class ControlPlaneSync:
             await asyncio.gather(self._task, return_exceptions=True)
             self.service._suspend_sync()
         if self.service._webhooks is self._webhooks: self.service._webhooks = None
-        await self._webhooks.aclose()
-        await self._client.aclose()
+        self._webhooks.stop()
+        try: await self._client.aclose()
+        finally: await self._webhooks.aclose()
         self._phase = "closed"
 
     async def __aenter__(self) -> ControlPlaneSync:

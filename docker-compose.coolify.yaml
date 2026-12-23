@@ -1,5 +1,5 @@
 x-bp-common: &bp-common
-  image: ${BSB_IMAGE:-code.bettercorp.dev/bettercorp/service-base:node-latest}
+  image: ${BSB_IMAGE:-code.bettercorp.dev/bettercorp/service-base:node-9.9.0@sha256:a49713640c4b380b13d6c5ba4d98aa6d5af564ebe4cfd6fc3de0b49ff7f03565}
   restart: unless-stopped
 
 x-bp-vault-env: &bp-vault-env
@@ -19,7 +19,7 @@ services:
       BSB_PLUGIN_UPDATE: ${BSB_PLUGIN_UPDATE:-false}
       BSB_PLUGIN_WATCH_INTERVAL_SECONDS: ${BSB_PLUGIN_WATCH_INTERVAL_SECONDS:-3600}
       BSB_SHOW_PACKAGES: ${BSB_SHOW_PACKAGES:-false}
-      BSB_PLUGINS: "@bsb/config-vault@9.7.4,@betterportal/config-manager@11.0.14,@betterportal/theme-bootstrap1@11.0.14,@betterportal/theme-embedded@11.0.14,@betterportal/auth-default@11.0.14,@betterportal/auth-authress-io@11.0.14,@betterportal/auth-workos@11.0.14,@betterportal/hello-view@11.0.14,@bsb/observable-opentelemetry@9.7.4,@bsb/observable-axiom@9.7.4"
+      BSB_PLUGINS: "@bsb/config-vault@9.9.0,@betterportal/config-manager@12.0.0,@betterportal/theme-bootstrap1@12.0.0,@betterportal/theme-embedded@12.0.0,@betterportal/auth-default@12.0.0,@betterportal/auth-authress-io@12.0.0,@betterportal/auth-workos@12.0.0,@betterportal/hello-view@12.0.0,@bsb/observable-opentelemetry@9.9.0,@bsb/observable-axiom@9.9.0"
     volumes:
       - bp-plugins:/mnt/plugins
 
@@ -39,9 +39,7 @@ services:
       retries: 10
 
   registry:
-    build:
-      context: .
-      dockerfile: services/nodejs/registry/Dockerfile
+    image: code.bettercorp.dev/bettercorp/${BP_REGISTRY_PACKAGE:?Set the private registry package name}@sha256:${BP_REGISTRY_SHA256:?Set the verified registry image digest in hex}
     restart: unless-stopped
     environment:
       BP_REGISTRY_TOKEN: ${BP_REGISTRY_TOKEN:?Set BP_REGISTRY_TOKEN for BetterPortal contract publishing}
@@ -52,7 +50,7 @@ services:
       - "3210"
       - "3211"
     healthcheck:
-      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3211/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      test: ["CMD", "node", "/home/bsb/health.mjs"]
       interval: 30s
       timeout: 5s
       retries: 5

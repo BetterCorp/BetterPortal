@@ -157,6 +157,7 @@ test("local discovery skips invalid unrelated project configurations", async () 
 
 test("generated clients accept runtime S2S headers", () => {
   const output = emitTypeScriptClient("reports", contract());
+  assert.ok(output.includes("// SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial"));
   assert.match(output, /runtimeHeaders/);
   assert.match(output, /headers\?: Record<string, string>/);
 });

@@ -13,6 +13,26 @@ function safe(value, depth = 0) {
   }
 }
 
+// Only choose where to write the three credentials. Vault decides whether the
+// composed plugin schema and the published deployment authorize those fields.
+function credentialMount(plugin, mount = ["betterportal"], create = false) {
+  // The service ID, overrides, services, alias and credential leaf use five levels.
+  if (!Array.isArray(mount) || !mount.length || mount.length > 59 ||
+      mount.some(key => typeof key !== "string" || !/^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(key) || key === "prototype" || Object.hasOwn(Object.prototype, key)) ||
+      mount.join(".").length + ".previewConfigKey".length > 512) {
+    throw new Error("Expected a BSB mount array of config property names");
+  }
+  for (const key of mount) {
+    if (!plugin || !Object.hasOwn(plugin, key)) {
+      if (!create) return undefined;
+      plugin[key] = {};
+    }
+    if (!object(plugin[key])) throw new Error("Existing BSB config mount must be an object");
+    plugin = plugin[key];
+  }
+  return plugin;
+}
+
 /** Validate the BSB subset and each independently deployed Vault override before any API mutation. */
 export function parseBsbProvisioning(raw, services) {
   if (!raw) return null;
@@ -22,7 +42,7 @@ export function parseBsbProvisioning(raw, services) {
   safe(parsed);
   if (!object(parsed)) throw new Error("bsb-provisioning-json must be an object keyed by BP plugin ID");
   for (const [id, entry] of Object.entries(parsed)) {
-    if (!Object.hasOwn(services, id) || !object(entry) || Object.keys(entry).some(k => !["alias", "overrides"].includes(k))
+    if (!Object.hasOwn(services, id) || !object(entry) || Object.keys(entry).some(k => !["alias", "mount", "overrides"].includes(k))
       || typeof entry.alias !== "string" || !/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,254}$/.test(entry.alias)
       || ["__proto__", "prototype", "constructor"].includes(entry.alias)
       || !object(entry.overrides)) throw new Error("Each BSB provisioning entry requires a requested BP plugin ID, configured BSB alias and existing overrides object");
@@ -31,8 +51,7 @@ export function parseBsbProvisioning(raw, services) {
     for (const section of Object.values(entry.overrides)) {
       if (!object(section) || Object.values(section).some(v => !object(v))) throw new Error("BSB override sections must contain plugin objects");
     }
-    const bp = entry.overrides.services?.[entry.alias]?.betterportal;
-    if (bp !== undefined && !object(bp)) throw new Error("Existing betterportal override must be an object");
+    const bp = credentialMount(entry.overrides.services?.[entry.alias], entry.mount);
     if (bp?.previewConfigKey !== undefined) previewConfigKey(bp.previewConfigKey);
   }
   return parsed;
@@ -62,14 +81,11 @@ export function bsbOverrides(provisioning, credentials, key, baseUrl) {
     issued.set(credential.serviceId, credential.environment);
   }
   const result = {};
-  for (const [id, { alias, overrides }] of Object.entries(provisioning)) {
+  for (const [id, { alias, mount, overrides }] of Object.entries(provisioning)) {
     const next = structuredClone(overrides);
     next.services ??= {};
     if (!Object.hasOwn(next.services, alias)) next.services[alias] = {};
-    const plugin = next.services[alias];
-    if (plugin.betterportal !== undefined && !object(plugin.betterportal)) throw new Error("Existing betterportal override must be an object");
-    plugin.betterportal ??= {};
-    const bp = plugin.betterportal;
+    const bp = credentialMount(next.services[alias], mount, true);
     const credential = issued.get(id);
     if (credential) {
       bp.controlPlaneUrl = credential.BP_CONTROL_PLANE_URL;

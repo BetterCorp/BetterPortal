@@ -1,6 +1,6 @@
 {
   "name": "@betterportal/registry",
-  "version": "11.3.0",
+  "version": "12.0.0",
   "private": true,
   "description": "BetterPortal service-contract registry",
   "type": "module",
@@ -24,8 +24,9 @@
     "orgId": "betterportal"
   },
   "dependencies": {
-    "@betterportal/framework": "11.3.0",
-    "@bsb/base": "^9.7.9",
+    "@betterportal/framework": "12.0.0",
+    "@bsb/base": "^9.9.0",
+    "@bsb/registry": "9.9.0",
     "anyvali": "^1.1.7"
   },
   "devDependencies": {
@@ -37,5 +38,5 @@
     "type": "git",
     "url": "git+https://github.com/BetterCorp/BetterPortal.git"
   },
-  "license": "(AGPL-3.0-only OR Commercial)"
+  "license": "AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial"
 }

@@ -46,7 +46,6 @@ import {
 import {
   BPService,
   BetterPortalConfigSchema,
-  BetterPortalPreviewOverridePaths,
   type BPServiceDefinition,
   type BetterPortalConfig
 } from "@betterportal/plugin-bsb";
@@ -102,7 +101,6 @@ type SafeServiceTarget =
 
 const Config = createConfigSchema(
   {
-    envOverridePaths: BetterPortalPreviewOverridePaths,
     name: "service-betterportal-theme-bootstrap1",
     description: "Bootstrap 5 and HTMX based BetterPortal theme",
     tags: ["betterportal", "theme", "bootstrap", "htmx"],

@@ -225,7 +225,7 @@ export function createBsbLogger(observable: Observable): BetterPortalLogger {
 export {
   BPService,
   BetterPortalConfigSchema,
-  BetterPortalPreviewOverridePaths,
+  BetterPortalManagerConfigSchema,
   type BetterPortalConfig,
   type BetterPortalRuntime,
   type BetterPortalSseEmitScope,

@@ -1,6 +1,6 @@
 # BetterPortal v10
 
-[![License: AGPL-3.0-or-Commercial](https://img.shields.io/badge/License-AGPL%203.0%20or%20Commercial-blue.svg)](LICENSE)
+[![License: AGPL-3.0-or-later or Commercial](https://img.shields.io/badge/License-AGPL--3.0--or--later%20or%20Commercial-blue.svg)](LICENSE)
 [![Protocol: bp-protocol/2](https://img.shields.io/badge/Protocol-bp--protocol%2F2-green.svg)](spec/README.md)
 
 A multi-tenant portal platform composed of independent services unified by a single theme. API-first, HTMX-first, schema-validated.
@@ -177,9 +177,15 @@ Keep any necessary ESLint suppression on the narrowest scope and include a `-- r
 
 ## License
 
-Dual-licensed:
+BetterPortal runtimes, tools, services, plugins, themes, integrations and generated
+code are available under [AGPL-3.0-or-later or a separate written commercial
+license](LICENSE) from [BetterCorp](https://www.bettercorp.dev/).
+The SPDX expression is `AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial`.
 
-- **[GNU AGPL-3.0-only](LICENSE)** - for open-source use. If you run a modified BetterPortal as a network service, you must offer the modified source to your users.
-- **Commercial license** - for use without AGPL obligations. Contact [BetterCorp](https://github.com/BetterCorp).
+The [MIT license](LICENSE-MIT) covers the original documentation, tutorial
+snippets and hand-written examples, including Hello View. Generated code in
+the Hello View npm package keeps the runtime license. Input schemas and
+third-party materials also retain their respective licenses.
 
-See `LICENSE` for the full AGPL text and `package.json` for SPDX identifiers.
+BetterCorp reserves all rights to its logos and brand artwork. These licenses
+grant no trademark rights.

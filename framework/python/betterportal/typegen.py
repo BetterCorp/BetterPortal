@@ -163,6 +163,7 @@ class TypeGenerator:
                 self.emit(self.root_name(contract, input_type), document["root"], document, input_type)
         digest = hashlib.sha256(json.dumps(self.documents, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         header = f"# Generated from AnyVali documents; do not edit. SHA256: {digest}\n"
+        header += "# SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial\n"
         header += "from __future__ import annotations\nfrom typing import Any, Literal, NoReturn, TypeAlias, Union\nfrom typing_extensions import NotRequired, Required, TypedDict\n\n"
         return header + "\n\n".join(value for _, value in sorted(self.emitted.items())) + "\n"
 

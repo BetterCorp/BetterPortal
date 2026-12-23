@@ -7,9 +7,12 @@ Control-plane URLs must use HTTPS. HTTP is allowed only for `localhost`, `127.0.
 ## BSB source extraction
 
 The package build and `npm pack` generate `@betterportal/plugin-bsb/bsb/config-schemas.json`
-from the public `BetterPortalConfigSchema.export("extended")` and
-`BetterPortalPreviewOverridePaths` bindings. Keep the existing named imports in
-service code. A compatible BSB extractor reads only the JSON file.
+from the public schemas using `export("portable")`. Each format 1 entry
+contains only `name` and `document`. The consumer schema marks three
+optional scalar credentials with `pveOverridable` from `@bsb/base`.
+The Config Manager selects `BetterPortalManagerConfigSchema` without any
+markers. BSB derives final paths after composition. Migrate old path lists
+and [review Vault deployment consent](../../../docs/operations/preview-environments.md#bsbvault-provisioning-and-migration).
 
 For a paired check from the repository root, install the workspace dependencies
 with `npm ci` and set `BSB_BASE_TGZ` to the local candidate `@bsb/base` tarball.
@@ -20,7 +23,7 @@ node --test plugins/nodejs/betterportal-bsb/tests/configSchemas.test.ts
 node plugins/nodejs/betterportal-bsb/tests/helloView.mjs "$BSB_BASE_TGZ"
 ```
 
-The first test compares two clean packs against the exported schema and paths.
+The first test compares two clean packs against both portable exports and all consumer pins.
 The paired check packs the framework and plugin, installs all three tarballs
 directly into a fresh hello-view copy under `.tmp-run`, and checks npm's
 recorded tarball integrity. It checks the committed `bsb.schemaPackages` pin,
@@ -29,8 +32,10 @@ metadata and BetterPortal contract in the printed directory.
 Check the nested `betterportal` defaults, sensitive/write-only field metadata
 and exact preview paths against the packed document.
 
-For a consumer, review and pin the direct dependency's stable numeric version
-and lowercase SHA-256 of the installed JSON bytes, including the final LF.
+Pin the direct dependency's exact version and the lowercase SHA-256 of the
+installed JSON bytes, including the final LF. BSB 9.9.0 accepts stable versions
+and numbered alpha, beta, rc and dev prereleases such as 11.3.0-beta.1.
+Changing the version never updates the reviewed digest automatically.
 Use `@betterportal/plugin-bsb` as `package` and `["BetterPortalConfigSchema"]`
 as `schemas`. Refresh the pin explicitly when adopting a new artifact.
 

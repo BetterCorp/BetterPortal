@@ -14,6 +14,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  registry-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check both registries in an isolated disposable container
+        run: |
+          set -euo pipefail
+          docker build --platform linux/amd64 -t registry-test:local -f services/nodejs/registry/Dockerfile .
+          id=$(docker run --network none -d \
+            -e BP_REGISTRY_TOKEN=fixture-primary-only \
+            -e BP_COMMUNITY_REGISTRY_TOKEN=fixture-community-only registry-test:local)
+          trap 'docker rm -fv "$id" >/dev/null' EXIT
+          for attempt in {1..30}; do
+            test "$(docker inspect -f '{{.State.Running}}' "$id")" = true
+            if docker exec "$id" node health.mjs 2>/dev/null; then exit 0; fi
+            sleep 2
+          done
+          echo "::error::Both registry listeners must be ready"
+          exit 1
+
   nodejs:
     runs-on: blacksmith-4vcpu-ubuntu-2404
     services:

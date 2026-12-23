@@ -1,5 +1,7 @@
 // Opt-in paired build using the same schema pin as the workspace.
 import assert from "node:assert/strict";
+import { configOverridePaths } from "@bsb/base";
+import { importSchema } from "anyvali";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync } from "node:fs";
@@ -48,7 +50,7 @@ const installed = `node_modules/${provider}`;
 const pkg = JSON.parse(read(`${installed}/package.json`));
 assert.equal(pkg.name, provider);
 assert.equal(pkg.version, project.dependencies[provider]);
-assert.match(pkg.version, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
+assert.match(pkg.version, /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}(?:-(?:alpha|beta|rc|dev)\.(?:0|[1-9]\d*))?$/);
 const file = "./bsb/config-schemas.json";
 assert.equal(pkg.exports[file], file);
 const bytes = read(`${installed}/${file}`);
@@ -63,8 +65,9 @@ execFileSync("npm", ["run", "build"], { cwd, stdio: "inherit" });
 const [plugin] = JSON.parse(read("bsb-plugin.json")).nodejs;
 const { configSchema } = JSON.parse(read(`src/.bsb/schemas/${plugin.id}.json`));
 const [schema] = JSON.parse(bytes).schemas;
-assert.deepEqual(configSchema.root.properties.betterportal, schema.document.root);
-assert.deepEqual(configSchema.extensions.bsb.envOverridePaths, schema.envOverridePaths.paths);
+assert.deepEqual(configSchema.root.properties.betterportal, importSchema(schema.document).export("extended").root);
+assert.deepEqual(configOverridePaths(configSchema), ["betterportal.controlPlaneUrl", "betterportal.previewConfigKey", "betterportal.serviceApiKey"]);
+assert.equal(configSchema.extensions?.bsb?.envOverridePaths, undefined);
 const contracts = readdirSync(join(cwd, "lib/bp-contracts")).filter(file => file.endsWith(".json"));
 assert.equal(contracts.length, 1);
 assert.ok(JSON.parse(read("lib/bp-contracts/" + contracts[0])), "Expected generated BetterPortal contract");

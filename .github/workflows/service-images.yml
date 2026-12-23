@@ -31,16 +31,49 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  candidate:
+    if: github.event_name == 'pull_request'
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+      - run: npm ci --workspaces --include-workspace-root && npm run build
+      - name: Test packed candidate images without publishing
+        working-directory: deploy/service-images
+        run: |
+          set -euo pipefail
+          node --test catalog.test.mjs
+          bash test-handoff.sh
+          if ! command -v pg_config >/dev/null || [[ ! -x "$(pg_config --bindir)/initdb" ]]; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends postgresql-16 postgresql-client-16
+          fi
+          export SOURCE="$GITHUB_SHA" VERSION SERVICE
+          VERSION=$(node -p "require('../../package.json').version")
+          services=$(node --input-type=module -e 'import {targets} from "./catalog.mjs"; console.log(targets(process.env.VERSION).join(" "))')
+          for SERVICE in $services; do
+            echo "Testing $SERVICE"
+            dir="$RUNNER_TEMP/$SERVICE"
+            node prepare-pr.mjs "$dir"
+            docker build --platform linux/amd64 --build-arg SOURCE --build-arg VERSION -t candidate:local "$dir"
+            bash smoke.sh "$(docker image inspect candidate:local --format '{{.Id}}')"
+          done
+
   plan:
     if: >-
       github.repository == 'BetterCorp/BetterPortal' &&
-      (github.event_name == 'pull_request' ||
        (github.ref == 'refs/heads/master' &&
         (github.event_name == 'workflow_dispatch' ||
          (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
           github.event.workflow_run.head_repository.full_name == github.repository &&
           startsWith(github.event.workflow_run.head_branch, 'v') &&
-          github.event.workflow_run.head_branch != 'v11.0.25' && github.event.workflow_run.head_branch != 'v11.1.0'))))
+          github.event.workflow_run.head_branch != 'v11.0.25' && github.event.workflow_run.head_branch != 'v11.1.0')))
     runs-on: ubuntu-latest
     outputs:
       source: ${{ steps.plan.outputs.source }}
@@ -57,8 +90,7 @@ jobs:
         working-directory: deploy/service-images
         env:
           GH_TOKEN: ${{ github.token }}
-          # Use the signed release that includes the manager in non-publishing PR rehearsals.
-          VERSION: ${{ github.event_name == 'pull_request' && '11.1.0' || inputs.version || '11.0.25' }}
+          VERSION: ${{ inputs.version || '11.0.25' }}
           TRIGGER_SHA: ${{ github.event.workflow_run.head_sha }}
           TRIGGER_TAG: ${{ github.event.workflow_run.head_branch }}
           PUBLISH: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'workflow_run' && vars.FORGEJO_SIGNED_IMAGES == 'true') }}

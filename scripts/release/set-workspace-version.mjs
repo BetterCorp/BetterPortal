@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const version = process.argv[2];
 const checkOnly = process.argv.includes("--check");
@@ -9,7 +9,8 @@ if (!version || !/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(version)) {
 }
 
 // PyPI uses PEP 440 spelling for the prereleases supported by this repository.
-const pythonMatch = /^(\d+\.\d+\.\d+)(?:-(alpha|beta|rc|dev)\.(\d+))?$/.exec(version);
+// Match BSB's exact schema package versions, including numbered prereleases.
+const pythonMatch = /^((?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2})(?:-(alpha|beta|rc|dev)\.(0|[1-9]\d*))?$/.exec(version);
 if (!pythonMatch) {
   console.error("Python releases support X.Y.Z or X.Y.Z-{alpha,beta,rc,dev}.N; build metadata is not publishable on PyPI");
   process.exit(1);
@@ -35,13 +36,19 @@ const workspacePackages = workspacePaths.map((workspacePath) => ({
   pkg: readJson(`${workspacePath}/package.json`)
 }));
 const workspaceNames = new Set(workspacePackages.map((entry) => entry.pkg.name));
+const composeFile = "docker-compose.coolify.yaml";
+const compose = existsSync(composeFile) ? readFileSync(composeFile, "utf8") : "";
+// The BSB watcher accepts numeric selectors only. Package prereleases must
+// leave the last stable deployment pins intact.
+const updatedCompose = pythonMatch[2] ? compose : compose.replace(/^[ \t]*BSB_PLUGINS:.*$/gm, line =>
+  line.replace(/(@betterportal\/[\w-]+)@[^,\s"']+/g, (selector, name) =>
+    workspaceNames.has(name) ? name + "@" + version : selector));
 
 // Keep internal schema pins aligned with the direct dependency. A changed
 // schema digest still requires explicit review.
 for (const { file, pkg } of workspacePackages) {
   for (const pin of pkg.bsb?.schemaPackages ?? []) {
     if (!workspaceNames.has(pin.package)) continue;
-    if (pythonMatch[2]) throw new Error("BSB 9.7.9 requires stable schema package versions");
     if (checkOnly && pin.version !== version) throw new Error(`${file}: schema pin for ${pin.package} must be ${version}`);
     pin.version = version;
   }
@@ -49,6 +56,7 @@ for (const { file, pkg } of workspacePackages) {
 
 if (checkOnly) {
   const mismatches = [];
+  if (updatedCompose !== compose) mismatches.push(`${composeFile}: BetterPortal plugin versions must be ${version}`);
   if (updatedPythonProject !== pythonProject) mismatches.push(`${pythonFile}: version must be ${pythonVersion}`);
   for (const { file, pkg } of [{ file: "package.json", pkg: root }, ...workspacePackages]) {
     if (pkg.version !== version) mismatches.push(`${file}: version is ${pkg.version ?? "missing"}`);
@@ -76,6 +84,7 @@ const updateDeps = (deps) => {
 };
 
 writeFileSync(pythonFile, updatedPythonProject, "utf8");
+if (updatedCompose !== compose) writeFileSync(composeFile, updatedCompose, "utf8");
 
 root.version = version;
 updateDeps(root.dependencies);

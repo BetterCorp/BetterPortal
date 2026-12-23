@@ -52,7 +52,7 @@ docker create "${db_mount[@]}" --name "$app" --network "$network" --log-driver l
   --tmpfs /data:rw,noexec,nosuid,uid=1000,gid=1000,mode=0700 "$image" >/dev/null
 docker cp "$work/sec-config.yaml" "$app:/home/bsb/sec-config.yaml"
 docker start "$app" >/dev/null
-docker exec -i "$app" node --experimental-import-meta-resolve --input-type=module - "$identity" "$VERSION" <<'JS'
+docker exec -i "$app" node --experimental-import-meta-resolve --input-type=module - "$identity" "$VERSION" "${GITHUB_EVENT_NAME:-}" <<'JS'
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -60,9 +60,26 @@ import { pathToFileURL } from 'node:url';
 const {name, pkg, id, plugin} = JSON.parse(process.argv[2]);
 const version = process.argv[3];
 const expected = JSON.parse(readFileSync('package.json')).dependencies;
+if (process.argv[4] === 'pull_request') {
+  for (const dep of Object.keys(expected).filter(key => key.startsWith('@betterportal/'))) {
+    assert.equal(expected[dep], 'file:betterportal-' + dep.split('/')[1] + '-' + version + '.tgz');
+    expected[dep] = version;
+  }
+}
 assert.equal(expected[pkg], version);
 for (const [dep, wanted] of Object.entries(expected)) {
-  assert.equal(JSON.parse(readFileSync('node_modules/' + dep + '/package.json')).version, wanted, dep);
+  const root = 'node_modules/' + dep;
+  assert.equal(JSON.parse(readFileSync(root + '/package.json')).version, wanted, dep);
+  if (dep.startsWith('@bsb/')) {
+    const {nodejs} = JSON.parse(readFileSync(root + '/bsb-plugin.json'));
+    assert(Array.isArray(nodejs) && nodejs.length, dep + ' plugin list');
+    for (const {id} of nodejs) {
+      for (const suffix of ['.json', '.plugin.json']) {
+        const file = root + '/lib/schemas/' + id + suffix;
+        assert.equal(JSON.parse(readFileSync(file)).version, expected['@bsb/base'], file);
+      }
+    }
+  }
 }
 // npm may install the framework and adapter under the service instead of hoisting them.
 const service = pathToFileURL('node_modules/' + pkg + '/package.json').href;
@@ -98,7 +115,7 @@ assert.equal(manifest.version, version);
 console.log(id, version, 'healthy');
 JS
 # Read only the entrypoint marker. Never print service logs.
-expected_bsb=$(node -p "require('./package.json').dependencies['@bsb/base']")
+expected_bsb=$(docker exec "$app" node -p "require('./package.json').dependencies['@bsb/base']")
 marker=$(docker logs "$app" 2>&1 | grep '^BSB runtime version: ')
 test "$marker" = "BSB runtime version: $expected_bsb"
 if [[ "$SERVICE" == config-manager ]]; then
