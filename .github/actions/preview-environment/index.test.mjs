@@ -217,5 +217,12 @@ test("BSB nested config mounts only select the credential destination", () => {
   });
   input[serviceId].overrides = output[serviceId];
   assert.deepEqual(bsbOverrides(input, [], undefined, "https://config.example"), output);
-  for (const invalid of [[], "group.portal", ["group.portal"], ["group", "port"]]) assert.throws(() => make(invalid));
+  const deep = make(Array(59).fill("group"));
+  const saved = bsbOverrides(deep, [credential], previewKey, "https://config.example");
+  deep[serviceId].overrides = saved[serviceId];
+  const reloaded = parseBsbProvisioning(JSON.stringify(deep), services);
+  assert.deepEqual(bsbOverrides(reloaded, [], undefined, "https://config.example"), saved);
+  for (const invalid of [[], "group.portal", ["group.portal"], ["group", "port"], ["prototype"], Array(60).fill("group")]) {
+    assert.throws(() => make(invalid));
+  }
 });

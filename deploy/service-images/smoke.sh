@@ -115,7 +115,7 @@ assert.equal(manifest.version, version);
 console.log(id, version, 'healthy');
 JS
 # Read only the entrypoint marker. Never print service logs.
-expected_bsb=$(node -p "require('./package.json').dependencies['@bsb/base']")
+expected_bsb=$(docker exec "$app" node -p "require('./package.json').dependencies['@bsb/base']")
 marker=$(docker logs "$app" 2>&1 | grep '^BSB runtime version: ')
 test "$marker" = "BSB runtime version: $expected_bsb"
 if [[ "$SERVICE" == config-manager ]]; then

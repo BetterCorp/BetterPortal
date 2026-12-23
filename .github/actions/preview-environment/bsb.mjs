@@ -16,8 +16,9 @@ function safe(value, depth = 0) {
 // Only choose where to write the three credentials. Vault decides whether the
 // composed plugin schema and the published deployment authorize those fields.
 function credentialMount(plugin, mount = ["betterportal"], create = false) {
-  if (!Array.isArray(mount) || !mount.length || mount.length > 60 ||
-      mount.some(key => typeof key !== "string" || !/^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(key) || Object.hasOwn(Object.prototype, key)) ||
+  // The service ID, overrides, services, alias and credential leaf use five levels.
+  if (!Array.isArray(mount) || !mount.length || mount.length > 59 ||
+      mount.some(key => typeof key !== "string" || !/^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(key) || key === "prototype" || Object.hasOwn(Object.prototype, key)) ||
       mount.join(".").length + ".previewConfigKey".length > 512) {
     throw new Error("Expected a BSB mount array of config property names");
   }

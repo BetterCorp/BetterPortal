@@ -51,3 +51,9 @@ export function copyDocs(source, dir) {
     writeFileSync(join(dir, path), git(source, path));
   }
 }
+
+// These immutable packages still declare preview paths in PluginConfig.
+// Keep their last compatible parent, package pins and seed lock together.
+export function recipeDirectory(version) {
+  return ['11.0.25', '11.1.0'].includes(version) ? 'backfill' : '.';
+}

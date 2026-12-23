@@ -39,9 +39,7 @@ services:
       retries: 10
 
   registry:
-    build:
-      context: .
-      dockerfile: services/nodejs/registry/Dockerfile
+    image: code.bettercorp.dev/bettercorp/${BP_REGISTRY_PACKAGE:?Set the private registry package name}@sha256:${BP_REGISTRY_SHA256:?Set the verified registry image digest in hex}
     restart: unless-stopped
     environment:
       BP_REGISTRY_TOKEN: ${BP_REGISTRY_TOKEN:?Set BP_REGISTRY_TOKEN for BetterPortal contract publishing}

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { copyDocs, git, image, targets, validateWorkspace } from './catalog.mjs';
+import { copyDocs, git, image, recipeDirectory, targets, validateWorkspace } from './catalog.mjs';
 
 const { SOURCE: source, VERSION: version, SERVICE: name } = process.env;
 const dir = process.argv[2];
@@ -10,11 +10,12 @@ const target = image(name);
 assert(targets(version).includes(name), 'Already published manager');
 validateWorkspace(target, version, JSON.parse(git(source, target.workspace + '/package.json')));
 mkdirSync(dir, {recursive:false});
-const pkg = JSON.parse(readFileSync('package.json'));
+const recipe = recipeDirectory(version);
+const pkg = JSON.parse(readFileSync(join(recipe, 'package.json')));
 pkg.dependencies[target.pkg] = version;
 writeFileSync(join(dir, 'package.json'), JSON.stringify(pkg, null, 2));
-copyFileSync('seed-lock.json', join(dir, 'package-lock.json'));
-copyFileSync('Dockerfile', join(dir, 'Dockerfile'));
+copyFileSync(join(recipe, 'seed-lock.json'), join(dir, 'package-lock.json'));
+copyFileSync(join(recipe, 'Dockerfile'), join(dir, 'Dockerfile'));
 mkdirSync(join(dir, 'docs'));
 if (name === 'docs-site') copyDocs(source, dir);
 // Resolve in an empty context, then install exclusively with npm ci in the image.
