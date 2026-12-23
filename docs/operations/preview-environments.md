@@ -185,7 +185,7 @@ jobs:
 
       - name: Create or refresh BetterPortal preview
         id: betterportal
-        uses: BetterCorp/BetterPortal/.github/actions/preview-environment@cd2b9edc63d6a44d18c48e36fb030d3131451431
+        uses: BetterCorp/BetterPortal/.github/actions/preview-environment@f8582f524501a26da4469a3bf722e9be5ec7eda8
         with:
           control-plane-url: ${{ vars.BP_CONTROL_PLANE_URL }}
           group-id: ${{ vars.BP_PREVIEW_GROUP_ID }}
@@ -219,7 +219,7 @@ jobs:
 
       - name: Delete BetterPortal preview
         if: always()
-        uses: BetterCorp/BetterPortal/.github/actions/preview-environment@cd2b9edc63d6a44d18c48e36fb030d3131451431
+        uses: BetterCorp/BetterPortal/.github/actions/preview-environment@f8582f524501a26da4469a3bf722e9be5ec7eda8
         with:
           operation: delete
           control-plane-url: ${{ vars.BP_CONTROL_PLANE_URL }}
@@ -323,7 +323,7 @@ The following GCP steps show the complete handoff for one service, after deployi
 
 - name: Provision BetterPortal configuration
   id: betterportal
-  uses: BetterCorp/BetterPortal/.github/actions/preview-environment@cd2b9edc63d6a44d18c48e36fb030d3131451431
+  uses: BetterCorp/BetterPortal/.github/actions/preview-environment@f8582f524501a26da4469a3bf722e9be5ec7eda8
   with:
     control-plane-url: ${{ vars.BP_CONTROL_PLANE_URL }}
     group-id: ${{ vars.BP_PREVIEW_GROUP_ID }}
