@@ -244,8 +244,16 @@ class Webhooks:
         try: return await asyncio.wait_for(self._transport(target["url"], headers, body), 10)
         except Exception: return 0
 
-    async def aclose(self):
+    def stop(self) -> None:
+        if self._closed: return
         self._closed = True
-        if self._worker:
+        if self._worker and not self._worker.done():
             self._worker.cancel()
-            await asyncio.gather(self._worker, return_exceptions=True)
+            warning = asyncio.get_running_loop().call_later(
+                30, logging.getLogger(__name__).warning,
+                "Webhook shutdown still pending after 30 seconds; check queue storage and file locks")
+            self._worker.add_done_callback(lambda _: warning.cancel())
+
+    async def aclose(self):
+        self.stop()
+        if self._worker: await asyncio.gather(self._worker, return_exceptions=True)

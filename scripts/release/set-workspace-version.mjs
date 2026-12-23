@@ -38,7 +38,9 @@ const workspacePackages = workspacePaths.map((workspacePath) => ({
 const workspaceNames = new Set(workspacePackages.map((entry) => entry.pkg.name));
 const composeFile = "docker-compose.coolify.yaml";
 const compose = existsSync(composeFile) ? readFileSync(composeFile, "utf8") : "";
-const updatedCompose = compose.replace(/^[ \t]*BSB_PLUGINS:.*$/gm, line =>
+// The BSB watcher accepts numeric selectors only. Package prereleases must
+// leave the last stable deployment pins intact.
+const updatedCompose = pythonMatch[2] ? compose : compose.replace(/^[ \t]*BSB_PLUGINS:.*$/gm, line =>
   line.replace(/(@betterportal\/[\w-]+)@[^,\s"']+/g, (selector, name) =>
     workspaceNames.has(name) ? name + "@" + version : selector));
 

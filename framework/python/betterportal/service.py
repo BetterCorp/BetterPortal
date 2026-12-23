@@ -410,15 +410,20 @@ class Service:
     async def aclose(self) -> None:
         self._closed = True
         self._stopping.set()
-        if self._webhooks is not None: await self._webhooks.aclose()
-        if self._clients is not None: await self._clients.aclose()
-        writers = tuple(self._writers - {asyncio.current_task()})
-        for task in writers: task.cancel()
-        await asyncio.gather(*writers, return_exceptions=True)
-        async with self._updates:
-            if self._state is not None: await self._state.close()
-            await asyncio.gather(*tuple(self._cleanup))
-            await self._config_api.aclose()
+        webhooks = self._webhooks
+        if webhooks is not None: webhooks.stop()
+        try:
+            if self._clients is not None: await self._clients.aclose()
+            writers = tuple(self._writers - {asyncio.current_task()})
+            for task in writers: task.cancel()
+            await asyncio.gather(*writers, return_exceptions=True)
+            async with self._updates:
+                if self._state is not None: await self._state.close()
+                await asyncio.gather(*tuple(self._cleanup))
+                await self._config_api.aclose()
+        finally:
+            # Only the queue file mutation can outlive worker cancellation.
+            if webhooks is not None: await webhooks.aclose()
 
     async def initialize(self) -> None:
         if self._closed: raise RuntimeError("Service is closed")

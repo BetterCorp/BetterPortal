@@ -191,7 +191,7 @@ async def buffered_permissions():
         assert [frame["data"] for frame in frames[:-1]] == [*expected["items"], expected["summary"]]
 
 
-async def cancelled_queue_write():
+async def cancelled_queue_write(source):
     import threading
     from unittest.mock import patch
     from betterportal import webhook_queue
@@ -205,24 +205,31 @@ async def cancelled_queue_write():
         return original(*args)
 
     with tempfile.TemporaryDirectory() as directory, patch.object(webhook_queue, "_change", blocked):
-        queue = webhook_queue.DeliveryQueue(Path(directory), None)
+        service = Service(build_registry(source), source["declaration"], ScopedConfig(source["snapshot"]))
+        clients = service.clients
+        publisher = service._webhooks = Webhooks(service, None, {}, 10, directory=Path(directory))
+        queue = publisher.queue
         scope = {"tenantId": TENANT, "appId": APP, "serviceId": TARGET, "eventId": "changed"}
-        write = asyncio.create_task(queue.enqueue({"id": TARGET}, scope, {}, "example"))
+        write = publisher._worker = asyncio.create_task(queue.enqueue({"id": TARGET}, scope, {}, "example"))
+        closing = None
         try:
             await asyncio.wait_for(started.wait(), 2)
+            closing = asyncio.create_task(service.aclose())
+            await asyncio.wait_for(service._state.retired.wait(), 2)
+            assert clients._closed and not closing.done()
             for _ in range(2):
                 write.cancel()
                 await asyncio.sleep(0)
                 assert not write.done(), "Shutdown returned before the queue write finished"
         finally:
             release.set()
-            await asyncio.gather(write, return_exceptions=True)
+            if closing is not None: await closing
+            else: await service.aclose()
         assert write.cancelled()
         assert (await queue.status(TARGET))["pending"] == 1
 
 
 async def main():
-    await cancelled_queue_write()
     projected_defaults()
     await buffered_permissions()
     source = fixture()
@@ -239,6 +246,7 @@ async def main():
     user = {**admin, "id": BINDING, "url": "https://receiver.test/user", "ownerId": "recipient"}
     disabled = {**user, "id": APP, "enabled": False, "disabledReason": "app-disabled"}
     source["snapshot"]["webhookTargets"] = [admin, user, disabled]
+    await cancelled_queue_write(source)
     with tempfile.TemporaryDirectory() as directory:
         async with Service(build_registry(source), source["declaration"], ScopedConfig(source["snapshot"]),
                            config_api=ConfigApi(issuer=ISSUER, jwks_uri="https://auth.test/jwks")) as service:

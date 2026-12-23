@@ -1050,6 +1050,12 @@ After enqueue starts, `WebhookError` and `WebhookCancelled` expose
 the remaining recipients before reporting the failure count. Retry with the
 same key so recipients already queued for that event are deduplicated.
 
+Shutdown cancels the delivery worker and closes independent clients while
+any in-flight queue write finishes. A blocked file lock or stalled storage
+can keep shutdown pending indefinitely. After 30 seconds the worker logs
+a warning. Check storage and lock holders before reusing the queue directory.
+The service waits for the write to finish before reporting shutdown complete.
+
 ```python
 import anyvali as av
 from betterportal import export, permission

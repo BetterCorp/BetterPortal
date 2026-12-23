@@ -51,6 +51,14 @@ test("release check rejects stale workspace versions and internal dependency pin
   root.dependencies["@betterportal/peer"] = "0.9.0";
   writeFileSync(rootFile, JSON.stringify(root));
   assert.equal(check().status, 1);
+  for (const suffix of ["alpha.1", "beta.1", "rc.1", "dev.1"]) {
+    const version = "1.1.0-" + suffix;
+    for (const args of [[], ["--check"]]) {
+      assert.equal(spawnSync(process.execPath, [script.pathname, version, ...args], { cwd: directory }).status, 0);
+      assert.equal(readFileSync(compose, "utf8"), selectors.replace("peer@0.9.0", "peer@1.0.0"));
+    }
+    assert.equal(JSON.parse(readFileSync(peerFile, "utf8")).version, version);
+  }
 });
 
 test("internal BSB pins follow exact workspace versions without changing the reviewed digest", t => {

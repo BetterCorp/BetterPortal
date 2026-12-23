@@ -112,22 +112,17 @@ BSB_SHOW_PACKAGES=${BSB_SHOW_PACKAGES:-false}
 
 `BP_VAULT_URL` is optional and defaults to the BetterPortal EU core vault URL. Each service must have its own vault API credentials in Coolify; do not reuse one key across containers unless that is an intentional vault policy decision.
 
-The `bsb-plugin-watcher` service is the only container that sets `BSB_PLUGINS` and `BSB_PLUGIN_UPDATE`. It mounts `bp-plugins` read/write, runs with `BSB_PLUGIN_WATCHER=true`, and syncs these packages into `/mnt/plugins`:
+The `bsb-plugin-watcher` service runs with `BSB_PLUGIN_WATCHER=true` and
+writes plugins to the shared `bp-plugins` volume at `/mnt/plugins`. See
+[the Compose file](../../docker-compose.coolify.yaml) for the exact plugin
+list and versions. Stable releases update the BetterPortal pins. Prerelease
+builds leave them unchanged because the watcher requires numeric selectors.
+Use explicit `major.minor` or `major.minor.patch` versions.
 
-```text
-@betterportal/config-manager@10.7
-@betterportal/theme-bootstrap1@10.7
-@betterportal/theme-embedded@10.7
-@betterportal/auth-default@10.7
-@betterportal/auth-authress-io@10.7
-@betterportal/auth-workos@10.7
-@betterportal/hello-view@10.7
-@bsb/config-vault@9.9.0
-@bsb/observable-opentelemetry@9.9.0
-@bsb/observable-axiom@9.9.0
-```
-
-The plugin selectors are hardcoded in compose because releases update this file alongside package publishing. Do not use bare/latest selectors in Coolify; the BSB watcher expects explicit `major.minor` or `major.minor.patch` selectors. `BSB_PLUGIN_UPDATE` is defined only on the watcher and defaults to `true` there. Runtime service containers must not set `BSB_PLUGIN_UPDATE`. The watcher intentionally has no compose healthcheck; runtime services depend only on `service_started` for the watcher because package installation is owned by BSB itself. `BSB_PLUGIN_WATCH_INTERVAL_SECONDS` defaults to `3600`. `BSB_SHOW_PACKAGES` defaults to `false`; set it to `true` only when debugging package resolution/startup in Coolify logs.
+Only the watcher sets `BSB_PLUGINS` and `BSB_PLUGIN_UPDATE`. Updates default
+to `false`. The watcher interval defaults to 3600 seconds. Service containers
+mount the plugins read-only and depend on the watcher starting. They still
+need their own readiness checks.
 
 Required per-service secret envs:
 
