@@ -19,7 +19,7 @@ services:
       BSB_PLUGIN_UPDATE: ${BSB_PLUGIN_UPDATE:-false}
       BSB_PLUGIN_WATCH_INTERVAL_SECONDS: ${BSB_PLUGIN_WATCH_INTERVAL_SECONDS:-3600}
       BSB_SHOW_PACKAGES: ${BSB_SHOW_PACKAGES:-false}
-      BSB_PLUGINS: "@bsb/config-vault@9.10.0,@betterportal/config-manager@12.0.0,@betterportal/theme-bootstrap1@12.0.0,@betterportal/theme-embedded@12.0.0,@betterportal/auth-default@12.0.0,@betterportal/auth-authress-io@12.0.0,@betterportal/auth-workos@12.0.0,@betterportal/hello-view@12.0.0,@bsb/observable-opentelemetry@9.10.0,@bsb/observable-axiom@9.10.0"
+      BSB_PLUGINS: "@bsb/config-vault@9.10.0,@betterportal/config-manager@12.1.0,@betterportal/theme-bootstrap1@12.1.0,@betterportal/theme-embedded@12.1.0,@betterportal/auth-default@12.1.0,@betterportal/auth-authress-io@12.1.0,@betterportal/auth-workos@12.1.0,@betterportal/hello-view@12.1.0,@bsb/observable-opentelemetry@9.10.0,@bsb/observable-axiom@9.10.0"
     volumes:
       - bp-plugins:/mnt/plugins
 
