@@ -52,6 +52,19 @@ test("a registry error or divergent readback never permits overwriting a version
   }
 });
 
+test("the built Hello View schema permits provisioning only at the registered version and fingerprint", async () => {
+  const provision = { "org.betterportal.hello-view": {} };
+  const path = "../../services/nodejs/examples/hello-view/lib/schemas/service-betterportal-hello-view.json";
+  const built = JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
+  const verify = entry => requireRegistered(provision, async url => {
+    assert.equal(url, "https://io.bsbcode.dev/plugins/betterportal/service-betterportal-hello-view/" + built.version + "/schema?language=nodejs");
+    return Response.json(entry);
+  });
+  await verify(built);
+  await assert.rejects(verify({ ...built, version: "0.0.0" }), /Matching BSB registration/);
+  await assert.rejects(verify({ ...built, configSchema: {} }), /Matching BSB registration/);
+});
+
 test("a signed release must match npm gitHead, integrity and the packed schema", async t => {
   const cwd = mkdtempSync(join(tmpdir(), "bp-receipt-"));
   t.after(() => rmSync(cwd, { force: true, recursive: true }));

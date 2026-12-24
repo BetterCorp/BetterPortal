@@ -53,18 +53,15 @@ npm run bp-codegen
 
 ## Release publishing
 
-Tag releases publish npm packages and BSB registry schemas. The separate BetterPortal contract publish job is intentionally disabled until its registry setup is enabled. Set and commit the workspace version before tagging:
+Stable tags publish packages and trigger a separate BSB catalog sync. BetterPortal contract publication remains disabled. Prepare the version in a signed pull request.
 
 ```bash
 node scripts/release/set-workspace-version.mjs 11.0.0
 npm install --package-lock-only --ignore-scripts
 git commit -S -am "chore(release): prepare v11.0.0"
-git tag -s v11.0.0 -m "BetterPortal v11.0.0"
 ```
 
-Verify the commit/tag signatures with the configured signing identity before pushing. Push the release commit to master, then push the signed tag to start publication.
-
-The tag and committed workspace versions must match; release CI checks this before build/publish. Master builds and tests only, and pushing a commit without the tag does not publish.
+Verify the commit signature before pushing the branch. After the protected merge, the successful master build publishes a numbered beta to npm under `next`. Verify the merged tree and CI, then sign the exact tested master commit with the corresponding stable tag. For example, use `git tag -s v11.0.0 <tested-commit> -m "BetterPortal v11.0.0"` for workspace version `11.0.0`. Verify the tag signature before pushing the tag.
 
 Workspaces marked `"private": true` are built and remain eligible for BSB schema and BetterPortal contract publication, but are excluded from the npm publish matrix. Bootstrap2 is intentionally private and is not published to npm.
 
@@ -78,7 +75,7 @@ Each publishable BetterPortal plugin package must set:
 }
 ```
 
-The BSB registry uses that `orgId` as the namespace, so BetterPortal plugins publish under `betterportal/<plugin-id>`. This intentionally matches the npm package scope `@betterportal/...`. The GitHub release workflow publishes core packages first, then publishes each plugin package in a matrix and runs `npm run publish:client` for plugin workspaces after their npm publish step.
+The BSB registry uses that `orgId` as the namespace, so BetterPortal plugins publish under `betterportal/<plugin-id>`. This intentionally matches the npm package scope `@betterportal/...`. The stable Release workflow publishes core packages before the plugin matrix. The independent [catalog sync](#release-channels-and-registry-recovery) uses the BSB client to publish missing plugin schemas after verifying their release fingerprints.
 
 The separate BetterPortal registry is hosted at `https://io.betterportal.org`. Workspaces containing `betterportal.json` publish their canonical service contract with `bp publish --token-file FILE`; the release workflow supplies its registry secret through a temporary protected file. Its `betterportal/<name>` coordinate does not replace either the npm package name or runtime reverse-domain plugin ID.
 
