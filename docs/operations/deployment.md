@@ -4,6 +4,19 @@ BetterPortal deploys as multiple independently running services.
 
 At minimum, a deployment needs a shell service and at least one business service. Admin and auth services can be added as needed.
 
+## Release channels and registry recovery
+
+Pull requests build and test without publishing. A successful master Build starts a numbered npm beta on the `next` dist-tag. It does not update the catalog, publish stable images or deploy services. Stable releases use a signed annotated `vX.Y.Z` tag at the tested master commit. Both npm and PyPI verify the tag. Forgejo publishes the tested images after the stable Release succeeds.
+
+**BSB catalog sync** runs independently. The stable build validates schemas first and retains their fingerprints for 90 days. The sync checks those fingerprints and each public plugin's npm version, source commit, tarball integrity and packaged schema. The two npm-private plugin workspaces contribute their existing public schemas only.
+
+1. For a failed sync, inspect the individual plugin results. Leave new preview grants disabled for unverified versions. Keep the original release run and its artifacts.
+2. Once the publisher accepts the full license metadata, run **BSB catalog sync** from master with the original successful **Release** run ID. Automatic writes require the repository variable `BSB_REGISTRY_SYNC_ENABLED=true`. While paused, automatic sync reports a failure. Manual dispatch authorizes just that release.
+3. The sync checks existing versions before writing and compares each readback. A different schema, package or license requires investigation. If a newer version is already current, the catalog detail API cannot verify historical package metadata. Stop for review in that case. Do not retry npm, PyPI or image publication to repair catalog state.
+4. For first-party BSB preview provisioning, the action checks the registered plugin version and schema against the pinned action before requesting credentials. Import the verified schema and review each plugin's allowed paths in Vault before enabling overrides. A catalog entry alone does not grant access. When changing a first-party schema, review its generated fingerprint in `.github/actions/preview-environment/catalog.mjs` alongside the source.
+
+Existing profiles without new overrides can use the installed service and resolved Vault configuration without a catalog lookup. Before deploying, confirm each target uses this path and has a verified rollback image. Preserve persistent data and settings. Pull the verified Config Manager digest first. Require every replica to be healthy and existing peers to sync before changing one peer at a time. Stop on any regression and restore the affected service's previous digest. Keep prior peer digests available for reverse-order recovery before reverting the manager. Never rebuild a release on the deployment host.
+
 ## Deployment units
 
 | Unit | Example |

@@ -67,6 +67,7 @@ jobs:
     timeout-minutes: 35
     permissions:
       actions: read
+      contents: read
     steps:
       - name: Require successful master CI for this exact commit
         env:
@@ -74,6 +75,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_SHA: ${{ github.sha }}
         run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          tag=$(gh api "repos/$GH_REPO/git/ref/tags/$GITHUB_REF_NAME" --jq .object.sha)
+          gh api "repos/$GH_REPO/git/tags/$tag" |
+            jq -e --arg sha "$RELEASE_SHA" --arg name "$GITHUB_REF_NAME" \
+              '.tag == $name and .verification.verified and .object.type == "commit" and .object.sha == $sha'
+          test "$(gh api "repos/$GH_REPO/branches/master" --jq .commit.sha)" = "$RELEASE_SHA"
           for _ in $(seq 1 30); do
             status=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$RELEASE_SHA&event=push&per_page=100" --jq '[.workflow_runs[] | select(.head_branch == "master")] | sort_by(.run_number) | last | if . == null then "missing" elif .status != "completed" then "pending" else .conclusion end')
             if [ "$status" = success ]; then exit 0; fi

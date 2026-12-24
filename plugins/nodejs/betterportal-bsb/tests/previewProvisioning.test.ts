@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { configOverridePaths } from "@bsb/base";
 import * as av from "anyvali";
 import { Plugin as Vault } from "@bsb/config-vault";
@@ -58,13 +58,30 @@ test("fresh preview action → authorized Vault → manifest acceptance and decr
   assert.deepEqual(config.betterportal.trustedProxyIps, ["10.0.0.1"]);
   config.betterportal = BetterPortalConfigSchema.parse(config.betterportal);
 
+  await verifySync(t, config, true);
+});
+
+test("an existing Vault profile syncs without registry access or preview grants", async t => {
+  const vault = Object.create(Vault.prototype) as any;
+  vault.config = {};
+  const profile = published(false);
+  Object.assign(profile.config["pr-123"].services.orders.config.betterportal, {
+    controlPlaneUrl: "https://config.example", serviceApiKey: "profile-key"
+  });
+  vault.applyResolved(profile, obs);
+  const config = vault.appConfig["pr-123"].services.orders.config;
+  config.betterportal = BetterPortalConfigSchema.parse(config.betterportal);
+  await verifySync(t, config, false);
+});
+
+async function verifySync(t: TestContext, config: Record<string, unknown>, preview: boolean) {
   const tenantId = uuidv7(), appId = uuidv7();
   const service = Object.create(BPService.prototype) as any;
   Object.assign(service, {
     config: { ...config, betterportal: BetterPortalConfigSchema.parse({}) }, bootstrapState: { read: () => ({}) }, requireBetterPortalConfigSource: true,
     manifestSync: { state: "pending" },
-    manifest: { pluginId: id, version: "11.0.8", views: [], configSchemas: [{ id: "tenant", title: "Tenant", description: "Preview", scope: "tenant",
-      jsonSchema: { token: "string" }, fields: [{ key: "token", title: "Token", description: "Preview token", scope: "tenant", visibility: "secret", ownership: "bp", sourceOfTruth: "bp", required: true }] }] },
+    manifest: { pluginId: id, version: "12.0.0", views: [], configSchemas: preview ? [{ id: "tenant", title: "Tenant", description: "Preview", scope: "tenant",
+      jsonSchema: { token: "string" }, fields: [{ key: "token", title: "Token", description: "Preview token", scope: "tenant", visibility: "secret", ownership: "bp", sourceOfTruth: "bp", required: true }] }] : [] },
     scopedConfigCache: { write() {} }, seoProbeCache: new Map(), server: { listening: false }, configStore: new InMemoryServiceConfigStore(),
     updateS2SIdentityState() {}, logScopedConfigDebug() {}
   });
@@ -79,14 +96,14 @@ test("fresh preview action → authorized Vault → manifest acceptance and decr
   const requests: string[] = [];
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
     requests.push(url);
-    assert.equal(new Headers(init.headers).get("authorization"), "Bearer preview-key");
+    assert.equal(new Headers(init.headers).get("authorization"), preview ? "Bearer preview-key" : "Bearer profile-key");
     if (init.method === "POST") {
       const submission = JSON.parse(init.body as string);
-      assert.equal(submission.manifestVersion, "11.0.8");
-      assert.equal(submission.configSchemas[0].id, "tenant");
+      assert.equal(submission.manifestVersion, "12.0.0");
+      if (preview) assert.equal(submission.configSchemas[0].id, "tenant");
       return Response.json({ serviceIdentity: { id }, managementOrigins: [], tenants: [{ id: tenantId, slug: "preview", title: "Preview", services: [] }],
         apps: [{ id: appId, tenantId, slug: "preview", title: "Preview", hostnames: ["app.example"] }],
-        previewConfig: { revision: "1", tenant: { token: encryptPreviewConfigValue(key, "tenant", ["token"], "decrypted-secret") }, app: {} } });
+        previewConfig: preview ? { revision: "1", tenant: { token: encryptPreviewConfigValue(key, "tenant", ["token"], "decrypted-secret") }, app: {} } : undefined });
     }
     return new Response(new ReadableStream({ start(controller) {
       init.signal?.addEventListener("abort", () => controller.error(new DOMException("Disposed", "AbortError")), { once: true });
@@ -96,9 +113,9 @@ test("fresh preview action → authorized Vault → manifest acceptance and decr
   assert.equal(connected, true, JSON.stringify(service.manifestSync));
   assert.deepEqual(requests, ["https://config.example/.well-known/bp/sync/poll", "https://config.example/.well-known/bp/sync"]);
   assert.equal(service.manifestSync.state, "synced");
-  assert.equal(service.effectiveServiceConfig(tenantId).token, "decrypted-secret");
+  if (preview) assert.equal(service.effectiveServiceConfig(tenantId).token, "decrypted-secret");
   const health = await service.renderHealth(true).json();
   assert.equal(health.setupMode, false);
   assert.equal(health.config.synced, true);
   assert.equal(health.sync.state, "synced");
-});
+}

@@ -1,0 +1,92 @@
+name: BSB catalog sync
+
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      release_run:
+        description: Successful stable Release run ID to synchronize
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: bsb-catalog-${{ github.event.workflow_run.id || inputs.release_run }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: >-
+      github.repository == 'BetterCorp/BetterPortal' && github.ref == 'refs/heads/master' &&
+      (github.event_name == 'workflow_dispatch' ||
+        (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
+         github.event.workflow_run.head_repository.full_name == github.repository &&
+         startsWith(github.event.workflow_run.head_branch, 'v')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      RELEASE_RUN: ${{ github.event.workflow_run.id || inputs.release_run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require this repository's successful signed release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIGGER_SHA: ${{ github.event.workflow_run.head_sha }}
+          TRIGGER_TAG: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_RUN" =~ ^[0-9]+$ ]]
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_RUN")
+          jq -e --arg repo "$GITHUB_REPOSITORY" '
+            .path == ".github/workflows/publish.yml" and .event == "push" and
+            .head_repository.full_name == $repo and .conclusion == "success"' <<< "$run"
+          tag=$(jq -er .head_branch <<< "$run")
+          export VERSION=${tag#v}
+          test "$tag" = "v$VERSION"
+          bash deploy/service-images/verify-source.sh
+          source=$(git rev-parse --verify "refs/tags/$tag^{commit}")
+          test "$source" = "$(jq -er .head_sha <<< "$run")"
+          git worktree add --detach "$RUNNER_TEMP/bsb-release" "$source"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: bsb-schema-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/receipts
+          github-token: ${{ github.token }}
+          run-id: ${{ env.RELEASE_RUN }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+      - name: Match signed source, release fingerprints and npm tarballs
+        env:
+          SOURCE: ${{ steps.release.outputs.source }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          npm ci --workspaces --include-workspace-root --ignore-scripts
+          cd "$RUNNER_TEMP/bsb-release"
+          npm ci --workspaces --include-workspace-root
+          node scripts/release/set-workspace-version.mjs "$VERSION" --check
+          npm run build
+          node scripts/release/check-bsb-schemas.mjs
+          node "$GITHUB_WORKSPACE/scripts/release/bsb-sync.mjs" verify "$RUNNER_TEMP/receipts"
+      - name: Require a ready publisher for automatic sync
+        if: github.event_name != 'workflow_dispatch' && vars.BSB_REGISTRY_SYNC_ENABLED != 'true'
+        run: |
+          echo "::error::Automatic catalog writes are paused. After migration, dispatch BSB catalog sync for Release $RELEASE_RUN. Keep new Vault grants disabled."
+          exit 1
+      - name: Register missing versions and verify each readback
+        env:
+          SOURCE: ${{ steps.release.outputs.source }}
+          BSB_REGISTRY_TOKEN: ${{ secrets.BSB_REGISTRY_TOKEN }}
+        run: |
+          cd "$RUNNER_TEMP/bsb-release"
+          node "$GITHUB_WORKSPACE/scripts/release/bsb-sync.mjs" sync "$RUNNER_TEMP/receipts"
