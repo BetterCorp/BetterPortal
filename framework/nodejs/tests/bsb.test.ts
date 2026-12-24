@@ -9,6 +9,10 @@ test("BSB gets real workspace files only during the command and preserves direct
   const root = mkdtempSync(join(tmpdir(), "bp-bsb-"));
   t.after(() => rmSync(root, { force: true, recursive: true }));
   const consumer = join(root, "consumer");
+  mkdirSync(consumer);
+  writeFileSync(join(consumer, "package.json"), JSON.stringify({
+    bsb: { schemaPackages: [{ package: "@betterportal/plugin-bsb" }] }
+  }));
   const source = join(root, "provider");
   const target = join(consumer, "node_modules/@betterportal/plugin-bsb");
   mkdirSync(join(root, "node_modules/@betterportal"), { recursive: true });

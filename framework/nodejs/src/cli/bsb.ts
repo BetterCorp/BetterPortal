@@ -7,21 +7,32 @@ import { dirname, join, resolve } from "node:path";
 // A normal direct installation already satisfies this. For npm workspaces,
 // temporarily materialize the built provider, keeping BSB's pin checks intact.
 export function withBsbProvider<T>(directory: string, run: () => T): T {
-  const provider = "@betterportal/plugin-bsb";
-  const target = resolve(directory, "node_modules", provider);
-  if (lstatSync(target, { throwIfNoEntry: false })) return run();
-
-  const requireFromProject = createRequire(resolve(directory, "package.json"));
-  const source = dirname(requireFromProject.resolve(provider + "/package.json"));
-  mkdirSync(dirname(target), { recursive: true });
-  mkdirSync(target);
+  const manifest = resolve(directory, "package.json");
+  const { bsb } = JSON.parse(readFileSync(manifest, "utf8"));
+  const requireFromProject = createRequire(manifest);
+  const staged: string[] = [];
+  // Only these two known providers may be copied. BSB checks the exact
+  // installed identity, export, digest and selections before extraction.
+  const providers = [
+    ["@betterportal/plugin-bsb", "bsb/config-schemas.json", bsb?.schemaPackages],
+    ["@betterportal/framework", "bsb/config-fragments.json", bsb?.schemaFragments]
+  ] as const;
   try {
-    for (const file of ["package.json", "bsb/config-schemas.json", "lib"]) {
-      cpSync(join(source, file), join(target, file), { recursive: true });
+    for (const [provider, schema, pins] of providers) {
+      if (!Array.isArray(pins) || !pins.some(pin => pin?.package === provider)) continue;
+      const target = resolve(directory, "node_modules", provider);
+      if (lstatSync(target, { throwIfNoEntry: false })) continue;
+      const source = dirname(requireFromProject.resolve(provider + "/package.json"));
+      mkdirSync(dirname(target), { recursive: true });
+      mkdirSync(target);
+      staged.push(target);
+      for (const file of ["package.json", schema, "lib"]) {
+        cpSync(join(source, file), join(target, file), { recursive: true });
+      }
     }
     return run();
   } finally {
-    rmSync(target, { recursive: true, force: true });
+    for (const target of staged) rmSync(target, { recursive: true, force: true });
   }
 }
 

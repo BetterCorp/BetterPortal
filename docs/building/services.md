@@ -161,12 +161,12 @@ Runnable BetterPortal services are BSB plugins. They need `@bsb/base` at runtime
 ```json
 {
   "dependencies": {
-    "@bsb/base": "^9.9.0"
+    "@bsb/base": "^9.10.0"
   }
 }
 ```
 
-The repository baseline is `@bsb/base` 9.9.0 for Node services and themes.
+The repository baseline is `@bsb/base` 9.10.0 for Node services and themes.
 
 Build `@betterportal/framework` and `@betterportal/plugin-bsb` before building
 services that import `BetterPortalConfigSchema`. Their `bp run bsb-build` and
@@ -177,12 +177,56 @@ when npm hoists it. BSB checks the exact version and SHA-256 in
 Keep runtime helpers below the plugin class so source extraction only sees
 schema declarations.
 
+### UUIDv7 fields in Node plugin configuration
+
+Use BSB 9.10.0 or later and a framework package that exports
+`./bsb/config-fragments.json`. Framework 12.0.0 only exports the runtime
+validator. Keep existing object pins in `bsb.schemaPackages`. For UUID fields,
+add a separate `bsb.schemaFragments` entry in the consuming service. Run this
+in the service directory to print the entry for the installed package.
+
+```sh
+node --input-type=module <<'JS'
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+const read = path => readFileSync(new URL(import.meta.resolve(path)));
+const pkg = JSON.parse(read("@betterportal/framework/package.json").toString());
+const bytes = read("@betterportal/framework/bsb/config-fragments.json");
+console.log(JSON.stringify({ schemaFragments: [{
+  package: pkg.name, version: pkg.version,
+  sha256: createHash("sha256").update(bytes).digest("hex"),
+  fragments: ["UuidV7Schema"]
+}] }, null, 2));
+JS
+```
+
+Review the manifest and commit the exact version and digest. The digest covers
+the installed bytes including the final newline. Run `bp run bsb-build` after
+editing the service configuration. The CLI stages hoisted providers for BSB.
+Use a named import directly in fields and array elements.
+
+```ts
+import { UuidV7Schema } from "@betterportal/framework";
+import * as av from "anyvali";
+
+const PluginConfigSchema = av.object({
+  id: UuidV7Schema,
+  parent: av.optional(av.nullable(UuidV7Schema)),
+  related: av.array(UuidV7Schema).maxItems(10).default([])
+});
+```
+
+The fragment grants no preview overrides. Arrays and their elements must
+remain unmarked. Event and API schemas do not use these config pins.
+
+### Plugin lifecycle tests
+
 Packages that want the shared BSB plugin lifecycle checks add `@bsb/tests` as a dev dependency and keep the BSB CLI as the public test command:
 
 ```json
 {
   "devDependencies": {
-    "@bsb/tests": "^9.9.0"
+    "@bsb/tests": "^9.10.0"
   },
   "scripts": {
     "test": "bsb-plugin-cli test"

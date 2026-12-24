@@ -1,5 +1,5 @@
 # Private combined registry. Build from the reviewed checkout in CI only.
-ARG BSB_IMAGE_TAG=node-9.9.0@sha256:a49713640c4b380b13d6c5ba4d98aa6d5af564ebe4cfd6fc3de0b49ff7f03565
+ARG BSB_IMAGE_TAG=node-9.10.0@sha256:8706e0d22d2e12cea4d1fa2fca417b8e65d0fec9115ed7811ba235be0ead03ff
 FROM code.bettercorp.dev/bettercorp/service-base:${BSB_IMAGE_TAG} AS manifests
 WORKDIR /workspace
 COPY package.json package-lock.json ./
@@ -19,6 +19,7 @@ RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund -w @betterportal/fra
 RUN unlink node_modules/@betterportal/framework && unlink node_modules/@betterportal/registry \
  && mv framework/nodejs node_modules/@betterportal/framework && mv services/nodejs/registry node_modules/@betterportal/registry
 COPY --from=builder /workspace/framework/nodejs/lib/ node_modules/@betterportal/framework/lib/
+COPY --from=builder /workspace/framework/nodejs/bsb/ node_modules/@betterportal/framework/bsb/
 COPY --from=builder /workspace/framework/nodejs/LICENSE node_modules/@betterportal/framework/
 COPY --from=builder /workspace/services/nodejs/registry/lib/ node_modules/@betterportal/registry/lib/
 COPY --from=builder /workspace/services/nodejs/registry/bsb-plugin.json /workspace/services/nodejs/registry/LICENSE node_modules/@betterportal/registry/

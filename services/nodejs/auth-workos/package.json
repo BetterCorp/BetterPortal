@@ -36,7 +36,7 @@
   "dependencies": {
     "@betterportal/framework": "12.0.0",
     "@betterportal/plugin-bsb": "12.0.0",
-    "@bsb/base": "^9.9.0",
+    "@bsb/base": "^9.10.0",
     "@workos-inc/node": "^12.5.0",
     "anyvali": "^1.1.7",
     "jsonwebtoken": "^9.0.2",

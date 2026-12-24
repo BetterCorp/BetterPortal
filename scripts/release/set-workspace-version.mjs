@@ -47,7 +47,7 @@ const updatedCompose = pythonMatch[2] ? compose : compose.replace(/^[ \t]*BSB_PL
 // Keep internal schema pins aligned with the direct dependency. A changed
 // schema digest still requires explicit review.
 for (const { file, pkg } of workspacePackages) {
-  for (const pin of pkg.bsb?.schemaPackages ?? []) {
+  for (const pin of [...(pkg.bsb?.schemaPackages ?? []), ...(pkg.bsb?.schemaFragments ?? [])]) {
     if (!workspaceNames.has(pin.package)) continue;
     if (checkOnly && pin.version !== version) throw new Error(`${file}: schema pin for ${pin.package} must be ${version}`);
     pin.version = version;
