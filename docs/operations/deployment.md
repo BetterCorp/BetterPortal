@@ -4,6 +4,19 @@ BetterPortal deploys as multiple independently running services.
 
 At minimum, a deployment needs a shell service and at least one business service. Admin and auth services can be added as needed.
 
+## Release channels and registry recovery
+
+Pull requests build and test without publishing. A successful master Build starts a numbered npm beta on the `next` dist-tag. It does not update the catalog, publish stable images or deploy services. Stable releases use a signed annotated `vX.Y.Z` tag at the tested master commit. Both npm and PyPI verify the tag. Forgejo publishes the tested images after the stable Release succeeds.
+
+**BSB catalog sync** runs independently. The stable build validates schemas first and retains their fingerprints for 90 days. The sync checks those fingerprints and each public plugin's npm version, source commit, tarball integrity and packaged schema. The two npm-private plugin workspaces contribute their existing public schemas only.
+
+1. For a failed sync, inspect the individual plugin results. Leave new preview grants disabled for unverified versions. Keep the original release run and its artifacts.
+2. Once the publisher accepts the full license metadata, run **BSB catalog sync** from master with the original successful **Release** run ID. Automatic writes require the repository variable `BSB_REGISTRY_SYNC_ENABLED=true`. While paused, automatic sync reports a failure. Manual dispatch authorizes just that release.
+3. The sync checks existing versions before writing and compares each readback. A different schema, package or license requires investigation. If a newer version is already current, the catalog detail API cannot verify historical package metadata. Stop for review in that case. Do not retry npm, PyPI or image publication to repair catalog state.
+4. For first-party BSB preview provisioning, the action checks the registered plugin version and schema against the pinned action before requesting credentials. Import the verified schema and review each plugin's allowed paths in Vault before enabling overrides. A catalog entry alone does not grant access. When changing a first-party schema, review its generated fingerprint in `.github/actions/preview-environment/catalog.mjs` alongside the source.
+
+Existing profiles without new overrides can use the installed service and resolved Vault configuration without a catalog lookup. Before deploying, confirm each target uses this path and has a verified rollback image. Preserve persistent data and settings. Pull the verified Config Manager digest first. Require every replica to be healthy and existing peers to sync before changing one peer at a time. Stop on any regression and restore the affected service's previous digest. Keep prior peer digests available for reverse-order recovery before reverting the manager. Never rebuild a release on the deployment host.
+
 ## Deployment units
 
 | Unit | Example |
@@ -40,18 +53,15 @@ npm run bp-codegen
 
 ## Release publishing
 
-Tag releases publish npm packages and BSB registry schemas. The separate BetterPortal contract publish job is intentionally disabled until its registry setup is enabled. Set and commit the workspace version before tagging:
+Stable tags publish packages and trigger a separate BSB catalog sync. BetterPortal contract publication remains disabled. Prepare the version in a signed pull request.
 
 ```bash
 node scripts/release/set-workspace-version.mjs 11.0.0
 npm install --package-lock-only --ignore-scripts
 git commit -S -am "chore(release): prepare v11.0.0"
-git tag -s v11.0.0 -m "BetterPortal v11.0.0"
 ```
 
-Verify the commit/tag signatures with the configured signing identity before pushing. Push the release commit to master, then push the signed tag to start publication.
-
-The tag and committed workspace versions must match; release CI checks this before build/publish. Master builds and tests only, and pushing a commit without the tag does not publish.
+Verify the commit signature before pushing the branch. After the protected merge, the successful master build publishes a numbered beta to npm under `next`. Verify the merged tree and CI, then sign the exact tested master commit with the corresponding stable tag. For example, use `git tag -s v11.0.0 <tested-commit> -m "BetterPortal v11.0.0"` for workspace version `11.0.0`. Verify the tag signature before pushing the tag.
 
 Workspaces marked `"private": true` are built and remain eligible for BSB schema and BetterPortal contract publication, but are excluded from the npm publish matrix. Bootstrap2 is intentionally private and is not published to npm.
 
@@ -65,7 +75,7 @@ Each publishable BetterPortal plugin package must set:
 }
 ```
 
-The BSB registry uses that `orgId` as the namespace, so BetterPortal plugins publish under `betterportal/<plugin-id>`. This intentionally matches the npm package scope `@betterportal/...`. The GitHub release workflow publishes core packages first, then publishes each plugin package in a matrix and runs `npm run publish:client` for plugin workspaces after their npm publish step.
+The BSB registry uses that `orgId` as the namespace, so BetterPortal plugins publish under `betterportal/<plugin-id>`. This intentionally matches the npm package scope `@betterportal/...`. The stable Release workflow publishes core packages before the plugin matrix. The independent [catalog sync](#release-channels-and-registry-recovery) uses the BSB client to publish missing plugin schemas after verifying their release fingerprints.
 
 The separate BetterPortal registry is hosted at `https://io.betterportal.org`. Workspaces containing `betterportal.json` publish their canonical service contract with `bp publish --token-file FILE`; the release workflow supplies its registry secret through a temporary protected file. Its `betterportal/<name>` coordinate does not replace either the npm package name or runtime reverse-domain plugin ID.
 

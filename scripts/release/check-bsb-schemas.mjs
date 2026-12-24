@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { assertNoConfigOverrides, configOverridePaths } from "@bsb/base";
+import { pins, contentHash } from "../../.github/actions/preview-environment/catalog.mjs";
 import { importSchema } from "anyvali";
 
 const read = file => JSON.parse(readFileSync(file, "utf8"));
@@ -34,7 +35,9 @@ for (const workspace of requested.length ? requested : workspaces) {
     assert.equal(descriptor.packages.nodejs, pkg.name, `Wrong package for ${id}`);
     assert.equal(schema.pluginId, id);
     assert.equal(schema.version, pkg.version, `Stale schema for ${id}`);
-    check(schema.configSchema, `${id}.configSchema`, true);
+    const pin = Object.values(pins).find(([plugin]) => id === plugin);
+    check(schema.configSchema, `${id}.configSchema`, !!pin);
+    if (pin) assert.equal(contentHash(schema), pin[1], "Review the preview catalog fingerprint for " + id);
     for (const [name, event] of Object.entries(schema.events)) {
       check(event.inputSchema, `${id}.${name}.inputSchema`);
       if (event.outputSchema != null) check(event.outputSchema, `${id}.${name}.outputSchema`);

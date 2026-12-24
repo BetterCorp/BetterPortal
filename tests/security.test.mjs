@@ -80,7 +80,7 @@ test("release OIDC permission is limited to npm publishing jobs", () => {
   assert.notEqual(definition.permissions, "write-all", "workflow must not receive write-all");
   assert.notEqual(definition.permissions?.["id-token"], "write", "workflow must not receive OIDC");
 
-  const oidcJobs = new Set(["publish-core", "publish-plugin-packages"]);
+  const oidcJobs = new Set(["publish-core", "publish-plugin-packages", "publish-next"]);
   for (const [job, configuration] of Object.entries(definition.jobs ?? {})) {
     const permissions = configuration?.permissions;
     if (oidcJobs.has(job)) {

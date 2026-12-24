@@ -1,3 +1,4 @@
+import { requireRegistered } from "./catalog.mjs";
 import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
@@ -146,6 +147,7 @@ export async function execute(env = process.env, dependencies = {}) {
   if (rawPreviewKey) command("add-mask", rawPreviewKey);
   const keyValue = previewConfigKey(rawPreviewKey);
   if (keyValue && !provisioning) throw new Error("preview-config-key requires bsb-provisioning-json; it is never sent to BetterPortal");
+  if (provisioning) await requireRegistered(provisioning, fetchImpl);
   const token = await oidcToken(env, audience, fetchImpl);
   if (provisioning) {
     const existing = await callPreviewApi(fetchImpl, endpoint, "GET", token, undefined, true);
