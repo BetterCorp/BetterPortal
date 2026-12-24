@@ -72,18 +72,23 @@ test("internal BSB pins follow exact workspace versions without changing the rev
   const file = join(directory, "consumer/package.json");
   const pin = { package: "provider", version: "0.9.0", sha256: "a".repeat(64) };
   writeFileSync(file, JSON.stringify({
-    name: "consumer", version: "1.0.0", dependencies: { provider: "1.0.0" }, bsb: { schemaPackages: [pin] }
+    name: "consumer", version: "1.0.0", dependencies: { provider: "1.0.0" }, bsb: { schemaPackages: [pin], schemaFragments: [pin] }
   }));
   const run = (...args) => spawnSync(process.execPath, [script.pathname, ...args], { cwd: directory });
   assert.equal(run("1.0.0", "--check").status, 1);
   assert.equal(run("1.0.1").status, 0);
   assert.equal(run("1.0.1", "--check").status, 0);
   assert.deepEqual(JSON.parse(readFileSync(file)).bsb.schemaPackages, [{ ...pin, version: "1.0.1" }]);
+  const stale = JSON.parse(readFileSync(file));
+  stale.bsb.schemaFragments[0].version = "1.0.0";
+  writeFileSync(file, JSON.stringify(stale));
+  assert.equal(run("1.0.1", "--check").status, 1, "stale fragment version must fail the release check");
   for (const version of ["1.0.2-alpha.0", "1.0.2-beta.1", "1.0.2-rc.1", "1.0.2-dev.12"]) {
     assert.equal(run(version).status, 0);
     assert.equal(run(version, "--check").status, 0);
     const consumer = JSON.parse(readFileSync(file));
     assert.deepEqual(consumer.bsb.schemaPackages, [{ ...pin, version }]);
+    assert.deepEqual(consumer.bsb.schemaFragments, [{ ...pin, version }]);
     assert.equal(consumer.dependencies.provider, version);
   }
   for (const invalid of ["01.0.2", "1.0.2-rc.01", "1.0.2-beta", "1.0.2-next.1", "^1.0.2"]) {
