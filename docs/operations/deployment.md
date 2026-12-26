@@ -200,7 +200,15 @@ Setup mode is different: a not-yet-adopted service may report healthy for bootst
 
 Live anonymous health probes return only `{ "ok": true }` or `{ "ok": false }`. Additional diagnostics, including the service version, require a valid access token from the configured admin tenant's management app in the `Authorization: Bearer ...` header. Config manager also uses the normal management Origin/Referer to resolve that app. Setup-mode diagnostics remain public so config manager can discover services that need installation or reconnect. Responses are never cacheable; invalid credentials fall back to the minimal public result.
 
-The example pins the config-vault, OpenTelemetry and Axiom BSB plugins to `9.10.0`, matching the Node service/framework BSB baseline. The watcher installs the versioned config-vault selector; `BSB_CONFIG_PLUGIN_PACKAGE` identifies its npm package as `@bsb/config-vault`. The Node service image lock pins AnyVali to `1.2.0`. Update these selectors along with dependency manifests when upgrading BSB.
+The Coolify example keeps the published BetterPortal 12.1.0 plugins on BSB 9.10.0.
+The watcher installs the versioned config-vault selector. `BSB_CONFIG_PLUGIN_PACKAGE`
+identifies its npm package as `@bsb/config-vault`.
+
+The service image recipe in this checkout uses BSB 10.0.0 and AnyVali 2.0.1.
+When upgrading Coolify, update the parent digest, config-vault, OpenTelemetry,
+Axiom and all BetterPortal plugin selectors together. Use a BetterPortal release
+built with BSB 10. Mixing the two generations can install incompatible copies
+of AnyVali.
 
 ## Webhook storage and upgrades
 

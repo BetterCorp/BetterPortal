@@ -39,10 +39,10 @@
   "dependencies": {
     "@betterportal/framework": "12.1.0",
     "@betterportal/plugin-bsb": "12.1.0",
-    "@bsb/base": "^9.10.0",
+    "@bsb/base": "^10.0.0",
     "@simplewebauthn/browser": "^14.2.0",
     "@simplewebauthn/server": "^14.2.0",
-    "anyvali": "^1.1.7",
+    "anyvali": "^2.0.1",
     "argon2": "^0.45.2",
     "bcrypt": "^6.0.0",
     "jsx-htmx": "4.0.100",

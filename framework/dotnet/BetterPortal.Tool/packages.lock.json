@@ -4,8 +4,8 @@
     "net10.0": {
       "AnyVali": {
         "type": "Transitive",
-        "resolved": "1.1.7",
-        "contentHash": "TJD6QNcl4Hv45oMuKoMg+105ngPvhKFMfox4xyN2fK9NWAh9JQavIhj9GtAejtHXBZTm670OMrqNnStOcSTGsg=="
+        "resolved": "2.0.1",
+        "contentHash": "G0kB4tQht6dxYXxUr23E8yvcX23pLeK1APYXjdJZTqMeJSr/UFOcwdlGDUwzpPx9rLeuzeBBvsXNvE1JYdNNGA=="
       },
       "BouncyCastle.Cryptography": {
         "type": "Transitive",
@@ -64,10 +64,10 @@
       "betterportal": {
         "type": "Project",
         "dependencies": {
-          "AnyVali": "[1.1.7, 1.1.7]",
+          "AnyVali": "[2.0.1, 2.0.1]",
           "BouncyCastle.Cryptography": "[2.7.0, 2.7.0]",
-          "Microsoft.IdentityModel.JsonWebTokens": "[8.23.0, 8.23.0]",
-          "Microsoft.Bcl.Cryptography": "[10.0.16, 10.0.16]"
+          "Microsoft.Bcl.Cryptography": "[10.0.16, 10.0.16]",
+          "Microsoft.IdentityModel.JsonWebTokens": "[8.23.0, 8.23.0]"
         }
       }
     }

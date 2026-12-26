@@ -161,12 +161,18 @@ Runnable BetterPortal services are BSB plugins. They need `@bsb/base` at runtime
 ```json
 {
   "dependencies": {
-    "@bsb/base": "^9.10.0"
+    "@bsb/base": "^10.0.0",
+    "anyvali": "^2.0.1"
   }
 }
 ```
 
-The repository baseline is `@bsb/base` 9.10.0 for Node services and themes.
+Upgrade the service, BetterPortal framework and BSB adapter together.
+BetterPortal 12.1.0 uses BSB 9 and AnyVali 1. For BSB 10, choose framework and
+adapter versions that both use AnyVali 2. Run `npm ls @bsb/base anyvali --all`
+and check that each dependency resolves to a single installation. Type-check
+the service even if schema extraction succeeds. Two SDK copies can produce
+incompatible schema types.
 
 Build `@betterportal/framework` and `@betterportal/plugin-bsb` before building
 services that import `BetterPortalConfigSchema`. Their `bp run bsb-build` and
@@ -179,7 +185,7 @@ schema declarations.
 
 ### UUIDv7 fields in Node plugin configuration
 
-Use BSB 9.10.0 or later and a framework package that exports
+BSB added UUIDv7 fragment support in 9.10.0. Use a matching framework that exports
 `./bsb/config-fragments.json`. Framework 12.0.0 only exports the runtime
 validator. Keep existing object pins in `bsb.schemaPackages`. For UUID fields,
 add a separate `bsb.schemaFragments` entry in the consuming service. Run this
@@ -226,7 +232,7 @@ Packages that want the shared BSB plugin lifecycle checks add `@bsb/tests` as a 
 ```json
 {
   "devDependencies": {
-    "@bsb/tests": "^9.10.0"
+    "@bsb/tests": "^10.0.0"
   },
   "scripts": {
     "test": "bsb-plugin-cli test"

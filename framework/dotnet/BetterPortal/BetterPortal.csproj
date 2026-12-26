@@ -13,7 +13,7 @@
   <ItemGroup>
     <None Include="../../../LICENSE" Pack="true" PackagePath="/" />
     <None Include="../README.md" Pack="true" PackagePath="/" />
-    <PackageReference Include="AnyVali" Version="[1.1.7]" />
+    <PackageReference Include="AnyVali" Version="[2.0.1]" />
     <PackageReference Include="BouncyCastle.Cryptography" Version="[2.7.0]" />
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="[10.0.16]" />
     <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="[8.23.0]" />

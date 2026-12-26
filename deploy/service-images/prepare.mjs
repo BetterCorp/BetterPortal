@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { copyDocs, git, image, recipeDirectory, targets, validateWorkspace } from './catalog.mjs';
+import { copyDocs, git, image, recipeDirectory, targets, validateAnyVali, validateWorkspace } from './catalog.mjs';
 
 const { SOURCE: source, VERSION: version, SERVICE: name } = process.env;
 const dir = process.argv[2];
@@ -22,6 +22,7 @@ if (name === 'docs-site') copyDocs(source, dir);
 execFileSync('npm', ['install', '--package-lock-only', '--ignore-scripts', '--strict-peer-deps',
   '--no-audit', '--no-fund', '--registry=https://registry.npmjs.org/'], {cwd:dir, stdio:'inherit'});
 const {packages} = JSON.parse(readFileSync(join(dir, 'package-lock.json')));
+if (recipe === '.') validateAnyVali(packages, pkg.dependencies.anyvali);
 for (const [path, dep] of Object.entries(packages)) {
   if (!path) continue;
   assert.match(dep.resolved, /^https:\/\/registry\.npmjs\.org\/[\w@./-]+$/);

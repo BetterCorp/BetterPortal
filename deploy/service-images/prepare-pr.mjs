@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { copyDocs, image, targets, validateWorkspace } from './catalog.mjs';
+import { copyDocs, image, targets, validateAnyVali, validateWorkspace } from './catalog.mjs';
 
 const { VERSION: version, SERVICE: name } = process.env;
 assert.equal(process.env.GITHUB_EVENT_NAME, 'pull_request');
@@ -39,6 +39,7 @@ copyFileSync('seed-lock.json', lock);
 execFileSync('npm', ['install', '--package-lock-only', '--ignore-scripts', '--strict-peer-deps', '--no-audit', '--no-fund'],
   { cwd: dir, stdio: 'inherit' });
 const { packages } = read(lock);
+validateAnyVali(packages, manifest.dependencies.anyvali);
 for (const [path, dep] of Object.entries(packages)) {
   const id = path.split('node_modules/').at(-1);
   if (id.startsWith('@bsb/')) {

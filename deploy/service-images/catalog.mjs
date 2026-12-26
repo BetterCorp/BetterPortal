@@ -34,6 +34,14 @@ export function validateWorkspace(target, version, pkg) {
   assert.equal(pkg.scripts.start, 'bsb-plugin-cli start');
 }
 
+// A second SDK copy can pass schema extraction but break composed TypeScript types.
+export function validateAnyVali(packages, expected) {
+  const root = 'node_modules/anyvali';
+  const copies = Object.keys(packages).filter(path => path === root || path.endsWith('/' + root));
+  assert.deepEqual(copies, [root], 'Expected one top-level AnyVali installation');
+  assert.equal(packages[root].version, expected, 'AnyVali must match the service image pin');
+}
+
 export function targets(version) {
   assert.match(version, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
   const [major, minor, patch] = version.split('.').map(Number);

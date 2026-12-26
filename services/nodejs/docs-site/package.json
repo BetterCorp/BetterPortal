@@ -28,7 +28,7 @@
   "license": "AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial",
   "type": "module",
   "devDependencies": {
-    "@bsb/tests": "^9.10.0",
+    "@bsb/tests": "^10.0.0",
     "@types/node": "^26.6.12",
     "tsx": "^4.23.12",
     "typescript": "^6.0.3"
@@ -36,8 +36,8 @@
   "dependencies": {
     "@betterportal/framework": "12.1.0",
     "@betterportal/plugin-bsb": "12.1.0",
-    "@bsb/base": "^9.10.0",
-    "anyvali": "^1.1.7",
+    "@bsb/base": "^10.0.0",
+    "anyvali": "^2.0.1",
     "jsx-htmx": "4.0.100"
   },
   "files": [
