@@ -38,7 +38,7 @@
     "@betterportal/plugin-bsb": "13.0.0",
     "@bsb/base": "^10.0.0",
     "anyvali": "^2.0.1",
-    "jsx-htmx": "4.0.100"
+    "jsx-htmx": "4.0.101"
   },
   "files": [
     "lib/**/*",
