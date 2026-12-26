@@ -40,7 +40,7 @@
     "@workos-inc/node": "^12.5.0",
     "anyvali": "^2.0.1",
     "jsonwebtoken": "^9.0.2",
-    "jsx-htmx": "4.0.100"
+    "jsx-htmx": "4.0.101"
   },
   "files": [
     "lib/**/*",

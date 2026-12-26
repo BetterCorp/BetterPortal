@@ -45,7 +45,7 @@
     "anyvali": "^2.0.1",
     "argon2": "^0.45.2",
     "bcrypt": "^6.0.0",
-    "jsx-htmx": "4.0.100",
+    "jsx-htmx": "4.0.101",
     "openid-client": "^6.9.1",
     "otplib": "^13.6.0",
     "pg": "^8.23.0"
