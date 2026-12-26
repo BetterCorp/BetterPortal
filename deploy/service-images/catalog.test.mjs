@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { git, image, images, recipeDirectory, targets, validateWorkspace } from './catalog.mjs';
+import { git, image, images, recipeDirectory, targets, validateAnyVali, validateWorkspace } from './catalog.mjs';
 
 test('matrix matches signed Easy1 inventory plus the public docs service', () => {
   const sha = '8cf001cb4dd1a77489b0de067574df460fc4c682';
@@ -42,6 +42,26 @@ test('release and image workflows never invoke the retired deployment path', () 
     assert.doesNotMatch(workflow(name), /EASY1_(TOKEN|DEPLOY_WEBHOOKS)|scripts\/deploy\/easy1\.mjs|uses:.*deploy-easy1\.yml/);
   }
   assert.match(workflow('service-images'), /workflows: \[Release\]/);
+});
+
+test('AnyVali must resolve once at the exact image version', () => {
+  const pin = '2.0.1';
+  const root = { 'node_modules/anyvali': { version: pin } };
+  validateAnyVali(root, pin);
+  assert.throws(() => validateAnyVali({}, pin), /one top-level/);
+  assert.throws(() => validateAnyVali(root, '2.0.0'), /image pin/);
+  for (const version of [pin, '1.2.0']) {
+    const nested = { ...root, 'node_modules/@bsb/base/node_modules/anyvali': { version } };
+    assert.throws(() => validateAnyVali(nested, pin), /one top-level/);
+  }
+});
+
+test('workspace and service image seed share a single AnyVali version', () => {
+  const read = path => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
+  const pin = read('package.json').dependencies.anyvali;
+  for (const path of ['../../package-lock.json', 'seed-lock.json']) {
+    validateAnyVali(read(path).packages, pin);
+  }
 });
 
 test('only legacy backfills use the pre-marker runtime and matched lock', () => {

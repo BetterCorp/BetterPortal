@@ -5,11 +5,10 @@
   "packages": {
     "": {
       "dependencies": {
-        "@betterportal/config-manager": "11.0.25",
-        "@bsb/base": "9.10.0",
-        "@bsb/config-vault": "9.10.0",
-        "@bsb/observable-axiom": "9.10.0",
-        "anyvali": "1.2.0",
+        "@bsb/base": "10.0.0",
+        "@bsb/config-vault": "10.0.0",
+        "@bsb/observable-axiom": "10.0.0",
+        "anyvali": "2.0.1",
         "crossws": "0.4.17"
       }
     },
@@ -25,89 +24,13 @@
         "node": ">=20"
       }
     },
-    "node_modules/@betterportal/config-manager": {
-      "version": "11.0.25",
-      "resolved": "https://registry.npmjs.org/@betterportal/config-manager/-/config-manager-11.0.25.tgz",
-      "integrity": "sha512-OlPb9OZVAv9O9aqelfwaCAssMU3v3UV1aWI275LLcbRm0JBUG5ZoXk1ao6Sneo3TrDxQnM+IOpaK75KuU1L4YQ==",
-      "license": "(AGPL-3.0-only OR Commercial)",
-      "dependencies": {
-        "@betterportal/framework": "11.0.25",
-        "@betterportal/plugin-bsb": "11.0.25",
-        "@bsb/base": "^9.7.9",
-        "anyvali": "^1.1.7",
-        "jose": "^6.3.1",
-        "jsx-htmx": "4.0.100"
-      },
-      "optionalDependencies": {
-        "pg": "^8.23.0"
-      }
-    },
-    "node_modules/@betterportal/framework": {
-      "version": "11.0.25",
-      "resolved": "https://registry.npmjs.org/@betterportal/framework/-/framework-11.0.25.tgz",
-      "integrity": "sha512-BnTDPEaNP8tG+ATC9JUyC8Oja49EjapTpIzsqc68NiZmlHQL0KH5vgtxt898yiSrm0wxRP291w9F40MtMgIQGQ==",
-      "license": "(AGPL-3.0-only OR Commercial)",
-      "dependencies": {
-        "anyvali": "^1.1.7",
-        "h3": "^2.0.8",
-        "jose": "^6.3.1",
-        "jsx-htmx": "4.0.100",
-        "parse5": "^8.1.1",
-        "typescript": "^6.0.3",
-        "yaml": "^2.9.1"
-      },
-      "bin": {
-        "bp": "lib/cli/bp.js",
-        "bp-codegen": "lib/codegen/cli.js",
-        "bp-init": "lib/codegen/init.js"
-      }
-    },
-    "node_modules/@betterportal/framework/node_modules/h3": {
-      "version": "2.1.2",
-      "resolved": "https://registry.npmjs.org/h3/-/h3-2.1.2.tgz",
-      "integrity": "sha512-dg3f8qE/v9U5KORmzTo8uTpp9HdjnQkEfRrEow0V5t4gxzrLJEA1jR2A+XP4CwaVrVsYN36d02JaS/gezHttTA==",
-      "license": "MIT",
-      "dependencies": {
-        "rou3": "^1.0.0",
-        "srvx": "^1.0.11"
-      },
-      "bin": {
-        "h3": "bin/h3.mjs"
-      },
-      "engines": {
-        "node": ">=20.19.0"
-      },
-      "peerDependencies": {
-        "crossws": "^0.4.12",
-        "ocache": ">=0.3.0"
-      },
-      "peerDependenciesMeta": {
-        "crossws": {
-          "optional": true
-        },
-        "ocache": {
-          "optional": true
-        }
-      }
-    },
-    "node_modules/@betterportal/plugin-bsb": {
-      "version": "11.0.25",
-      "resolved": "https://registry.npmjs.org/@betterportal/plugin-bsb/-/plugin-bsb-11.0.25.tgz",
-      "integrity": "sha512-b8yQ9fOZ0SvSRid2E7IflC1GgAf+beXQoZP8HC42Qau+KHloM+UbKs0wWCY6nvsGgnyU7rEuIghvqUoR+Ww8LA==",
-      "license": "(AGPL-3.0-only OR Commercial)",
-      "dependencies": {
-        "@betterportal/framework": "11.0.25",
-        "@bsb/base": "^9.7.9",
-        "anyvali": "^1.1.7"
-      }
-    },
     "node_modules/@bsb/base": {
-      "version": "9.10.0",
-      "resolved": "https://registry.npmjs.org/@bsb/base/-/base-9.10.0.tgz",
-      "integrity": "sha512-Xo0i4yEWPWPSoVKAkxG/sIQH15+2Apw9BK85gZf08n6/iE7WYCAocnYsV9qOM7N5E/VoF92oduJtab91J8YgNg==",
+      "version": "10.0.0",
+      "resolved": "https://registry.npmjs.org/@bsb/base/-/base-10.0.0.tgz",
+      "integrity": "sha512-hgQ9h04hfeCJgRdbML/bUDA58cd2iJD3xhz7I22e+XcuV1d43wfaoVSC3ifkMkhY795VahBqGxRZ3bDX76afbQ==",
       "license": "AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial",
       "dependencies": {
-        "anyvali": "^1.2.0",
+        "anyvali": "^2.0.1",
         "chokidar": "^6.0.0",
         "safe-regex2": "^5.1.0",
         "typescript": "^6.0.3",
@@ -125,33 +48,33 @@
       }
     },
     "node_modules/@bsb/config-vault": {
-      "version": "9.10.0",
-      "resolved": "https://registry.npmjs.org/@bsb/config-vault/-/config-vault-9.10.0.tgz",
-      "integrity": "sha512-pdEj8QtnfuvAsIpNbVeLe/kB6SDh79jDCTX24eps5hK8JVLPOfyzfzA4DCCY7VRGb3dW18hQ8yaw/qub0+bPRQ==",
+      "version": "10.0.0",
+      "resolved": "https://registry.npmjs.org/@bsb/config-vault/-/config-vault-10.0.0.tgz",
+      "integrity": "sha512-H+20jhYR95FyjcMF0K7836bEfsTLNHj7HmEh5m+5Jqz92KDxypCC62LSctJncWWa4TZ86pLSXZZioPz2NctS1Q==",
       "license": "AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial",
       "dependencies": {
-        "@bsb/base": "^9.10.0",
+        "@bsb/base": "^10.0.0",
         "@simplewebauthn/server": "^14.1.0",
-        "anyvali": "^1.2.0",
+        "anyvali": "^2.0.1",
         "h3": "^1.15.4",
-        "pg": "^8.23.0"
+        "pg": "^8.23.1"
       }
     },
     "node_modules/@bsb/observable-axiom": {
-      "version": "9.10.0",
-      "resolved": "https://registry.npmjs.org/@bsb/observable-axiom/-/observable-axiom-9.10.0.tgz",
-      "integrity": "sha512-1BloAhxnZYNyXgYw1n8Sm9MQCDMaIILOt0Fj4fTM0+muMcX4IWcn+UMRVDIlc4wgk1Kog/x/1233WZ5S6QEz1w==",
+      "version": "10.0.0",
+      "resolved": "https://registry.npmjs.org/@bsb/observable-axiom/-/observable-axiom-10.0.0.tgz",
+      "integrity": "sha512-f8sGP/lg6ijiB/SSx9XwQ+7gFPO5xuSINk7l57HF+dApfgD3ECN6Rnq8dh79JBNtOXUPl0/8Q9ETUSkFwlL3GA==",
       "license": "AGPL-3.0-or-later OR LicenseRef-BetterCorp-Commercial",
       "dependencies": {
         "@axiomhq/js": "^2.0.0",
-        "@bsb/base": "^9.10.0",
-        "@opentelemetry/api": "^1.9.0",
+        "@bsb/base": "^10.0.0",
+        "@opentelemetry/api": "~1.9.1",
         "@opentelemetry/exporter-trace-otlp-http": "^0.222.0",
         "@opentelemetry/resources": "^2.8.0",
         "@opentelemetry/sdk-trace-base": "^2.8.0",
         "@opentelemetry/sdk-trace-node": "^2.8.0",
         "@opentelemetry/semantic-conventions": "^1.45.0",
-        "anyvali": "^1.2.0"
+        "anyvali": "^2.0.1"
       }
     },
     "node_modules/@hexagon/base64": {
@@ -759,9 +682,9 @@
       }
     },
     "node_modules/anyvali": {
-      "version": "1.2.0",
-      "resolved": "https://registry.npmjs.org/anyvali/-/anyvali-1.2.0.tgz",
-      "integrity": "sha512-0LZrZjnAeJrBg1ep5F05dUuFxIwAtSKHvhREPhMhBPtnUIZz/2IsXEnzy4KGZWgn2XxrYPg9J6dxbez+/Ty0rw==",
+      "version": "2.0.1",
+      "resolved": "https://registry.npmjs.org/anyvali/-/anyvali-2.0.1.tgz",
+      "integrity": "sha512-4Jgqy8QjDVXvXtrUoTiAc+KdPDR/wpBaNsozzkfjqX2DNwMuCu2nZ+xOre1uh6axQ6liHlHILYe+XYkw/Ys/VQ==",
       "license": "MIT",
       "engines": {
         "node": ">=22"
@@ -816,12 +739,6 @@
         }
       }
     },
-    "node_modules/csstype": {
-      "version": "3.2.4",
-      "resolved": "https://registry.npmjs.org/csstype/-/csstype-3.2.4.tgz",
-      "integrity": "sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ==",
-      "license": "MIT"
-    },
     "node_modules/defu": {
       "version": "6.1.7",
       "resolved": "https://registry.npmjs.org/defu/-/defu-6.1.7.tgz",
@@ -833,18 +750,6 @@
       "resolved": "https://registry.npmjs.org/destr/-/destr-2.0.5.tgz",
       "integrity": "sha512-ugFTXCtDZunbzasqBxrK93Ik/DRYsO6S/fedkWEMKqt04xZ4csmnmwGDBAb07QWNaGMAmnTIemsYZCksjATwsA==",
       "license": "MIT"
-    },
-    "node_modules/entities": {
-      "version": "9.0.0",
-      "resolved": "https://registry.npmjs.org/entities/-/entities-9.0.0.tgz",
-      "integrity": "sha512-oJFNDJg3kTPwAD1cNn2+WmUq4wFoo09npc3Ydf1D7ED4smRiWrsKnaLxykrTWgyGEcusc87P5dxlAleol9kpkg==",
-      "license": "BSD-2-Clause",
-      "engines": {
-        "node": ">=20.19.0"
-      },
-      "funding": {
-        "url": "https://github.com/fb55/entities?sponsor=1"
-      }
     },
     "node_modules/fetch-retry": {
       "version": "6.0.0",
@@ -887,52 +792,11 @@
         "url": "https://github.com/sponsors/brc-dd"
       }
     },
-    "node_modules/jose": {
-      "version": "6.3.1",
-      "resolved": "https://registry.npmjs.org/jose/-/jose-6.3.1.tgz",
-      "integrity": "sha512-mk93iX+xGxYGLrE4ClUZQ7ejfBIr6BO8ZZJ0/sFHlMAA1lJJRkVTN1eOOf+OWHvX6d0yEAixxyPOE7P6oZhOEg==",
-      "license": "MIT",
-      "funding": {
-        "url": "https://github.com/sponsors/panva"
-      }
-    },
-    "node_modules/jsx-htmx": {
-      "version": "4.0.100",
-      "resolved": "https://registry.npmjs.org/jsx-htmx/-/jsx-htmx-4.0.100.tgz",
-      "integrity": "sha512-UGUY8SJYhVS3tKqyQ+L1bPeSt4y0BzX9littYJZCvoszWXWBZfUDxJtZJqqs3TrM39QH7nOmPetCk11VdUov5Q==",
-      "license": "AGPL-3.0-only",
-      "dependencies": {
-        "csstype": "^3.2.3"
-      },
-      "engines": {
-        "node": ">=20"
-      },
-      "peerDependencies": {
-        "htmx.org": "^4.0.0"
-      },
-      "peerDependenciesMeta": {
-        "htmx.org": {
-          "optional": true
-        }
-      }
-    },
     "node_modules/node-mock-http": {
       "version": "1.0.5",
       "resolved": "https://registry.npmjs.org/node-mock-http/-/node-mock-http-1.0.5.tgz",
       "integrity": "sha512-KQyt/wLjG3TAc7DOUhpqWzgd4ERxR80JOlTK5VE5R1S12IaPVN5qkj4klBce9HPG1Njuup4Sb5bljaT34lIyjw==",
       "license": "MIT"
-    },
-    "node_modules/parse5": {
-      "version": "8.1.1",
-      "resolved": "https://registry.npmjs.org/parse5/-/parse5-8.1.1.tgz",
-      "integrity": "sha512-EcR/6WDcU7b2N3vQSxKALCk9lXGtUMQxXio008OEMBE0kavu/7JLfBEeFPzi43nMqVDSbEn3QCK+BMCc9zO//w==",
-      "license": "MIT",
-      "dependencies": {
-        "entities": "^9.0.0"
-      },
-      "funding": {
-        "url": "https://github.com/inikulin/parse5?sponsor=1"
-      }
     },
     "node_modules/pg": {
       "version": "8.23.1",
@@ -1114,15 +978,6 @@
         "node": ">=10"
       }
     },
-    "node_modules/rou3": {
-      "version": "1.0.0",
-      "resolved": "https://registry.npmjs.org/rou3/-/rou3-1.0.0.tgz",
-      "integrity": "sha512-ySeaQkSrua+ut9g+65I7FHqOFBaY8tV0FmccXItoq0q21se32Q3u4YiW7/RqXSosWgYJaaKwRHXy3BST9PeCNQ==",
-      "license": "MIT",
-      "engines": {
-        "node": ">=20.19.0"
-      }
-    },
     "node_modules/safe-regex2": {
       "version": "5.1.1",
       "resolved": "https://registry.npmjs.org/safe-regex2/-/safe-regex2-5.1.1.tgz",
@@ -1152,18 +1007,6 @@
       "license": "ISC",
       "engines": {
         "node": ">= 10.x"
-      }
-    },
-    "node_modules/srvx": {
-      "version": "1.0.11",
-      "resolved": "https://registry.npmjs.org/srvx/-/srvx-1.0.11.tgz",
-      "integrity": "sha512-EiQ9BorpHby+cp3qjYhQ/zIV4TYW7MrFqj20c64nkpScOpSC5Vx66kvmonm61q4oWm3dlk94KpWFntbo9sLVmg==",
-      "license": "MIT",
-      "bin": {
-        "srvx": "bin/srvx.mjs"
-      },
-      "engines": {
-        "node": ">=20.16.0"
       }
     },
     "node_modules/tslib": {

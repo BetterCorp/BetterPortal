@@ -51,19 +51,21 @@ test("packed UUID config fragments match runtime and require exact pins in a hoi
     compilerOptions: { module: "NodeNext", target: "ES2022", outDir: "lib", rootDir: "src", strict: true, skipLibCheck: true },
     include: ["src/**/*.ts"]
   }));
-  writeFileSync(join(plugin, "index.ts"), `
+  const source = (strict: boolean) => `
 import { createConfigSchema } from "@bsb/base";
 import { UuidV7Schema as Id } from "@betterportal/framework";
 import * as av from "anyvali";
 const Config = createConfigSchema({ name: "${id}", description: "UUID example" }, av.object({
   id: Id,
   parent: av.optional(av.nullable(Id)),
-  related: av.array(Id).maxItems(2).default([])
-}));
+  related: av.array(Id).maxItems(2).default([]),
+  rows: av.optional(av.array(av.object({ id: Id }).unknownKeys("reject")))
+})${strict ? '.unknownKeys("reject")' : ""});
 export class Plugin {
   static Config = Config;
 }
-`);
+`;
+  writeFileSync(join(plugin, "index.ts"), source(false));
   const built = build();
   assert.equal(built.status, 0, built.stdout + built.stderr);
   const staged = join(cwd, "node_modules", name);
@@ -74,7 +76,8 @@ export class Plugin {
   const runtime = av.object({
     id: UuidV7Schema,
     parent: av.optional(av.nullable(UuidV7Schema)),
-    related: av.array(UuidV7Schema).maxItems(2).default([])
+    related: av.array(UuidV7Schema).maxItems(2).default([]),
+    rows: av.optional(av.array(av.object({ id: UuidV7Schema }).unknownKeys("reject")))
   });
   const valid = "01234567-89ab-7cde-8012-3456789abcde";
   const invalid = valid.replace("-7", "-4");
@@ -82,9 +85,24 @@ export class Plugin {
     assert.deepEqual(extracted.parse(value), runtime.parse(value));
   }
   for (const value of [{}, { id: invalid }, { id: valid.toUpperCase() }, { id: valid, parent: invalid },
-    { id: valid, related: [invalid] }, { id: valid, related: [valid, valid, valid] }]) {
+    { id: valid, rows: [{ id: invalid }] }, { id: valid, related: [invalid] }, { id: valid, related: [valid, valid, valid] }]) {
     assert.throws(() => runtime.parse(value));
     assert.throws(() => extracted.parse(value));
+  }
+
+  // The root policy applies through optional arrays, including strict children.
+  const input = { id: valid, rows: [{ id: valid, extra: true }] };
+  const clean = { id: valid, related: [], rows: [{ id: valid }] };
+  assert.deepEqual(runtime.parse(input), clean);
+  assert.deepEqual(extracted.parse(input), clean);
+  writeFileSync(join(plugin, "index.ts"), source(true));
+  const strictBuild = build();
+  assert.equal(strictBuild.status, 0, strictBuild.stdout + strictBuild.stderr);
+  const strict = read(join(cwd, "lib/schemas", id + ".json")).configSchema;
+  assert.deepEqual(configOverridePaths(strict), []);
+  for (const schema of [runtime.unknownKeys("reject"), av.importSchema(strict)]) {
+    assert.deepEqual(schema.parse(clean), clean);
+    assert.throws(() => schema.parse(input));
   }
 
   for (const version of ["0.0.0", "^" + pkg.version]) {

@@ -4,15 +4,21 @@
     "net10.0": {
       "AnyVali": {
         "type": "Direct",
-        "requested": "[1.1.7, 1.1.7]",
-        "resolved": "1.1.7",
-        "contentHash": "TJD6QNcl4Hv45oMuKoMg+105ngPvhKFMfox4xyN2fK9NWAh9JQavIhj9GtAejtHXBZTm670OMrqNnStOcSTGsg=="
+        "requested": "[2.0.1, 2.0.1]",
+        "resolved": "2.0.1",
+        "contentHash": "G0kB4tQht6dxYXxUr23E8yvcX23pLeK1APYXjdJZTqMeJSr/UFOcwdlGDUwzpPx9rLeuzeBBvsXNvE1JYdNNGA=="
       },
       "BouncyCastle.Cryptography": {
         "type": "Direct",
         "requested": "[2.7.0, 2.7.0]",
         "resolved": "2.7.0",
         "contentHash": "U+12df8UEWHgBi04YVf/Lgi2dy3SItlIYvHjjEVa/BngCQIzDCDRBk50DDByCfDvSbe5pRNFr3b7UrVK2kMcLw=="
+      },
+      "Microsoft.Bcl.Cryptography": {
+        "type": "Direct",
+        "requested": "[10.0.16, 10.0.16]",
+        "resolved": "10.0.16",
+        "contentHash": "RwBTKBhOWE9vu8iX9RQPoEooRSaBwGdQMK+fRRjzan21cmjstnitC5d31xmxzdtXnpxXSFVhw1GZFOIo7NTHkA=="
       },
       "Microsoft.IdentityModel.JsonWebTokens": {
         "type": "Direct",
@@ -22,12 +28,6 @@
         "dependencies": {
           "Microsoft.IdentityModel.Tokens": "8.23.0"
         }
-      },
-      "Microsoft.Bcl.Cryptography": {
-        "type": "Direct",
-        "requested": "[10.0.16, 10.0.16]",
-        "resolved": "10.0.16",
-        "contentHash": "RwBTKBhOWE9vu8iX9RQPoEooRSaBwGdQMK+fRRjzan21cmjstnitC5d31xmxzdtXnpxXSFVhw1GZFOIo7NTHkA=="
       },
       "Microsoft.Extensions.DependencyInjection.Abstractions": {
         "type": "Transitive",

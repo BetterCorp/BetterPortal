@@ -1,5 +1,5 @@
 # Private combined registry. Build from the reviewed checkout in CI only.
-ARG BSB_IMAGE_TAG=node-9.10.0@sha256:8706e0d22d2e12cea4d1fa2fca417b8e65d0fec9115ed7811ba235be0ead03ff
+ARG BSB_IMAGE_TAG=node-10.0.0@sha256:bd24fb88faf0e10792a34610424e3efdcbc40eacb154f4f43ecedc9db874e2a1
 FROM code.bettercorp.dev/bettercorp/service-base:${BSB_IMAGE_TAG} AS manifests
 WORKDIR /workspace
 COPY package.json package-lock.json ./

@@ -11,7 +11,7 @@ BSB registration works.
 1. Build on a trusted GitHub runner from the approved, signed commit. Use
    `docker build --platform linux/amd64 -f services/nodejs/registry/Dockerfile .`
    from the repository root. The recipe uses the pinned plain Node parent,
-   the workspace lock and `@bsb/registry` 9.10.0. It installs no packages at
+   the workspace lock and `@bsb/registry` 10.0.0. It installs no packages at
    startup. Record the source, lock hash, parent digest and image ID.
 2. Use an isolated network and a new test volume. Supply distinct synthetic
    `BP_REGISTRY_TOKEN` and `BP_COMMUNITY_REGISTRY_TOKEN` values of at least

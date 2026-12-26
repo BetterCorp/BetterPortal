@@ -36,11 +36,11 @@
   ],
   "dependencies": {
     "@betterportal/framework": "12.1.0",
-    "@bsb/base": "^9.10.0",
-    "anyvali": "^1.1.7"
+    "@bsb/base": "^10.0.0",
+    "anyvali": "^2.0.1"
   },
   "devDependencies": {
-    "@bsb/config-vault": "^9.10.0",
+    "@bsb/config-vault": "^10.0.0",
     "@types/node": "^26.6.12",
     "h3": "2.0.8",
     "tsx": "^4.23.12",
