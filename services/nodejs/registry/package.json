@@ -1,6 +1,6 @@
 {
   "name": "@betterportal/registry",
-  "version": "12.1.0",
+  "version": "13.0.0",
   "private": true,
   "description": "BetterPortal service-contract registry",
   "type": "module",
@@ -24,7 +24,7 @@
     "orgId": "betterportal"
   },
   "dependencies": {
-    "@betterportal/framework": "12.1.0",
+    "@betterportal/framework": "13.0.0",
     "@bsb/base": "^10.0.0",
     "@bsb/registry": "10.0.0",
     "anyvali": "^2.0.1"
