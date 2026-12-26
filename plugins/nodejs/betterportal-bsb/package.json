@@ -44,7 +44,7 @@
     "@types/node": "^26.6.12",
     "h3": "2.0.8",
     "tsx": "^4.23.12",
-    "typescript": "^6.0.3"
+    "typescript": "^7.1.2"
   },
   "homepage": "https://github.com/BetterCorp/BetterPortal#readme",
   "repository": {
