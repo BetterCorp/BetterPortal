@@ -1,6 +1,6 @@
 {
   "name": "betterportal",
-  "version": "12.1.0",
+  "version": "13.0.0",
   "description": "BetterPortal v10 workspace",
   "private": true,
   "scripts": {

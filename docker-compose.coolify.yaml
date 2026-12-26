@@ -1,5 +1,5 @@
 x-bp-common: &bp-common
-  image: ${BSB_IMAGE:-code.bettercorp.dev/bettercorp/service-base:node-9.10.0@sha256:8706e0d22d2e12cea4d1fa2fca417b8e65d0fec9115ed7811ba235be0ead03ff}
+  image: ${BSB_IMAGE:-code.bettercorp.dev/bettercorp/service-base:node-10.0.0@sha256:bd24fb88faf0e10792a34610424e3efdcbc40eacb154f4f43ecedc9db874e2a1}
   restart: unless-stopped
 
 x-bp-vault-env: &bp-vault-env
@@ -19,7 +19,7 @@ services:
       BSB_PLUGIN_UPDATE: ${BSB_PLUGIN_UPDATE:-false}
       BSB_PLUGIN_WATCH_INTERVAL_SECONDS: ${BSB_PLUGIN_WATCH_INTERVAL_SECONDS:-3600}
       BSB_SHOW_PACKAGES: ${BSB_SHOW_PACKAGES:-false}
-      BSB_PLUGINS: "@bsb/config-vault@9.10.0,@betterportal/config-manager@12.1.0,@betterportal/theme-bootstrap1@12.1.0,@betterportal/theme-embedded@12.1.0,@betterportal/auth-default@12.1.0,@betterportal/auth-authress-io@12.1.0,@betterportal/auth-workos@12.1.0,@betterportal/hello-view@12.1.0,@bsb/observable-opentelemetry@9.10.0,@bsb/observable-axiom@9.10.0"
+      BSB_PLUGINS: "@bsb/config-vault@10.0.0,@betterportal/config-manager@13.0.0,@betterportal/theme-bootstrap1@13.0.0,@betterportal/theme-embedded@13.0.0,@betterportal/auth-default@13.0.0,@betterportal/auth-authress-io@13.0.0,@betterportal/auth-workos@13.0.0,@betterportal/hello-view@13.0.0,@bsb/observable-opentelemetry@10.0.0,@bsb/observable-axiom@10.0.0"
     volumes:
       - bp-plugins:/mnt/plugins
 
